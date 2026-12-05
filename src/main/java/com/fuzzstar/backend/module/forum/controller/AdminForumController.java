@@ -1,9 +1,10 @@
 package com.fuzzstar.backend.module.forum.controller;
 
+import com.fuzzstar.backend.common.access.AccessControl;
+import com.fuzzstar.backend.common.access.Permissions;
 import com.fuzzstar.backend.common.api.ApiResult;
 import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
-import com.fuzzstar.backend.common.properties.ModerationProperties;
 import com.fuzzstar.backend.module.forum.service.ForumService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -18,18 +19,19 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 论坛管理端接口。管理员名单来自 fuzstar.moderation.admin-user-ids 配置。
+ * 论坛管理端接口。版区管理要求全局 forum:section:manage；
+ * 置顶/锁定在 service 层按版区作用域判定（全局管理员或该版区版主均可）。
  */
 @RestController
 @RequestMapping("/api/admin/forum")
 public class AdminForumController {
 
     private final ForumService forumService;
-    private final ModerationProperties props;
+    private final AccessControl accessControl;
 
-    public AdminForumController(ForumService forumService, ModerationProperties props) {
+    public AdminForumController(ForumService forumService, AccessControl accessControl) {
         this.forumService = forumService;
-        this.props = props;
+        this.accessControl = accessControl;
     }
 
     public record UpdateSectionReq(String name, String description, Integer sortOrder, Integer status) {
@@ -37,7 +39,7 @@ public class AdminForumController {
 
     @GetMapping("/sections")
     public ApiResult<List<ForumService.SectionView>> sections(@AuthenticationPrincipal Jwt jwt) {
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.FORUM_SECTION_MANAGE);
         // 管理端返回全部版区，含停用的
         return ApiResult.ok(forumService.listSections(true));
     }
@@ -45,7 +47,7 @@ public class AdminForumController {
     @PostMapping("/sections")
     public ApiResult<ForumService.SectionView> createSection(@AuthenticationPrincipal Jwt jwt,
                                                              @RequestBody ForumService.CreateSectionCmd cmd) {
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.FORUM_SECTION_MANAGE);
         return ApiResult.ok(forumService.createSection(currentUserId(jwt), cmd));
     }
 
@@ -53,7 +55,7 @@ public class AdminForumController {
     public ApiResult<ForumService.SectionView> updateSection(@AuthenticationPrincipal Jwt jwt,
                                                              @PathVariable long id,
                                                              @RequestBody UpdateSectionReq req) {
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.FORUM_SECTION_MANAGE);
         return ApiResult.ok(forumService.updateSection(currentUserId(jwt), id,
                 new ForumService.UpdateSectionCmd(req.name(), req.description(),
                         req.sortOrder(), req.status())));
@@ -62,7 +64,6 @@ public class AdminForumController {
     @PutMapping("/topics/{id}/pin")
     public ApiResult<Void> pin(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
                                @RequestBody ForumService.SetFlagCmd cmd) {
-        requireAdmin(jwt);
         if (cmd.value() == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少置顶取值");
         }
@@ -73,18 +74,11 @@ public class AdminForumController {
     @PutMapping("/topics/{id}/lock")
     public ApiResult<Void> lock(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
                                 @RequestBody ForumService.SetFlagCmd cmd) {
-        requireAdmin(jwt);
         if (cmd.value() == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少锁定取值");
         }
         forumService.setLocked(currentUserId(jwt), id, cmd.value());
         return ApiResult.ok();
-    }
-
-    private void requireAdmin(Jwt jwt) {
-        if (!props.isAdmin(currentUserId(jwt))) {
-            throw new BizException(ErrorCode.FORBIDDEN);
-        }
     }
 
     private long currentUserId(Jwt jwt) {

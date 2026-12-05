@@ -309,3 +309,35 @@ CREATE TABLE IF NOT EXISTS oauth2_authorization_consent (
     authorities          VARCHAR(1000) NOT NULL,
     PRIMARY KEY (registered_client_id, principal_name)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 角色定义：permissions 存逗号分隔的权限点，见 AccessControl 常量
+CREATE TABLE IF NOT EXISTS t_role (
+    id          BIGINT       NOT NULL PRIMARY KEY,
+    code        VARCHAR(50)  NOT NULL,
+    name        VARCHAR(50)  NOT NULL,
+    permissions TEXT         NOT NULL COMMENT '逗号分隔权限点',
+    builtin     TINYINT      NOT NULL DEFAULT 1 COMMENT '1 内置角色不可删除',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_role_code (code)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 用户角色授权：scope_id=0 表示全局；版区级角色 scope_id=版区 id
+CREATE TABLE IF NOT EXISTS t_user_role (
+    id         BIGINT      NOT NULL PRIMARY KEY,
+    user_id    BIGINT      NOT NULL,
+    role_code  VARCHAR(50) NOT NULL,
+    scope_type TINYINT     NOT NULL DEFAULT 0 COMMENT '0 全局 1 版区',
+    scope_id   BIGINT      NOT NULL DEFAULT 0 COMMENT '0 全局，否则为作用域资源 id',
+    granted_by BIGINT      NOT NULL,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_user_role_scope (user_id, role_code, scope_type, scope_id),
+    KEY idx_role_scope (role_code, scope_type, scope_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 内置角色种子；INSERT IGNORE 保证重复执行安全
+INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
+    (1, 'admin', '管理员',
+     'forum:section:manage,forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:report:handle,moderation:appeal:handle,moderation:user:ban,role:assign', 1);
+INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
+    (2, 'moderator', '版主',
+     'forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage', 1);

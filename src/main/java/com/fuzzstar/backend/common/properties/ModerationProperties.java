@@ -5,7 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.util.List;
 
 /**
- * 内容治理配置。管理员名单走环境变量，不引入角色表，兼容两种数据库的表结构演进限制。
+ * 内容治理配置。adminUserIds 是超管白名单：独立于 t_role 角色体系，
+ * 作为兜底通路，权限判定统一走 AccessControl。
  */
 @ConfigurationProperties(prefix = "fuzstar.moderation")
 public record ModerationProperties(

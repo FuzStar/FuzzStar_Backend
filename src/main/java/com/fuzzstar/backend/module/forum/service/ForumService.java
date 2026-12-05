@@ -7,7 +7,8 @@ import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
 import com.fuzzstar.backend.common.properties.ForumProperties;
 import com.fuzzstar.backend.common.properties.HotProperties;
-import com.fuzzstar.backend.common.properties.ModerationProperties;
+import com.fuzzstar.backend.common.access.AccessControl;
+import com.fuzzstar.backend.common.access.Permissions;
 import com.fuzzstar.backend.common.ratelimit.MemoryRateLimiter;
 import com.fuzzstar.backend.module.auth.entity.UserEntity;
 import com.fuzzstar.backend.module.auth.mapper.UserMapper;
@@ -76,9 +77,9 @@ public class ForumService {
     private final ReactionService reactionService;
     private final MentionService mentionService;
     private final SearchIndexer searchIndexer;
+    private final AccessControl access;
     private final ForumProperties props;
     private final HotProperties hotProps;
-    private final ModerationProperties adminProps;
     private final MemoryRateLimiter rateLimiter;
 
     public ForumService(ForumSectionMapper sectionMapper, TagMapper tagMapper,
@@ -90,7 +91,7 @@ public class ForumService {
                         ReactionService reactionService, MentionService mentionService,
                         SearchIndexer searchIndexer,
                         ForumProperties props, HotProperties hotProps,
-                        ModerationProperties adminProps, MemoryRateLimiter rateLimiter) {
+                        AccessControl access, MemoryRateLimiter rateLimiter) {
         this.sectionMapper = sectionMapper;
         this.tagMapper = tagMapper;
         this.topicTagMapper = topicTagMapper;
@@ -107,7 +108,7 @@ public class ForumService {
         this.searchIndexer = searchIndexer;
         this.props = props;
         this.hotProps = hotProps;
-        this.adminProps = adminProps;
+        this.access = access;
         this.rateLimiter = rateLimiter;
     }
 
@@ -283,7 +284,8 @@ public class ForumService {
             throw new BizException(ErrorCode.SECTION_NOT_FOUND);
         }
         boolean hidden = section.getStatus() != null && section.getStatus() != 0;
-        if (hidden && !adminProps.isAdmin(viewerId)) {
+        if (hidden && !access.has(viewerId, Permissions.FORUM_SECTION_MANAGE)
+                && !access.hasForSection(viewerId, Permissions.MODERATION_CONTENT_DELETE, section.getId())) {
             throw new BizException(ErrorCode.SECTION_NOT_FOUND);
         }
         return section;
@@ -393,8 +395,9 @@ public class ForumService {
     public TopicDetail updateTopic(long userId, long topicId, UpdateTopicCmd cmd) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
         requireSectionVisible(userId, topic.getSectionId());
-        boolean admin = adminProps.isAdmin(userId);
-        if (topic.getUserId() != userId && !admin) {
+        boolean manager = topic.getUserId() == userId
+                || access.hasForSection(userId, Permissions.MODERATION_CONTENT_MANAGE, topic.getSectionId());
+        if (!manager) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         String newTitle = cmd.title() == null ? topic.getTitle()
@@ -429,7 +432,8 @@ public class ForumService {
     @Transactional
     public void deleteTopic(long userId, long topicId) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
-        if (topic.getUserId() != userId && !adminProps.isAdmin(userId)) {
+        if (topic.getUserId() != userId
+                && !access.hasForSection(userId, Permissions.MODERATION_CONTENT_DELETE, topic.getSectionId())) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         removeTopic(topic);
@@ -459,12 +463,14 @@ public class ForumService {
 
     public void setPinned(long adminId, long topicId, boolean pinned) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
+        access.requireForSection(adminId, Permissions.FORUM_TOPIC_PIN, topic.getSectionId());
         topic.setIsPinned(pinned ? 1 : 0);
         topicMapper.updateById(topic);
     }
 
     public void setLocked(long adminId, long topicId, boolean locked) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
+        access.requireForSection(adminId, Permissions.FORUM_TOPIC_LOCK, topic.getSectionId());
         topic.setIsLocked(locked ? 1 : 0);
         topicMapper.updateById(topic);
     }
@@ -571,8 +577,10 @@ public class ForumService {
     @Transactional
     public ReplyView updateReply(long userId, long replyId, UpdateReplyCmd cmd) {
         TopicReplyEntity reply = requireLiveReply(replyId);
-        requireSectionVisible(userId, requireLiveTopic(reply.getTopicId()).getSectionId());
-        if (reply.getUserId() != userId && !adminProps.isAdmin(userId)) {
+        ForumTopicEntity topic = requireLiveTopic(reply.getTopicId());
+        requireSectionVisible(userId, topic.getSectionId());
+        if (reply.getUserId() != userId
+                && !access.hasForSection(userId, Permissions.MODERATION_CONTENT_MANAGE, topic.getSectionId())) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         String content = requireText(cmd.contentMd(), props.contentMax(),
@@ -601,7 +609,8 @@ public class ForumService {
     public void acceptSolution(long userId, long topicId, long replyId) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
         requireSectionVisible(userId, topic.getSectionId());
-        if (topic.getUserId() != userId && !adminProps.isAdmin(userId)) {
+        if (topic.getUserId() != userId
+                && !access.hasForSection(userId, Permissions.MODERATION_CONTENT_MANAGE, topic.getSectionId())) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         TopicReplyEntity reply = requireLiveReply(replyId);
@@ -627,7 +636,8 @@ public class ForumService {
     @Transactional
     public void unacceptSolution(long userId, long topicId) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
-        if (topic.getUserId() != userId && !adminProps.isAdmin(userId)) {
+        if (topic.getUserId() != userId
+                && !access.hasForSection(userId, Permissions.MODERATION_CONTENT_MANAGE, topic.getSectionId())) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         Long removed = solutionMapper.selectCount(new LambdaQueryWrapper<TopicSolutionEntity>()
@@ -642,7 +652,9 @@ public class ForumService {
     @Transactional
     public void deleteReply(long userId, long replyId) {
         TopicReplyEntity reply = requireLiveReply(replyId);
-        if (reply.getUserId() != userId && !adminProps.isAdmin(userId)) {
+        ForumTopicEntity topic = requireLiveTopic(reply.getTopicId());
+        if (reply.getUserId() != userId
+                && !access.hasForSection(userId, Permissions.MODERATION_CONTENT_DELETE, topic.getSectionId())) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         reply.setStatus(1);

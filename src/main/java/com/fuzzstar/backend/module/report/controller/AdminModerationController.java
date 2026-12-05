@@ -1,5 +1,7 @@
 package com.fuzzstar.backend.module.report.controller;
 
+import com.fuzzstar.backend.common.access.AccessControl;
+import com.fuzzstar.backend.common.access.Permissions;
 import com.fuzzstar.backend.common.api.ApiResult;
 import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
@@ -18,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 管理端接口。管理员名单来自 fuzstar.moderation.admin-user-ids 配置。
+ * 管理端接口。举报处理要求 moderation:report:handle，
+ * 申诉处理要求 moderation:appeal:handle，权限点互不包含。
  */
 @RestController
 @RequestMapping("/api/admin")
@@ -26,10 +29,13 @@ public class AdminModerationController {
 
     private final ModerationService moderationService;
     private final ModerationProperties props;
+    private final AccessControl accessControl;
 
-    public AdminModerationController(ModerationService moderationService, ModerationProperties props) {
+    public AdminModerationController(ModerationService moderationService, ModerationProperties props,
+                                     AccessControl accessControl) {
         this.moderationService = moderationService;
         this.props = props;
+        this.accessControl = accessControl;
     }
 
     public record HandleReq(Integer result, String note) {
@@ -40,7 +46,7 @@ public class AdminModerationController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "0") long cursor) {
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.MODERATION_REPORT_HANDLE);
         return ApiResult.ok(moderationService.listReports(status, cursor, props.pageSize()));
     }
 
@@ -50,7 +56,7 @@ public class AdminModerationController {
         if (req.result() == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少处理结果");
         }
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.MODERATION_REPORT_HANDLE);
         moderationService.handleReport(currentUserId(jwt), id, req.result(), req.note());
         return ApiResult.ok();
     }
@@ -60,7 +66,7 @@ public class AdminModerationController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "0") long cursor) {
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.MODERATION_APPEAL_HANDLE);
         return ApiResult.ok(moderationService.listAppeals(status, cursor, props.pageSize()));
     }
 
@@ -70,15 +76,9 @@ public class AdminModerationController {
         if (req.result() == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少处理结果");
         }
-        requireAdmin(jwt);
+        accessControl.require(currentUserId(jwt), Permissions.MODERATION_APPEAL_HANDLE);
         moderationService.handleAppeal(currentUserId(jwt), id, req.result(), req.note());
         return ApiResult.ok();
-    }
-
-    private void requireAdmin(Jwt jwt) {
-        if (!props.isAdmin(currentUserId(jwt))) {
-            throw new BizException(ErrorCode.FORBIDDEN);
-        }
     }
 
     private long currentUserId(Jwt jwt) {

@@ -47,7 +47,9 @@ public enum ErrorCode {
     TOPIC_LIMIT(40456, "发布太频繁，请稍后再试"),
     TAG_LIMIT(40457, "标签数量或长度超出限制"),
     REACTION_EMOJI_INVALID(40458, "不支持的表情"),
-    SOLUTION_NOT_FOUND(40459, "该主题还没有采纳的答案");
+    SOLUTION_NOT_FOUND(40459, "该主题还没有采纳的答案"),
+    ROLE_NOT_FOUND(40460, "角色不存在"),
+    ROLE_SCOPE_INVALID(40461, "该角色的授权范围无效");
 
     private final int code;
     private final String message;

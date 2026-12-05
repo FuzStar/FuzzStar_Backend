@@ -1,6 +1,7 @@
 package com.fuzzstar.backend.module.auth.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fuzzstar.backend.common.access.AccessControl;
 import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
 import com.fuzzstar.backend.common.properties.FuzzstarProperties;
@@ -34,16 +35,19 @@ public class TokenService {
     private final RefreshTokenMapper refreshTokenMapper;
     private final UserService userService;
     private final FuzzstarProperties props;
+    private final AccessControl accessControl;
     private final SecureRandom random = new SecureRandom();
 
     public TokenService(JWKSource<SecurityContext> jwkSource,
                         RefreshTokenMapper refreshTokenMapper,
                         UserService userService,
-                        FuzzstarProperties props) {
+                        FuzzstarProperties props,
+                        AccessControl accessControl) {
         this.jwtEncoder = new NimbusJwtEncoder(jwkSource);
         this.refreshTokenMapper = refreshTokenMapper;
         this.userService = userService;
         this.props = props;
+        this.accessControl = accessControl;
     }
 
     public record AuthTokens(String accessToken, String refreshToken, long expiresIn) {
@@ -90,7 +94,9 @@ public class TokenService {
                 .subject(String.valueOf(user.getId()))
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
-                .claim("username", user.getUsername());
+                .claim("username", user.getUsername())
+                // 角色随令牌下发，全局角色形如 admin，作用域角色形如 moderator@1:版区id
+                .claim("roles", accessControl.rolesOf(user.getId()));
         String issuer = props.oidc() == null ? null : props.oidc().issuer();
         if (StringUtils.hasText(issuer)) {
             claims.issuer(issuer);
