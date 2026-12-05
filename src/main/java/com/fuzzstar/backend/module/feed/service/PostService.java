@@ -19,6 +19,7 @@ import com.fuzzstar.backend.module.interact.service.ReactionService;
 import com.fuzzstar.backend.module.media.entity.MediaEntity;
 import com.fuzzstar.backend.module.media.mapper.MediaMapper;
 import com.fuzzstar.backend.module.media.service.MediaService;
+import com.fuzzstar.backend.module.search.service.SearchIndexer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,13 +52,14 @@ public class PostService {
     private final ReactionService reactionService;
     private final ReactionMapper reactionMapper;
     private final MentionService mentionService;
+    private final SearchIndexer searchIndexer;
 
     public PostService(PostMapper postMapper, PostMediaMapper postMediaMapper,
                        MediaMapper mediaMapper, UserMapper userMapper,
                        MediaService mediaService, MediaProperties mediaProps,
                        HotProperties hotProps, InteractService interactService,
                        ReactionService reactionService, ReactionMapper reactionMapper,
-                       MentionService mentionService) {
+                       MentionService mentionService, SearchIndexer searchIndexer) {
         this.postMapper = postMapper;
         this.postMediaMapper = postMediaMapper;
         this.mediaMapper = mediaMapper;
@@ -69,6 +71,7 @@ public class PostService {
         this.reactionService = reactionService;
         this.reactionMapper = reactionMapper;
         this.mentionService = mentionService;
+        this.searchIndexer = searchIndexer;
     }
 
     public record MediaItem(long id, String url, String mime, int width, int height) {
@@ -127,6 +130,8 @@ public class PostService {
             postMediaMapper.insert(pm);
         }
         mentionService.notifyMentions(userId, content, "动态", "/posts/" + post.getId());
+        searchIndexer.indexPost(post.getId(), userId,
+                usernameOf(userMapper.selectById(userId)), content, post.getCreatedAt());
         return toFeedItem(post, userMapper.selectById(userId), List.of(), Map.of(), 0, 0,
                 Map.of(), null, 0);
     }
@@ -202,6 +207,7 @@ public class PostService {
         reactionMapper.delete(new LambdaQueryWrapper<ReactionEntity>()
                 .eq(ReactionEntity::getTargetType, ReactionService.TARGET_POST)
                 .eq(ReactionEntity::getTargetId, postId));
+        searchIndexer.deletePost(postId);
     }
 
     private PostEntity requireLive(long postId) {
@@ -210,6 +216,10 @@ public class PostService {
             throw new BizException(ErrorCode.POST_NOT_FOUND);
         }
         return post;
+    }
+
+    private String usernameOf(UserEntity user) {
+        return user == null ? "" : user.getUsername();
     }
 
     /** 批量组装作者与图片信息，避免逐条查询 */

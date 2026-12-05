@@ -71,6 +71,11 @@
             <groupId>org.mariadb.jdbc</groupId>
             <artifactId>mariadb-java-client</artifactId>
         </dependency>
+        <!-- 全文搜索：版本由 Boot 依赖管理托管（9.x 客户端，兼容云托管与自部署） -->
+        <dependency>
+            <groupId>co.elastic.clients</groupId>
+            <artifactId>elasticsearch-java</artifactId>
+        </dependency>
         <!-- WebP 解码（只读），上传后统一转码剥离元信息 -->
         <dependency>
             <groupId>com.twelvemonkeys.imageio</groupId>

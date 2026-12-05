@@ -73,6 +73,17 @@ fuzstar:
     window-days: ${HOT_WINDOW_DAYS:7}
     like-weight: ${HOT_LIKE_WEIGHT:3}
     comment-weight: ${HOT_COMMENT_WEIGHT:2}
+  search:
+    # 全文搜索。enabled=false 时应用照常运行，仅搜索接口返回暂不可用
+    # 云托管（Elastic Cloud）配 url + api-key；自部署可配 url + username/password 或 api-key
+    enabled: ${SEARCH_ENABLED:false}
+    url: ${SEARCH_URL:}
+    api-key: ${SEARCH_API_KEY:}
+    username: ${SEARCH_USERNAME:}
+    password: ${SEARCH_PASSWORD:}
+    # 分词器：Serverless 只能用内建（standard 等）；自部署装 IK 插件后可配 ik_max_word
+    analyzer: ${SEARCH_ANALYZER:standard}
+    index-prefix: ${SEARCH_INDEX_PREFIX:fuzzstar}
   forum:
     # 论坛主题与回复均存 Markdown 原文，由前端渲染
     title-max-length: ${FORUM_TITLE_MAX:150}

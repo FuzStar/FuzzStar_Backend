@@ -6,6 +6,7 @@ package com.fuzzstar.backend.common.exception;
 public enum ErrorCode {
 
     SYSTEM_ERROR(50000, "服务器繁忙，请稍后重试"),
+    SEARCH_UNAVAILABLE(50020, "搜索服务暂不可用"),
     SMS_CONFIG_MISSING(50010, "短信通道未配置"),
     SMS_SEND_FAILED(50011, "短信发送失败"),
     MAIL_CONFIG_MISSING(50012, "邮件通道未配置"),

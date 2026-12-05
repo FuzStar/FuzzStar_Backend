@@ -32,6 +32,7 @@ import com.fuzzstar.backend.module.interact.mapper.LikeMapper;
 import com.fuzzstar.backend.module.interact.service.MentionService;
 import com.fuzzstar.backend.module.interact.service.ReactionService;
 import com.fuzzstar.backend.module.notify.service.NotificationService;
+import com.fuzzstar.backend.module.search.service.SearchIndexer;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,6 +75,7 @@ public class ForumService {
     private final NotificationService notificationService;
     private final ReactionService reactionService;
     private final MentionService mentionService;
+    private final SearchIndexer searchIndexer;
     private final ForumProperties props;
     private final HotProperties hotProps;
     private final ModerationProperties adminProps;
@@ -86,6 +88,7 @@ public class ForumService {
                         LikeMapper likeMapper, UserMapper userMapper,
                         NotificationService notificationService,
                         ReactionService reactionService, MentionService mentionService,
+                        SearchIndexer searchIndexer,
                         ForumProperties props, HotProperties hotProps,
                         ModerationProperties adminProps, MemoryRateLimiter rateLimiter) {
         this.sectionMapper = sectionMapper;
@@ -101,6 +104,7 @@ public class ForumService {
         this.notificationService = notificationService;
         this.reactionService = reactionService;
         this.mentionService = mentionService;
+        this.searchIndexer = searchIndexer;
         this.props = props;
         this.hotProps = hotProps;
         this.adminProps = adminProps;
@@ -313,6 +317,8 @@ public class ForumService {
         topicMapper.insert(topic);
         applyTags(topic.getId(), tags);
         mentionService.notifyMentions(userId, content, "主题", "/topics/" + topic.getId());
+        searchIndexer.indexTopic(topic.getId(), topic.getSectionId(), userId,
+                usernameOf(userMapper.selectById(userId)), title, content, tags, topic.getCreatedAt());
         return toTopicDetail(topic, userMapper.selectById(userId), userId);
     }
 
@@ -406,6 +412,10 @@ public class ForumService {
             topic.setTitle(newTitle);
             topic.setContentMd(newContent);
             topicMapper.updateById(topic);
+            searchIndexer.indexTopic(topicId, topic.getSectionId(), topic.getUserId(),
+                    usernameOf(userMapper.selectById(topic.getUserId())), newTitle, newContent,
+                    loadTagNames(List.of(topicId)).getOrDefault(topicId, List.of()),
+                    topic.getCreatedAt());
         }
         if (cmd.tags() != null) {
             List<String> tags = normalizeTags(cmd.tags());
@@ -444,6 +454,7 @@ public class ForumService {
                 .eq(BookmarkEntity::getTargetType, BOOKMARK_TOPIC)
                 .eq(BookmarkEntity::getTargetId, topic.getId()));
         solutionMapper.deleteById(topic.getId());
+        searchIndexer.deleteTopic(topic.getId());
     }
 
     public void setPinned(long adminId, long topicId, boolean pinned) {
@@ -514,6 +525,8 @@ public class ForumService {
                     nicknameOf(userId) + " 回复了你在主题中的回复", "/topics/" + topicId);
         }
         mentionService.notifyMentions(userId, content, "回复", "/topics/" + topicId);
+        searchIndexer.indexReply(reply.getId(), topicId, topic.getSectionId(), floorNo,
+                userId, usernameOf(userMapper.selectById(userId)), content, reply.getCreatedAt());
         ReactionService.ReactionState reaction = reactionService.batch(
                 ReactionService.TARGET_TOPIC_REPLY, List.of(reply.getId()), userId)
                 .getOrDefault(reply.getId(), new ReactionService.ReactionState(Map.of(), null));
@@ -568,6 +581,11 @@ public class ForumService {
             saveRevision(REV_TARGET_REPLY, replyId, userId, null, reply.getContentMd(), cmd.reason());
             reply.setContentMd(content);
             replyMapper.updateById(reply);
+            searchIndexer.indexReply(replyId, reply.getTopicId(),
+                    requireLiveTopic(reply.getTopicId()).getSectionId(),
+                    reply.getFloorNo() == null ? 0 : reply.getFloorNo(),
+                    reply.getUserId(), usernameOf(userMapper.selectById(reply.getUserId())),
+                    content, reply.getCreatedAt());
         }
         ReactionService.ReactionState reaction = reactionService.batch(
                 ReactionService.TARGET_TOPIC_REPLY, List.of(replyId), userId)
@@ -632,6 +650,7 @@ public class ForumService {
         // 被采纳的回复被删时，同步取消采纳
         solutionMapper.delete(new LambdaQueryWrapper<TopicSolutionEntity>()
                 .eq(TopicSolutionEntity::getReplyId, replyId));
+        searchIndexer.deleteReply(replyId);
     }
 
     /** 举报成立后的处置入口，仅治理模块调用 */
@@ -643,6 +662,7 @@ public class ForumService {
         }
         reply.setStatus(1);
         replyMapper.updateById(reply);
+        searchIndexer.deleteReply(replyId);
     }
 
     public boolean replyExists(long replyId) {
