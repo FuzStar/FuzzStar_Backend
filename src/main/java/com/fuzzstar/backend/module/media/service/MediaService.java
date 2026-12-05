@@ -35,13 +35,16 @@ import java.util.UUID;
 @Service
 public class MediaService {
 
-    private record ImageKind(String ext, String mime, byte[] magic) {
+    private record ImageKind(String ext, String mime, byte[] magic, Integer magicAt) {
     }
 
-    private static final ImageKind JPEG = new ImageKind("jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+    private static final ImageKind JPEG = new ImageKind("jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}, 0);
     private static final ImageKind PNG = new ImageKind("png", "image/png",
-            new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
-    private static final ImageKind GIF = new ImageKind("gif", "image/gif", new byte[]{'G', 'I', 'F'});
+            new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, 0);
+    private static final ImageKind GIF = new ImageKind("gif", "image/gif", new byte[]{'G', 'I', 'F'}, 0);
+    /** WebP 是 RIFF 容器，魔数在第 8 字节起 */
+    private static final ImageKind WEBP = new ImageKind("webp", "image/webp", new byte[]{'W', 'E', 'B', 'P'}, 8);
+    private static final byte[] RIFF_MAGIC = {'R', 'I', 'F', 'F'};
 
     private final MediaMapper mediaMapper;
     private final PostMediaMapper postMediaMapper;
@@ -81,30 +84,30 @@ public class MediaService {
         if (dim.width() > props.maxDim() || dim.height() > props.maxDim()) {
             throw new BizException(ErrorCode.MEDIA_DIMENSION_EXCEED);
         }
-        byte[] stored = kind == GIF ? bytes : reencode(bytes, kind);
+        StoredImage stored = processImage(bytes, kind);
 
         String storageName = DateTimeFormatter.ofPattern("yyyy/MM").format(LocalDate.now())
-                + "/" + UUID.randomUUID() + "." + kind.ext();
+                + "/" + UUID.randomUUID() + "." + stored.ext();
         Path target = basePath().resolve(storageName);
         try {
             Files.createDirectories(target.getParent());
-            Files.write(target, stored);
+            Files.write(target, stored.data());
         } catch (IOException e) {
             throw new BizException(ErrorCode.SYSTEM_ERROR, "图片保存失败");
         }
 
         MediaEntity entity = new MediaEntity();
         entity.setUserId(userId);
-        entity.setMime(kind.mime());
-        entity.setExt(kind.ext());
-        entity.setSize((long) stored.length);
+        entity.setMime(stored.mime());
+        entity.setExt(stored.ext());
+        entity.setSize((long) stored.data().length);
         entity.setWidth(dim.width());
         entity.setHeight(dim.height());
         entity.setStorageName(storageName);
         entity.setCreatedAt(LocalDateTime.now());
         mediaMapper.insert(entity);
         return new MediaView(entity.getId(), "/media/" + storageName,
-                kind.mime(), stored.length, dim.width(), dim.height());
+                stored.mime(), stored.data().length, dim.width(), dim.height());
     }
 
     public void delete(long userId, long mediaId) {
@@ -138,22 +141,68 @@ public class MediaService {
     private record Dimensions(int width, int height) {
     }
 
+    /** WebP 插件只读不能写，解码后按透明通道转成 PNG 或 JPEG，元信息随之剥离 */
+    private record StoredImage(byte[] data, String ext, String mime) {
+    }
+
+    private StoredImage processImage(byte[] bytes, ImageKind kind) {
+        if (kind == GIF) {
+            return new StoredImage(bytes, kind.ext(), kind.mime());
+        }
+        if (kind == WEBP) {
+            BufferedImage source = decode(bytes);
+            boolean hasAlpha = source.getColorModel().hasAlpha();
+            BufferedImage clean = new BufferedImage(source.getWidth(), source.getHeight(),
+                    hasAlpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = clean.createGraphics();
+            g.drawImage(source, 0, 0, null);
+            g.dispose();
+            String ext = hasAlpha ? "png" : "jpg";
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try {
+                if (!ImageIO.write(clean, ext, out)) {
+                    throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
+                }
+            } catch (IOException e) {
+                throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
+            }
+            return new StoredImage(out.toByteArray(), ext,
+                    hasAlpha ? "image/png" : "image/jpeg");
+        }
+        return new StoredImage(reencode(bytes, kind), kind.ext(), kind.mime());
+    }
+
+    private BufferedImage decode(byte[] bytes) {
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (img == null) {
+                throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
+            }
+            return img;
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
+        }
+    }
+
     private ImageKind detectKind(byte[] bytes) {
+        if (startsWith(bytes, RIFF_MAGIC, 0) && startsWith(bytes, WEBP.magic(), WEBP.magicAt())) {
+            return WEBP;
+        }
         ImageKind[] kinds = {JPEG, PNG, GIF};
         for (ImageKind kind : kinds) {
-            if (startsWith(bytes, kind.magic())) {
+            if (startsWith(bytes, kind.magic(), 0)) {
                 return kind;
             }
         }
         throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
     }
 
-    private boolean startsWith(byte[] bytes, byte[] magic) {
-        if (bytes.length < magic.length) {
+    private boolean startsWith(byte[] bytes, byte[] magic, int at) {
+        if (at < 0 || bytes.length < at + magic.length) {
             return false;
         }
         for (int i = 0; i < magic.length; i++) {
-            if (bytes[i] != magic[i]) {
+            if (bytes[at + i] != magic[i]) {
                 return false;
             }
         }
@@ -177,26 +226,22 @@ public class MediaService {
 
     /** 整图解码后重新编码，顺带抹掉全部元信息 */
     private byte[] reencode(byte[] bytes, ImageKind kind) {
+        BufferedImage source = decode(bytes);
+        BufferedImage clean = new BufferedImage(
+                source.getWidth(), source.getHeight(),
+                kind == JPEG ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = clean.createGraphics();
+        g.drawImage(source, 0, 0, null);
+        g.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
-            BufferedImage source = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (source == null) {
+            if (!ImageIO.write(clean, kind.ext(), out)) {
                 throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
             }
-            BufferedImage clean = new BufferedImage(
-                    source.getWidth(), source.getHeight(),
-                    kind == JPEG ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = clean.createGraphics();
-            g.drawImage(source, 0, 0, null);
-            g.dispose();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            boolean ok = ImageIO.write(clean, kind.ext(), out);
-            if (!ok) {
-                throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
-            }
-            return out.toByteArray();
         } catch (IOException e) {
             throw new BizException(ErrorCode.MEDIA_NOT_IMAGE);
         }
+        return out.toByteArray();
     }
 
     private Path basePath() {
