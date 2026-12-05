@@ -75,6 +75,8 @@ public class TokenService {
         if (user == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "刷新令牌无效或已过期");
         }
+        // 封禁即时生效的第二道闸：账号被封禁后即使刷新令牌未被吊销也无法续签
+        userService.requireActive(user);
 
         refreshTokenMapper.deleteById(row.getId());
         String accessToken = issueAccess(user, conf.accessTokenTtl());
@@ -85,6 +87,12 @@ public class TokenService {
     public void revoke(String refreshToken) {
         refreshTokenMapper.delete(Wrappers.<RefreshTokenEntity>lambdaQuery()
                 .eq(RefreshTokenEntity::getTokenHash, VerifyCodeService.sha256Hex(refreshToken)));
+    }
+
+    /** 吊销某用户全部刷新令牌：封禁/解封等风控操作时调用 */
+    public void revokeAllForUser(long userId) {
+        refreshTokenMapper.delete(Wrappers.<RefreshTokenEntity>lambdaQuery()
+                .eq(RefreshTokenEntity::getUserId, userId));
     }
 
     private String issueAccess(UserEntity user, Duration ttl) {

@@ -96,4 +96,14 @@ public class UserService {
             throw new BizException(ErrorCode.ACCOUNT_BANNED);
         }
     }
+
+    /** 更新账号状态：STATUS_ACTIVE / STATUS_BANNED，封禁链路（直封/举报处置/申诉）共用 */
+    public void updateStatus(long userId, int status) {
+        UserEntity user = getById(userId);
+        if (user == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "用户不存在");
+        }
+        user.setStatus(status);
+        userMapper.updateById(user);
+    }
 }

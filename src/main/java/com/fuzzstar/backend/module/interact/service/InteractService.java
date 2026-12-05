@@ -18,6 +18,7 @@ import com.fuzzstar.backend.module.interact.mapper.FollowMapper;
 import com.fuzzstar.backend.module.interact.mapper.LikeMapper;
 import com.fuzzstar.backend.module.interact.mapper.ReactionMapper;
 import com.fuzzstar.backend.module.notify.service.NotificationService;
+import com.fuzzstar.backend.module.report.service.MuteService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -46,13 +47,14 @@ public class InteractService {
     private final ReactionService reactionService;
     private final ReactionMapper reactionMapper;
     private final MentionService mentionService;
+    private final MuteService muteService;
 
     public InteractService(PostMapper postMapper, CommentMapper commentMapper,
                            LikeMapper likeMapper, FollowMapper followMapper,
                            UserMapper userMapper, InteractProperties props,
                            MemoryRateLimiter rateLimiter, NotificationService notificationService,
                            ReactionService reactionService, ReactionMapper reactionMapper,
-                           MentionService mentionService) {
+                           MentionService mentionService, MuteService muteService) {
         this.postMapper = postMapper;
         this.commentMapper = commentMapper;
         this.likeMapper = likeMapper;
@@ -64,6 +66,7 @@ public class InteractService {
         this.reactionService = reactionService;
         this.reactionMapper = reactionMapper;
         this.mentionService = mentionService;
+        this.muteService = muteService;
     }
 
     public record LikeResp(boolean liked, long count) {
@@ -137,6 +140,8 @@ public class InteractService {
 
     public CommentView addComment(long userId, CreateCommentCmd cmd) {
         PostEntity post = requireViewablePost(userId, cmd.postId());
+        // 动态/评论无版区语境，只受全站禁言约束
+        muteService.requireNotMuted(userId, 0);
         if (!rateLimiter.tryAcquire("comment:" + userId,
                 java.time.Duration.ofHours(1), props.commentLimit())) {
             throw new BizException(ErrorCode.COMMENT_LIMIT);

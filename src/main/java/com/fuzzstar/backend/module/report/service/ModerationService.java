@@ -51,12 +51,16 @@ public class ModerationService {
     private final NotificationService notificationService;
     private final ModerationProperties props;
     private final MemoryRateLimiter rateLimiter;
+    private final UserModerationService userModerationService;
+    private final com.fuzzstar.backend.module.auth.service.UserStatusCache statusCache;
 
     public ModerationService(ReportMapper reportMapper, AppealMapper appealMapper,
                              PostMapper postMapper, PostMediaMapper postMediaMapper,
                              CommentMapper commentMapper, UserMapper userMapper,
                              ForumService forumService, NotificationService notificationService,
-                             ModerationProperties props, MemoryRateLimiter rateLimiter) {
+                             ModerationProperties props, MemoryRateLimiter rateLimiter,
+                             UserModerationService userModerationService,
+                             com.fuzzstar.backend.module.auth.service.UserStatusCache statusCache) {
         this.reportMapper = reportMapper;
         this.appealMapper = appealMapper;
         this.postMapper = postMapper;
@@ -67,6 +71,8 @@ public class ModerationService {
         this.notificationService = notificationService;
         this.props = props;
         this.rateLimiter = rateLimiter;
+        this.userModerationService = userModerationService;
+        this.statusCache = statusCache;
     }
 
     public record ReportView(long id, long reporterId, int targetType, long targetId,
@@ -200,6 +206,8 @@ public class ModerationService {
                 user.setStatus(0);
                 userMapper.updateById(user);
             }
+            // 申诉解封同样要即时生效：驱逐状态缓存，访问令牌放行
+            statusCache.evict(appeal.getUserId());
             notificationService.create(appeal.getUserId(), NotificationService.TYPE_SYSTEM,
                     "你的申诉已通过，封禁已解除", null);
         }
@@ -244,15 +252,7 @@ public class ModerationService {
                     commentMapper.updateById(comment);
                 }
             }
-            case TARGET_USER -> {
-                UserEntity user = userMapper.selectById(report.getTargetId());
-                if (user != null && user.getStatus() == 0) {
-                    user.setStatus(1);
-                    userMapper.updateById(user);
-                    notificationService.create(user.getId(), NotificationService.TYPE_SYSTEM,
-                            "你的账号已被封禁，如有异议请提交申诉", null);
-                }
-            }
+            case TARGET_USER -> userModerationService.banInternal(report.getTargetId(), null);
             case TARGET_TOPIC -> forumService.removeTopicForModeration(report.getTargetId());
             case TARGET_TOPIC_REPLY -> forumService.removeReplyForModeration(report.getTargetId());
             default -> {

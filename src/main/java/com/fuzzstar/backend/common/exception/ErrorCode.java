@@ -54,7 +54,9 @@ public enum ErrorCode {
     CLIENT_ID_EXISTS(40463, "客户端 ID 已存在"),
     CLIENT_ID_INVALID(40464, "客户端 ID 不合法（4-50 位字母数字-_）"),
     CLIENT_REDIRECT_INVALID(40465, "回调地址必须为 http/https 绝对地址"),
-    CLIENT_SCOPE_INVALID(40466, "scope 不合法（字母数字:._-，最多 10 个）");
+    CLIENT_SCOPE_INVALID(40466, "scope 不合法（字母数字:._-，最多 10 个）"),
+    USER_MUTED(40467, "你已被禁言，暂无法发布内容"),
+    USER_TARGET_PROTECTED(40468, "不能对该账号执行此操作");
 
     private final int code;
     private final String message;

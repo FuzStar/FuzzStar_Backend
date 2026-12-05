@@ -25,6 +25,8 @@ public final class Permissions {
     public static final String MODERATION_APPEAL_HANDLE = "moderation:appeal:handle";
     /** 封禁用户，仅全局有效 */
     public static final String MODERATION_USER_BAN = "moderation:user:ban";
+    /** 禁言用户：全局授权可全站禁言，版区授权可禁言本版区 */
+    public static final String MODERATION_USER_MUTE = "moderation:user:mute";
     /** 角色分配与撤销，仅全局有效 */
     public static final String ROLE_ASSIGN = "role:assign";
     /** 开放平台客户端管理（创建/停用/重置密钥），仅全局有效 */

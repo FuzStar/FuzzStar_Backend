@@ -252,6 +252,20 @@ CREATE TABLE IF NOT EXISTS t_topic_solution (
     KEY idx_solution_reply (reply_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+-- 禁言：scope 0=全站（动态/评论/全部版区），1=版区（仅该版区不能发内容）；
+-- 到期自动失效，封禁状态的用户无需禁言
+CREATE TABLE IF NOT EXISTS t_user_mute (
+    id          BIGINT       NOT NULL PRIMARY KEY,
+    user_id     BIGINT       NOT NULL,
+    scope_type  TINYINT      NOT NULL DEFAULT 0 COMMENT '0 全站 1 版区',
+    scope_id    BIGINT       NOT NULL DEFAULT 0 COMMENT '全站为 0，否则为版区 id',
+    reason      VARCHAR(200) NOT NULL DEFAULT '',
+    operator_id BIGINT       NOT NULL,
+    muted_until DATETIME     NOT NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_mute_user (user_id, muted_until)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (
@@ -337,7 +351,7 @@ CREATE TABLE IF NOT EXISTS t_user_role (
 -- 内置角色种子；INSERT IGNORE 保证重复执行安全
 INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
     (1, 'admin', '管理员',
-     'forum:section:manage,forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:report:handle,moderation:appeal:handle,moderation:user:ban,role:assign,client:manage', 1);
+     'forum:section:manage,forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:report:handle,moderation:appeal:handle,moderation:user:ban,moderation:user:mute,role:assign,client:manage', 1);
 INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
     (2, 'moderator', '版主',
-     'forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage', 1);
+     'forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:user:mute', 1);

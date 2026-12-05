@@ -20,6 +20,7 @@ import com.fuzzstar.backend.module.forum.entity.TagEntity;
 import com.fuzzstar.backend.module.forum.entity.TopicReplyEntity;
 import com.fuzzstar.backend.module.forum.entity.TopicSolutionEntity;
 import com.fuzzstar.backend.module.forum.entity.TopicTagEntity;
+import com.fuzzstar.backend.module.report.service.MuteService;
 import com.fuzzstar.backend.module.forum.mapper.BookmarkMapper;
 import com.fuzzstar.backend.module.forum.mapper.ContentRevisionMapper;
 import com.fuzzstar.backend.module.forum.mapper.ForumSectionMapper;
@@ -77,6 +78,7 @@ public class ForumService {
     private final ReactionService reactionService;
     private final MentionService mentionService;
     private final SearchIndexer searchIndexer;
+    private final MuteService muteService;
     private final AccessControl access;
     private final ForumProperties props;
     private final HotProperties hotProps;
@@ -89,7 +91,7 @@ public class ForumService {
                         LikeMapper likeMapper, UserMapper userMapper,
                         NotificationService notificationService,
                         ReactionService reactionService, MentionService mentionService,
-                        SearchIndexer searchIndexer,
+                        SearchIndexer searchIndexer, MuteService muteService,
                         ForumProperties props, HotProperties hotProps,
                         AccessControl access, MemoryRateLimiter rateLimiter) {
         this.sectionMapper = sectionMapper;
@@ -106,6 +108,7 @@ public class ForumService {
         this.reactionService = reactionService;
         this.mentionService = mentionService;
         this.searchIndexer = searchIndexer;
+        this.muteService = muteService;
         this.props = props;
         this.hotProps = hotProps;
         this.access = access;
@@ -296,6 +299,7 @@ public class ForumService {
     @Transactional
     public TopicDetail createTopic(long userId, CreateTopicCmd cmd) {
         requireSectionVisible(userId, cmd.sectionId());
+        muteService.requireNotMuted(userId, cmd.sectionId());
         if (!rateLimiter.tryAcquire("forum-topic:" + userId, Duration.ofHours(1), props.topicLimit())) {
             throw new BizException(ErrorCode.TOPIC_LIMIT);
         }
@@ -486,6 +490,7 @@ public class ForumService {
     public ReplyView addReply(long userId, long topicId, CreateReplyCmd cmd) {
         ForumTopicEntity topic = requireLiveTopic(topicId);
         requireSectionVisible(userId, topic.getSectionId());
+        muteService.requireNotMuted(userId, topic.getSectionId());
         if (topic.getIsLocked() != null && topic.getIsLocked() == 1) {
             throw new BizException(ErrorCode.TOPIC_LOCKED);
         }

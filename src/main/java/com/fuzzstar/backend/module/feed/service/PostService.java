@@ -20,6 +20,7 @@ import com.fuzzstar.backend.module.media.entity.MediaEntity;
 import com.fuzzstar.backend.module.media.mapper.MediaMapper;
 import com.fuzzstar.backend.module.media.service.MediaService;
 import com.fuzzstar.backend.module.search.service.SearchIndexer;
+import com.fuzzstar.backend.module.report.service.MuteService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,13 +54,15 @@ public class PostService {
     private final ReactionMapper reactionMapper;
     private final MentionService mentionService;
     private final SearchIndexer searchIndexer;
+    private final MuteService muteService;
 
     public PostService(PostMapper postMapper, PostMediaMapper postMediaMapper,
                        MediaMapper mediaMapper, UserMapper userMapper,
                        MediaService mediaService, MediaProperties mediaProps,
                        HotProperties hotProps, InteractService interactService,
                        ReactionService reactionService, ReactionMapper reactionMapper,
-                       MentionService mentionService, SearchIndexer searchIndexer) {
+                       MentionService mentionService, SearchIndexer searchIndexer,
+                       MuteService muteService) {
         this.postMapper = postMapper;
         this.postMediaMapper = postMediaMapper;
         this.mediaMapper = mediaMapper;
@@ -72,6 +75,7 @@ public class PostService {
         this.reactionMapper = reactionMapper;
         this.mentionService = mentionService;
         this.searchIndexer = searchIndexer;
+        this.muteService = muteService;
     }
 
     public record MediaItem(long id, String url, String mime, int width, int height) {
@@ -89,6 +93,8 @@ public class PostService {
 
     @Transactional
     public FeedItem create(long userId, CreateCmd cmd) {
+        // 动态无版区语境，只受全站禁言约束
+        muteService.requireNotMuted(userId, 0);
         String content = cmd.content() == null ? "" : cmd.content().strip();
         List<Long> mediaIds = cmd.mediaIds() == null ? List.of() : cmd.mediaIds();
         if (content.isEmpty() && mediaIds.isEmpty()) {
