@@ -18,7 +18,17 @@ public enum ErrorCode {
     CODE_INVALID(40103, "验证码错误或已过期"),
     ACCOUNT_EXISTS(40104, "账号已存在"),
     ACCOUNT_BANNED(40105, "账号已被封禁"),
-    PROFILE_HIDDEN(40401, "对方未公开兽设档案");
+    PROFILE_HIDDEN(40401, "对方未公开兽设档案"),
+
+    MEDIA_NOT_IMAGE(40410, "文件不是支持的图片格式（jpg/png/gif）"),
+    MEDIA_TOO_LARGE(40411, "图片超过大小限制"),
+    MEDIA_DIMENSION_EXCEED(40412, "图片尺寸超出限制"),
+    MEDIA_NOT_FOUND(40413, "图片不存在或已删除"),
+    MEDIA_NOT_OWNED(40414, "无权操作该图片"),
+    MEDIA_IN_USE(40415, "图片已被动态引用，请先删除相关动态"),
+    MEDIA_UPLOAD_LIMIT(40422, "上传太频繁，请稍后再试"),
+    POST_NOT_FOUND(40420, "动态不存在或已删除"),
+    POST_MEDIA_LIMIT(40421, "一条动态最多配 9 张图");
 
     private final int code;
     private final String message;

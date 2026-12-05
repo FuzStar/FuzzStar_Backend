@@ -3,6 +3,10 @@ spring:
     name: fuzzstar-backend
   config:
     import: optional:file:.env[.properties]
+  servlet:
+    multipart:
+      max-file-size: ${MEDIA_MAX_SIZE:10MB}
+      max-request-size: ${MEDIA_MAX_REQUEST:100MB}
   datasource:
     driver-class-name: org.mariadb.jdbc.Driver
     url: ${DB_URL:jdbc:mariadb://127.0.0.1:3306/fuzzstar}
@@ -49,6 +53,15 @@ fuzstar:
     species-options: ${PROFILE_SPECIES_OPTIONS:狼,狐,龙,猫科,犬科,鸟形,原创造物,Protogen,混血,其他}
     backstory-max-length: ${PROFILE_BACKSTORY_MAX:5000}
     privacy-labels: ${PROFILE_PRIVACY_LABELS:公开,登录可见,仅自己}
+  media:
+    # 图片落盘根目录，生产必须显式指定并做好备份
+    base-dir: ${MEDIA_BASE_DIR:./data/media}
+    max-file-size: ${MEDIA_MAX_SIZE:10MB}
+    max-dimension: ${MEDIA_MAX_DIMENSION:10000}
+    max-per-post: ${MEDIA_PER_POST:9}
+    uploads-per-hour: ${MEDIA_UPLOAD_PER_HOUR:30}
+    upload-window: ${MEDIA_UPLOAD_WINDOW:1h}
+    feed-page-size: ${FEED_PAGE_SIZE:20}
   smsbao:
     username: ${SMS_BAO_USERNAME:}
     api-key: ${SMS_BAO_API_KEY:}

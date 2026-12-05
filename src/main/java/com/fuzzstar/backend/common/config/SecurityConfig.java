@@ -21,6 +21,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/auth/**", "/api/**"))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**", "/login", "/error").permitAll()
+                        // 图片文件公开可读，上传与删除仍走鉴权
+                        .requestMatchers("/media/**").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(Customizer.withDefaults())
                 .oauth2ResourceServer(resource -> resource.jwt(Customizer.withDefaults()));

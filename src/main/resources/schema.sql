@@ -52,6 +52,38 @@ CREATE TABLE IF NOT EXISTS t_fursona_profile (
     UNIQUE KEY uk_profile_user (user_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+CREATE TABLE IF NOT EXISTS t_media (
+    id           BIGINT       NOT NULL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL,
+    mime         VARCHAR(32)  NOT NULL,
+    ext          VARCHAR(8)   NOT NULL,
+    size         BIGINT       NOT NULL,
+    width        INT          NOT NULL,
+    height       INT          NOT NULL,
+    storage_name VARCHAR(64)  NOT NULL COMMENT '相对路径 yyyy/MM/uuid.ext',
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_media_storage (storage_name),
+    KEY idx_media_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_post (
+    id         BIGINT   NOT NULL PRIMARY KEY,
+    user_id    BIGINT   NOT NULL,
+    content    TEXT     NULL,
+    visibility TINYINT  NOT NULL DEFAULT 0 COMMENT '0 公开 1 仅自己',
+    status     TINYINT  NOT NULL DEFAULT 0 COMMENT '0 正常 1 已删除',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_post_feed (status, visibility, id),
+    KEY idx_post_user (user_id, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_post_media (
+    post_id  BIGINT NOT NULL,
+    media_id BIGINT NOT NULL,
+    sort     INT    NOT NULL DEFAULT 0,
+    PRIMARY KEY (post_id, media_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (
