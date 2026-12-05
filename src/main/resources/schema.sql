@@ -113,6 +113,44 @@ CREATE TABLE IF NOT EXISTS t_follow (
     KEY idx_follow_followee (followee_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+CREATE TABLE IF NOT EXISTS t_report (
+    id          BIGINT        NOT NULL PRIMARY KEY,
+    reporter_id BIGINT        NOT NULL,
+    target_type TINYINT       NOT NULL COMMENT '1 动态 2 评论 3 用户',
+    target_id   BIGINT        NOT NULL,
+    reason      VARCHAR(32)   NOT NULL COMMENT '分类：垃圾营销/骚扰/违法违规/其他',
+    description VARCHAR(500)  NULL,
+    status      TINYINT       NOT NULL DEFAULT 0 COMMENT '0 待处理 1 已处理 2 已驳回',
+    handler_id  BIGINT        NULL,
+    handle_note VARCHAR(500)  NULL,
+    handled_at  DATETIME      NULL,
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_report_status (status, id),
+    KEY idx_report_target (target_type, target_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_appeal (
+    id          BIGINT        NOT NULL PRIMARY KEY,
+    user_id     BIGINT        NOT NULL,
+    description VARCHAR(1000) NOT NULL,
+    status      TINYINT       NOT NULL DEFAULT 0 COMMENT '0 待处理 1 已通过 2 已驳回',
+    handle_note VARCHAR(500)  NULL,
+    handled_at  DATETIME      NULL,
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_appeal_user (user_id, status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_notification (
+    id         BIGINT       NOT NULL PRIMARY KEY,
+    user_id    BIGINT       NOT NULL,
+    type       VARCHAR(16)  NOT NULL COMMENT 'like/comment/reply/follow/system/report_result',
+    content    VARCHAR(500) NOT NULL,
+    link       VARCHAR(255) NULL,
+    is_read    TINYINT      NOT NULL DEFAULT 0 COMMENT '0 未读 1 已读',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_notify_user (user_id, is_read, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (

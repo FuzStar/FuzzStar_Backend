@@ -66,6 +66,12 @@ fuzstar:
     comment-max-length: ${COMMENT_MAX_LENGTH:500}
     comment-page-size: ${COMMENT_PAGE_SIZE:20}
     comments-per-hour: ${COMMENTS_PER_HOUR:30}
+  moderation:
+    # 管理员用户 id 列表，逗号分隔；不配则无人有管理权限
+    admin-user-ids: ${ADMIN_USER_IDS:}
+    report-description-max: ${REPORT_DESC_MAX:200}
+    reports-per-hour: ${REPORTS_PER_HOUR:10}
+    report-page-size: ${REPORT_PAGE_SIZE:20}
   smsbao:
     username: ${SMS_BAO_USERNAME:}
     api-key: ${SMS_BAO_API_KEY:}

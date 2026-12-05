@@ -10,6 +10,7 @@ import com.fuzzstar.backend.module.auth.service.TokenService;
 import com.fuzzstar.backend.module.auth.service.UserService;
 import com.fuzzstar.backend.module.auth.service.VerifyCodeService;
 import com.fuzzstar.backend.module.auth.service.VerifyCodeService.Scene;
+import com.fuzzstar.backend.module.report.service.ModerationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -35,16 +36,19 @@ public class AuthController {
     private final MemoryRateLimiter rateLimiter;
     private final PasswordEncoder passwordEncoder;
     private final FuzzstarProperties props;
+    private final ModerationService moderationService;
 
     public AuthController(UserService userService, VerifyCodeService verifyCodeService,
                           TokenService tokenService, MemoryRateLimiter rateLimiter,
-                          PasswordEncoder passwordEncoder, FuzzstarProperties props) {
+                          PasswordEncoder passwordEncoder, FuzzstarProperties props,
+                          ModerationService moderationService) {
         this.userService = userService;
         this.verifyCodeService = verifyCodeService;
         this.tokenService = tokenService;
         this.rateLimiter = rateLimiter;
         this.passwordEncoder = passwordEncoder;
         this.props = props;
+        this.moderationService = moderationService;
     }
 
     public record SendSmsCodeReq(
@@ -154,6 +158,31 @@ public class AuthController {
     @PostMapping("/logout")
     public ApiResult<Void> logout(@Valid @RequestBody RefreshReq req) {
         tokenService.revoke(req.refreshToken());
+        return ApiResult.ok();
+    }
+
+    public record AppealReq(
+            @NotBlank String account,
+            @NotBlank String password,
+            @NotBlank @Size(max = 1000, message = "申诉说明过长") String description) {
+    }
+
+    /** 被封禁用户无法登录，凭账号密码验证身份后提交申诉 */
+    @PostMapping("/appeal")
+    public ApiResult<Void> appeal(@Valid @RequestBody AppealReq req) {
+        String failKey = "appeal:fail:" + req.account();
+        FuzzstarProperties.Security conf = requireConf();
+        if (!rateLimiter.tryAcquire(failKey, conf.lockDuration(), conf.loginMaxFailures())) {
+            throw new BizException(ErrorCode.ACCOUNT_LOCKED);
+        }
+        UserEntity user = userService.getByAccount(req.account());
+        boolean matched = user != null && StringUtils.hasText(user.getPasswordHash())
+                && passwordEncoder.matches(req.password(), user.getPasswordHash());
+        if (!matched) {
+            throw new BizException(ErrorCode.LOGIN_FAILED);
+        }
+        moderationService.submitAppeal(user.getId(), req.description());
+        rateLimiter.reset(failKey);
         return ApiResult.ok();
     }
 

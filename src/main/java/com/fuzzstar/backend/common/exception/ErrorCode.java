@@ -31,7 +31,11 @@ public enum ErrorCode {
     POST_MEDIA_LIMIT(40421, "一条动态最多配 9 张图"),
     COMMENT_NOT_FOUND(40430, "评论不存在或已删除"),
     COMMENT_LIMIT(40431, "评论太频繁，请稍后再试"),
-    FOLLOW_SELF(40432, "不能关注自己");
+    FOLLOW_SELF(40432, "不能关注自己"),
+    REPORT_DUP(40440, "该内容已在待处理举报中，请勿重复提交"),
+    FORBIDDEN(40441, "无权进行该操作"),
+    APPEAL_NOT_ALLOWED(40442, "账号当前状态无法提交申诉"),
+    APPEAL_LIMIT(40443, "已有待处理的申诉，请耐心等待");
 
     private final int code;
     private final String message;

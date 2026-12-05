@@ -15,6 +15,7 @@ import com.fuzzstar.backend.module.interact.entity.LikeEntity;
 import com.fuzzstar.backend.module.interact.mapper.CommentMapper;
 import com.fuzzstar.backend.module.interact.mapper.FollowMapper;
 import com.fuzzstar.backend.module.interact.mapper.LikeMapper;
+import com.fuzzstar.backend.module.notify.service.NotificationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -39,11 +40,12 @@ public class InteractService {
     private final UserMapper userMapper;
     private final InteractProperties props;
     private final MemoryRateLimiter rateLimiter;
+    private final NotificationService notificationService;
 
     public InteractService(PostMapper postMapper, CommentMapper commentMapper,
                            LikeMapper likeMapper, FollowMapper followMapper,
                            UserMapper userMapper, InteractProperties props,
-                           MemoryRateLimiter rateLimiter) {
+                           MemoryRateLimiter rateLimiter, NotificationService notificationService) {
         this.postMapper = postMapper;
         this.commentMapper = commentMapper;
         this.likeMapper = likeMapper;
@@ -51,6 +53,7 @@ public class InteractService {
         this.userMapper = userMapper;
         this.props = props;
         this.rateLimiter = rateLimiter;
+        this.notificationService = notificationService;
     }
 
     public record LikeResp(boolean liked, long count) {
@@ -69,8 +72,13 @@ public class InteractService {
     // ---- 点赞 ----
 
     public LikeResp togglePostLike(long userId, long postId) {
-        requireViewablePost(userId, postId);
-        return toggleLike(userId, LikeEntity.TYPE_POST, postId);
+        PostEntity post = requireViewablePost(userId, postId);
+        LikeResp resp = toggleLike(userId, LikeEntity.TYPE_POST, postId);
+        if (resp.liked() && post.getUserId() != userId) {
+            notify(post.getUserId(), NotificationService.TYPE_LIKE,
+                    nicknameOf(userId) + " 赞了你的动态", "/posts/" + postId);
+        }
+        return resp;
     }
 
     public LikeResp toggleCommentLike(long userId, long commentId) {
@@ -79,7 +87,12 @@ public class InteractService {
             throw new BizException(ErrorCode.COMMENT_NOT_FOUND);
         }
         requireViewablePost(userId, comment.getPostId());
-        return toggleLike(userId, LikeEntity.TYPE_COMMENT, commentId);
+        LikeResp resp = toggleLike(userId, LikeEntity.TYPE_COMMENT, commentId);
+        if (resp.liked() && comment.getUserId() != userId) {
+            notify(comment.getUserId(), NotificationService.TYPE_LIKE,
+                    nicknameOf(userId) + " 赞了你的评论", "/posts/" + comment.getPostId());
+        }
+        return resp;
     }
 
     private LikeResp toggleLike(long userId, int type, long targetId) {
@@ -143,6 +156,18 @@ public class InteractService {
         comment.setStatus(0);
         comment.setCreatedAt(LocalDateTime.now());
         commentMapper.insert(comment);
+        if (post.getUserId() != userId) {
+            notify(post.getUserId(), NotificationService.TYPE_COMMENT,
+                    nicknameOf(userId) + " 评论了你的动态", "/posts/" + post.getId());
+        }
+        if (parentId != null) {
+            CommentEntity parent = commentMapper.selectById(parentId);
+            if (parent != null && parent.getUserId() != userId
+                    && parent.getUserId() != post.getUserId()) {
+                notify(parent.getUserId(), NotificationService.TYPE_REPLY,
+                        nicknameOf(userId) + " 回复了你的评论", "/posts/" + post.getId());
+            }
+        }
         return toCommentView(comment, userMapper.selectById(userId), 0);
     }
 
@@ -207,6 +232,8 @@ public class InteractService {
             follow.setCreatedAt(LocalDateTime.now());
             followMapper.insert(follow);
             following = true;
+            notify(followeeId, NotificationService.TYPE_FOLLOW,
+                    nicknameOf(followerId) + " 关注了你", "/users/" + followerId);
         }
         long followers = followMapper.selectCount(new LambdaQueryWrapper<FollowEntity>()
                 .eq(FollowEntity::getFolloweeId, followeeId));
@@ -229,6 +256,19 @@ public class InteractService {
     }
 
     // ---- 内部 ----
+
+    /** 自己操作自己的内容不发通知 */
+    private void notify(long recipientId, String type, String content, String link) {
+        notificationService.create(recipientId, type, content, link);
+    }
+
+    private String nicknameOf(long userId) {
+        UserEntity user = userMapper.selectById(userId);
+        if (user == null) {
+            return "有人";
+        }
+        return StringUtils.hasText(user.getNickname()) ? user.getNickname() : user.getUsername();
+    }
 
     private PostEntity requireViewablePost(long viewerId, long postId) {
         PostEntity post = postMapper.selectById(postId);
