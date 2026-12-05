@@ -25,12 +25,12 @@ public class SmsbaoClient implements SmsSender {
     private final RestClient restClient;
     private final SmsbaoProperties props;
 
-    public SmsbaoClient(SmsbaoProperties props, RestClient.Builder builder) {
+    public SmsbaoClient(SmsbaoProperties props) {
         this.props = props;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofSeconds(10));
-        this.restClient = builder
+        this.restClient = RestClient.builder()
                 .requestFactory(factory)
                 .baseUrl(props.apiBaseUrl())
                 .build();

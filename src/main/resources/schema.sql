@@ -1,0 +1,97 @@
+-- 星绒社区表结构，全部 IF NOT EXISTS，可重复执行
+-- 兼容 MySQL 8 与 MariaDB，只使用两者公共语法
+
+CREATE TABLE IF NOT EXISTS t_user (
+    id            BIGINT       NOT NULL PRIMARY KEY,
+    username      VARCHAR(32)  NOT NULL,
+    email         VARCHAR(128) NULL,
+    phone         VARCHAR(20)  NULL,
+    password_hash VARCHAR(255) NULL,
+    nickname      VARCHAR(32)  NULL,
+    status        TINYINT      NOT NULL DEFAULT 0 COMMENT '0 正常 1 封禁',
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_user_username (username),
+    UNIQUE KEY uk_user_email (email),
+    UNIQUE KEY uk_user_phone (phone)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_verify_code (
+    id         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    target     VARCHAR(128) NOT NULL COMMENT '手机号或邮箱',
+    scene      VARCHAR(16)  NOT NULL COMMENT 'register / login',
+    code_hash  CHAR(64)     NOT NULL,
+    attempts   INT          NOT NULL DEFAULT 0,
+    expires_at DATETIME     NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_code_target (target, scene),
+    KEY idx_code_expires (expires_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_refresh_token (
+    id         BIGINT   NOT NULL PRIMARY KEY,
+    user_id    BIGINT   NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_refresh_hash (token_hash),
+    KEY idx_refresh_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
+
+CREATE TABLE IF NOT EXISTS oauth2_registered_client (
+    id                            VARCHAR(100)  NOT NULL PRIMARY KEY,
+    client_id                     VARCHAR(100)  NOT NULL,
+    client_id_issued_at           TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    client_secret                 VARCHAR(200)  NULL,
+    client_secret_expires_at      TIMESTAMP     NULL,
+    client_name                   VARCHAR(200)  NOT NULL,
+    client_authentication_methods VARCHAR(1000) NOT NULL,
+    authorization_grant_types     VARCHAR(1000) NOT NULL,
+    redirect_uris                 VARCHAR(1000) NULL,
+    post_logout_redirect_uris     VARCHAR(1000) NULL,
+    scopes                        VARCHAR(1000) NULL,
+    client_settings               VARCHAR(2000) NOT NULL,
+    token_settings                VARCHAR(2000) NOT NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth2_client_id ON oauth2_registered_client (client_id);
+
+CREATE TABLE IF NOT EXISTS oauth2_authorization (
+    id                            VARCHAR(100)  NOT NULL PRIMARY KEY,
+    registered_client_id          VARCHAR(100)  NOT NULL,
+    principal_name                VARCHAR(200)  NOT NULL,
+    authorization_grant_type      VARCHAR(100)  NOT NULL,
+    authorized_scopes             VARCHAR(1000) NULL,
+    attributes                    BLOB          NULL,
+    state                         VARCHAR(500)  NULL,
+    authorization_code_value      BLOB          NULL,
+    authorization_code_issued_at  TIMESTAMP     NULL,
+    authorization_code_expires_at TIMESTAMP     NULL,
+    authorization_code_metadata   BLOB          NULL,
+    access_token_value            BLOB          NULL,
+    access_token_issued_at        TIMESTAMP     NULL,
+    access_token_expires_at       TIMESTAMP     NULL,
+    access_token_metadata         BLOB          NULL,
+    access_token_type             VARCHAR(100)  NULL,
+    access_token_scopes           VARCHAR(1000) NULL,
+    oidc_id_token_value           BLOB          NULL,
+    oidc_id_token_issued_at       TIMESTAMP     NULL,
+    oidc_id_token_expires_at      TIMESTAMP     NULL,
+    oidc_id_token_metadata        BLOB          NULL,
+    refresh_token_value           BLOB          NULL,
+    refresh_token_issued_at       TIMESTAMP     NULL,
+    refresh_token_expires_at      TIMESTAMP     NULL,
+    refresh_token_metadata        BLOB          NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE INDEX IF NOT EXISTS idx_oauth2_authorization_client ON oauth2_authorization (registered_client_id);
+CREATE INDEX IF NOT EXISTS idx_oauth2_authorization_principal ON oauth2_authorization (principal_name);
+
+CREATE TABLE IF NOT EXISTS oauth2_authorization_consent (
+    registered_client_id VARCHAR(100)  NOT NULL,
+    principal_name       VARCHAR(200)  NOT NULL,
+    authorities          VARCHAR(1000) NOT NULL,
+    PRIMARY KEY (registered_client_id, principal_name)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
