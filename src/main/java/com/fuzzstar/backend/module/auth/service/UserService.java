@@ -10,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 @Service
@@ -86,6 +87,26 @@ public class UserService {
             throw new BizException(ErrorCode.ACCOUNT_EXISTS, "用户名或手机号、邮箱已被占用");
         }
         return user;
+    }
+
+    public record UserRow(long id, String username, String nickname, int status, String createdAt) {
+    }
+
+    /** 管理台用户列表：关键词匹配用户名/昵称，keyset 分页 */
+    public List<UserRow> listUsers(String keyword, Integer status, long cursor, int limit) {
+        String kw = keyword == null ? "" : keyword.strip();
+        return userMapper.selectList(Wrappers.<UserEntity>lambdaQuery()
+                        .eq(status != null, UserEntity::getStatus, status)
+                        .lt(cursor > 0, UserEntity::getId, cursor)
+                        .and(!kw.isEmpty(), w -> w.like(UserEntity::getUsername, kw)
+                                .or().like(UserEntity::getNickname, kw))
+                        .orderByDesc(UserEntity::getId)
+                        .last("LIMIT " + limit))
+                .stream()
+                .map(u -> new UserRow(u.getId(), u.getUsername(), u.getNickname(),
+                        u.getStatus() == null ? 0 : u.getStatus(),
+                        u.getCreatedAt() == null ? null : u.getCreatedAt().toString()))
+                .toList();
     }
 
     public void requireActive(UserEntity user) {

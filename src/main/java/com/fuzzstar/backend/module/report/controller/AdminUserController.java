@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -47,6 +48,17 @@ public class AdminUserController {
 
     public record UserView(long id, String username, String nickname, int status,
                            List<MuteService.MuteView> activeMutes) {
+    }
+
+    /** 管理台用户列表：keyset 分页，账号状态与禁言权限任一命中即可查看 */
+    @GetMapping
+    public ApiResult<List<UserService.UserRow>> list(@AuthenticationPrincipal Jwt jwt,
+                                                      @RequestParam(required = false) String keyword,
+                                                      @RequestParam(required = false) Integer status,
+                                                      @RequestParam(defaultValue = "0") long cursor,
+                                                      @RequestParam(defaultValue = "20") int limit) {
+        requireBanPermission(jwt);
+        return ApiResult.ok(userService.listUsers(keyword, status, cursor, Math.min(Math.max(limit, 1), 50)));
     }
 
     /** 用户风控状态：账号状态 + 当前生效中的禁言 */

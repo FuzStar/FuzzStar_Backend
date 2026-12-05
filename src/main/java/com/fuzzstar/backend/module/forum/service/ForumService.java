@@ -118,7 +118,7 @@ public class ForumService {
     // ---- 视图与命令 ----
 
     public record SectionView(long id, String name, String description, int sortOrder,
-                              long topicCount, String createdAt) {
+                              long topicCount, String createdAt, int status) {
     }
 
     public record TopicSummary(long id, long sectionId, long authorId, String username, String nickname,
@@ -189,7 +189,8 @@ public class ForumService {
         Map<Long, Long> counts = topicCountsBySection();
         return rows.stream().map(s -> new SectionView(s.getId(), s.getName(), s.getDescription(),
                 s.getSortOrder() == null ? 0 : s.getSortOrder(),
-                counts.getOrDefault(s.getId(), 0L), ts(s.getCreatedAt()))).toList();
+                counts.getOrDefault(s.getId(), 0L), ts(s.getCreatedAt()),
+                s.getStatus() == null ? 0 : s.getStatus())).toList();
     }
 
     /** 版区主题计数，一次分组查询取全量 */
@@ -235,7 +236,8 @@ public class ForumService {
         section.setCreatedAt(LocalDateTime.now());
         sectionMapper.insert(section);
         return new SectionView(section.getId(), section.getName(), section.getDescription(),
-                section.getSortOrder(), 0, ts(section.getCreatedAt()));
+                section.getSortOrder(), 0, ts(section.getCreatedAt()),
+                section.getStatus() == null ? 0 : section.getStatus());
     }
 
     @Transactional
@@ -278,7 +280,8 @@ public class ForumService {
     private SectionView toSectionView(ForumSectionEntity section) {
         return new SectionView(section.getId(), section.getName(), section.getDescription(),
                 section.getSortOrder() == null ? 0 : section.getSortOrder(),
-                topicCountsBySection().getOrDefault(section.getId(), 0L), ts(section.getCreatedAt()));
+                topicCountsBySection().getOrDefault(section.getId(), 0L), ts(section.getCreatedAt()),
+                section.getStatus() == null ? 0 : section.getStatus());
     }
 
     private ForumSectionEntity requireSectionVisible(long viewerId, Long sectionId) {
