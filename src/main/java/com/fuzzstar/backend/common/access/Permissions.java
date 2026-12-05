@@ -27,4 +27,6 @@ public final class Permissions {
     public static final String MODERATION_USER_BAN = "moderation:user:ban";
     /** 角色分配与撤销，仅全局有效 */
     public static final String ROLE_ASSIGN = "role:assign";
+    /** 开放平台客户端管理（创建/停用/重置密钥），仅全局有效 */
+    public static final String CLIENT_MANAGE = "client:manage";
 }

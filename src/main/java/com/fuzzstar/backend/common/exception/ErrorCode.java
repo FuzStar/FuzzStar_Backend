@@ -49,7 +49,12 @@ public enum ErrorCode {
     REACTION_EMOJI_INVALID(40458, "不支持的表情"),
     SOLUTION_NOT_FOUND(40459, "该主题还没有采纳的答案"),
     ROLE_NOT_FOUND(40460, "角色不存在"),
-    ROLE_SCOPE_INVALID(40461, "该角色的授权范围无效");
+    ROLE_SCOPE_INVALID(40461, "该角色的授权范围无效"),
+    CLIENT_NOT_FOUND(40462, "客户端不存在"),
+    CLIENT_ID_EXISTS(40463, "客户端 ID 已存在"),
+    CLIENT_ID_INVALID(40464, "客户端 ID 不合法（4-50 位字母数字-_）"),
+    CLIENT_REDIRECT_INVALID(40465, "回调地址必须为 http/https 绝对地址"),
+    CLIENT_SCOPE_INVALID(40466, "scope 不合法（字母数字:._-，最多 10 个）");
 
     private final int code;
     private final String message;

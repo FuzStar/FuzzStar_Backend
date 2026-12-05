@@ -337,7 +337,7 @@ CREATE TABLE IF NOT EXISTS t_user_role (
 -- 内置角色种子；INSERT IGNORE 保证重复执行安全
 INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
     (1, 'admin', '管理员',
-     'forum:section:manage,forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:report:handle,moderation:appeal:handle,moderation:user:ban,role:assign', 1);
+     'forum:section:manage,forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage,moderation:report:handle,moderation:appeal:handle,moderation:user:ban,role:assign,client:manage', 1);
 INSERT IGNORE INTO t_role (id, code, name, permissions, builtin) VALUES
     (2, 'moderator', '版主',
      'forum:topic:pin,forum:topic:lock,moderation:content:delete,moderation:content:manage', 1);

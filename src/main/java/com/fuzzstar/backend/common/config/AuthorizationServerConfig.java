@@ -47,10 +47,11 @@ public class AuthorizationServerConfig {
         return http.build();
     }
 
-    /** 客户端注册、授权记录、授权同意三者均持久化到数据库，重启不丢会话 */
+    /** 客户端注册、授权记录、授权同意三者均持久化到数据库，重启不丢会话；
+     *  外层包装实现停用客户端在授权/令牌端点整体失效 */
     @Bean
     public RegisteredClientRepository registeredClientRepository(JdbcTemplate jdbcTemplate) {
-        return new JdbcRegisteredClientRepository(jdbcTemplate);
+        return new EnabledClientRepository(new JdbcRegisteredClientRepository(jdbcTemplate));
     }
 
     @Bean

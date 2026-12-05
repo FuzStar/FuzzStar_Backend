@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 角色授权。授权以“角色 + 作用域”为单位：全局角色 scope=0/0，
@@ -87,9 +88,10 @@ public class RoleService {
         if (cmd.scopeType() != AccessControl.SCOPE_GLOBAL && cmd.scopeType() != AccessControl.SCOPE_SECTION) {
             throw new BizException(ErrorCode.ROLE_SCOPE_INVALID);
         }
-        // 含可作用域权限点的角色（置顶/锁定/内容管理）必须授予到具体版区，
-        // 否则版主权力外溢到全站，作用域设计形同虚设
-        if (hasScopeable(role) && cmd.scopeType() != AccessControl.SCOPE_SECTION) {
+        // 仅含可作用域权限点的角色（如版主的置顶/锁定/内容管理）必须授予到具体版区，
+        // 否则版主权力外溢到全站，作用域设计形同虚设；
+        // 混合角色（同时含全局权限点，如 admin）按全局角色授予
+        if (allScopeable(role) && cmd.scopeType() != AccessControl.SCOPE_SECTION) {
             throw new BizException(ErrorCode.ROLE_SCOPE_INVALID, "该角色必须授予到具体版区");
         }
         long scopeId = cmd.scopeId() == null ? 0 : cmd.scopeId();
@@ -145,11 +147,14 @@ public class RoleService {
     }
 
     /** 角色权限集中是否含可作用域权限点（版区级管理能力） */
-    private boolean hasScopeable(RoleEntity role) {
+    /** 可授予版区作用域的权限点；角色权限点若全部属于该集合，则必须授予到具体版区 */
+    private static final Set<String> SCOPEABLE_POINTS = Set.of(
+            "forum:topic:pin", "forum:topic:lock",
+            "moderation:content:delete", "moderation:content:manage");
+
+    private boolean allScopeable(RoleEntity role) {
         List<String> points = List.of(role.getPermissions().split(","));
-        return points.contains("forum:topic:pin") || points.contains("forum:topic:lock")
-                || points.contains("moderation:content:delete")
-                || points.contains("moderation:content:manage");
+        return !points.isEmpty() && points.stream().allMatch(SCOPEABLE_POINTS::contains);
     }
 
     private Map<String, String> roleNames() {

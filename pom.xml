@@ -82,6 +82,12 @@
             <artifactId>imageio-webp</artifactId>
             <version>3.15.3</version>
         </dependency>
+        <!-- Argon2id 密码哈希运行时依赖（CryptoConfig 与 SAS 客户端密钥升级编码均用到） -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>1.82</version>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
