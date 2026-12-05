@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS t_follow (
 CREATE TABLE IF NOT EXISTS t_report (
     id          BIGINT        NOT NULL PRIMARY KEY,
     reporter_id BIGINT        NOT NULL,
-    target_type TINYINT       NOT NULL COMMENT '1 动态 2 评论 3 用户',
+    target_type TINYINT       NOT NULL COMMENT '1 动态 2 评论 3 用户 4 主题帖 5 主题回复',
     target_id   BIGINT        NOT NULL,
     reason      VARCHAR(32)   NOT NULL COMMENT '分类：垃圾营销/骚扰/违法违规/其他',
     description VARCHAR(500)  NULL,
@@ -149,6 +149,87 @@ CREATE TABLE IF NOT EXISTS t_notification (
     is_read    TINYINT      NOT NULL DEFAULT 0 COMMENT '0 未读 1 已读',
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_notify_user (user_id, is_read, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 论坛：版区、标签、主题帖与楼层回复，与动态广场并存
+-- 主题正文存 Markdown 原文，由前端渲染，服务端不转 HTML
+
+CREATE TABLE IF NOT EXISTS t_forum_section (
+    id          BIGINT       NOT NULL PRIMARY KEY,
+    name        VARCHAR(32)  NOT NULL,
+    description VARCHAR(200) NULL,
+    sort_order  INT          NOT NULL DEFAULT 0,
+    status      TINYINT      NOT NULL DEFAULT 0 COMMENT '0 正常 1 停用',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_section_name (name)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_tag (
+    id         BIGINT      NOT NULL PRIMARY KEY,
+    name       VARCHAR(32) NOT NULL,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_tag_name (name)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_topic_tag (
+    topic_id BIGINT NOT NULL,
+    tag_id   BIGINT NOT NULL,
+    PRIMARY KEY (topic_id, tag_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_forum_topic (
+    id            BIGINT       NOT NULL PRIMARY KEY,
+    section_id    BIGINT       NOT NULL,
+    user_id       BIGINT       NOT NULL,
+    title         VARCHAR(150) NOT NULL,
+    content_md    MEDIUMTEXT   NULL COMMENT 'Markdown 原文',
+    is_pinned     TINYINT      NOT NULL DEFAULT 0,
+    is_locked     TINYINT      NOT NULL DEFAULT 0,
+    reply_count   INT          NOT NULL DEFAULT 0 COMMENT '含已删除楼层，楼层号留洞符合论坛习惯',
+    view_count    BIGINT       NOT NULL DEFAULT 0,
+    last_reply_at DATETIME     NULL,
+    status        TINYINT      NOT NULL DEFAULT 0 COMMENT '0 正常 1 已删除',
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_topic_section (section_id, status, id),
+    KEY idx_topic_author (user_id, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_topic_reply (
+    id          BIGINT   NOT NULL PRIMARY KEY,
+    topic_id    BIGINT   NOT NULL,
+    user_id     BIGINT   NOT NULL,
+    reply_to_id BIGINT   NULL COMMENT '引用楼层，仅一层',
+    floor_no    INT      NOT NULL,
+    content_md  TEXT     NULL COMMENT 'Markdown 原文',
+    status      TINYINT  NOT NULL DEFAULT 0 COMMENT '0 正常 1 已删除',
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_reply_topic (topic_id, id),
+    KEY idx_reply_author (user_id, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_bookmark (
+    id          BIGINT   NOT NULL PRIMARY KEY,
+    user_id     BIGINT   NOT NULL,
+    target_type TINYINT  NOT NULL DEFAULT 1 COMMENT '1 主题帖',
+    target_id   BIGINT   NOT NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_bookmark (user_id, target_type, target_id),
+    KEY idx_bookmark_user (user_id, target_type, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 编辑历史：每次修改把改动前的标题/正文存档，超过保留条数删最旧
+CREATE TABLE IF NOT EXISTS t_content_revision (
+    id          BIGINT       NOT NULL PRIMARY KEY,
+    target_type TINYINT      NOT NULL COMMENT '1 主题 2 回复',
+    target_id   BIGINT       NOT NULL,
+    editor_id   BIGINT       NOT NULL,
+    old_title   VARCHAR(150) NULL,
+    old_content TEXT         NULL,
+    reason      VARCHAR(200) NULL COMMENT '编辑说明',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_revision_target (target_type, target_id, id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定

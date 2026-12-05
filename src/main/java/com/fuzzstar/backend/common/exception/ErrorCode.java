@@ -35,7 +35,16 @@ public enum ErrorCode {
     REPORT_DUP(40440, "该内容已在待处理举报中，请勿重复提交"),
     FORBIDDEN(40441, "无权进行该操作"),
     APPEAL_NOT_ALLOWED(40442, "账号当前状态无法提交申诉"),
-    APPEAL_LIMIT(40443, "已有待处理的申诉，请耐心等待");
+    APPEAL_LIMIT(40443, "已有待处理的申诉，请耐心等待"),
+
+    SECTION_NOT_FOUND(40450, "版区不存在或已停用"),
+    SECTION_EXISTS(40451, "同名版区已存在"),
+    TOPIC_NOT_FOUND(40452, "主题不存在或已删除"),
+    TOPIC_LOCKED(40453, "主题已锁定，无法回复"),
+    REPLY_NOT_FOUND(40454, "回复不存在或已删除"),
+    REPLY_LIMIT(40455, "回复太频繁，请稍后再试"),
+    TOPIC_LIMIT(40456, "发布太频繁，请稍后再试"),
+    TAG_LIMIT(40457, "标签数量或长度超出限制");
 
     private final int code;
     private final String message;

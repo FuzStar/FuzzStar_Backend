@@ -66,6 +66,16 @@ fuzstar:
     comment-max-length: ${COMMENT_MAX_LENGTH:500}
     comment-page-size: ${COMMENT_PAGE_SIZE:20}
     comments-per-hour: ${COMMENTS_PER_HOUR:30}
+  forum:
+    # 论坛主题与回复均存 Markdown 原文，由前端渲染
+    title-max-length: ${FORUM_TITLE_MAX:150}
+    content-max-length: ${FORUM_CONTENT_MAX:30000}
+    tags-max: ${FORUM_TAGS_MAX:5}
+    tag-max-length: ${FORUM_TAG_MAX:20}
+    topics-per-hour: ${FORUM_TOPICS_PER_HOUR:10}
+    replies-per-hour: ${FORUM_REPLIES_PER_HOUR:60}
+    page-size: ${FORUM_PAGE_SIZE:20}
+    revisions-keep: ${FORUM_REVISIONS_KEEP:20}
   moderation:
     # 管理员用户 id 列表，逗号分隔；不配则无人有管理权限
     admin-user-ids: ${ADMIN_USER_IDS:}

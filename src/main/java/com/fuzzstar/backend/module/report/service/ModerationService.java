@@ -14,6 +14,7 @@ import com.fuzzstar.backend.module.feed.entity.PostMediaEntity;
 import com.fuzzstar.backend.module.interact.entity.CommentEntity;
 import com.fuzzstar.backend.module.interact.mapper.CommentMapper;
 import com.fuzzstar.backend.module.notify.service.NotificationService;
+import com.fuzzstar.backend.module.forum.service.ForumService;
 import com.fuzzstar.backend.module.report.entity.AppealEntity;
 import com.fuzzstar.backend.module.report.entity.ReportEntity;
 import com.fuzzstar.backend.module.report.mapper.AppealMapper;
@@ -35,6 +36,8 @@ public class ModerationService {
     public static final int TARGET_POST = 1;
     public static final int TARGET_COMMENT = 2;
     public static final int TARGET_USER = 3;
+    public static final int TARGET_TOPIC = 4;
+    public static final int TARGET_TOPIC_REPLY = 5;
     public static final int RESULT_ACTION = 1;
     public static final int RESULT_REJECT = 2;
 
@@ -44,6 +47,7 @@ public class ModerationService {
     private final PostMediaMapper postMediaMapper;
     private final CommentMapper commentMapper;
     private final UserMapper userMapper;
+    private final ForumService forumService;
     private final NotificationService notificationService;
     private final ModerationProperties props;
     private final MemoryRateLimiter rateLimiter;
@@ -51,7 +55,7 @@ public class ModerationService {
     public ModerationService(ReportMapper reportMapper, AppealMapper appealMapper,
                              PostMapper postMapper, PostMediaMapper postMediaMapper,
                              CommentMapper commentMapper, UserMapper userMapper,
-                             NotificationService notificationService,
+                             ForumService forumService, NotificationService notificationService,
                              ModerationProperties props, MemoryRateLimiter rateLimiter) {
         this.reportMapper = reportMapper;
         this.appealMapper = appealMapper;
@@ -59,6 +63,7 @@ public class ModerationService {
         this.postMediaMapper = postMediaMapper;
         this.commentMapper = commentMapper;
         this.userMapper = userMapper;
+        this.forumService = forumService;
         this.notificationService = notificationService;
         this.props = props;
         this.rateLimiter = rateLimiter;
@@ -77,8 +82,8 @@ public class ModerationService {
     }
 
     public void report(long reporterId, ReportCmd cmd) {
-        if (cmd.targetType() < TARGET_POST || cmd.targetType() > TARGET_USER) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "举报目标类型取值 1/2/3");
+        if (cmd.targetType() < TARGET_POST || cmd.targetType() > TARGET_TOPIC_REPLY) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "举报目标类型取值 1/2/3/4/5");
         }
         validateTargetExists(cmd.targetType(), cmd.targetId());
         String reason = cmd.reason() == null ? "" : cmd.reason().strip();
@@ -211,6 +216,8 @@ public class ModerationService {
                 yield comment != null && comment.getStatus() == 0;
             }
             case TARGET_USER -> userMapper.selectById(targetId) != null;
+            case TARGET_TOPIC -> forumService.topicExists(targetId);
+            case TARGET_TOPIC_REPLY -> forumService.replyExists(targetId);
             default -> false;
         };
         if (!exists) {
@@ -246,6 +253,8 @@ public class ModerationService {
                             "你的账号已被封禁，如有异议请提交申诉", null);
                 }
             }
+            case TARGET_TOPIC -> forumService.removeTopicForModeration(report.getTargetId());
+            case TARGET_TOPIC_REPLY -> forumService.removeReplyForModeration(report.getTargetId());
             default -> {
             }
         }

@@ -10,6 +10,8 @@ public class LikeEntity {
 
     public static final int TYPE_POST = 1;
     public static final int TYPE_COMMENT = 2;
+    public static final int TYPE_TOPIC = 3;
+    public static final int TYPE_TOPIC_REPLY = 4;
 
     private Long userId;
     private Integer targetType;
