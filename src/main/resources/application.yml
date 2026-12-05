@@ -44,6 +44,11 @@ fuzstar:
   oidc:
     # 对外作为 IdP 时的 issuer，生产必须配置为对外可达地址
     issuer: ${OIDC_ISSUER:}
+  profile:
+    # 前端下拉建议项，可按运营需要增改；不限制用户自由填写其他物种
+    species-options: ${PROFILE_SPECIES_OPTIONS:狼,狐,龙,猫科,犬科,鸟形,原创造物,Protogen,混血,其他}
+    backstory-max-length: ${PROFILE_BACKSTORY_MAX:5000}
+    privacy-labels: ${PROFILE_PRIVACY_LABELS:公开,登录可见,仅自己}
   smsbao:
     username: ${SMS_BAO_USERNAME:}
     api-key: ${SMS_BAO_API_KEY:}

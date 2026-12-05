@@ -17,7 +17,8 @@ public enum ErrorCode {
     CODE_SEND_TOO_FREQUENT(40102, "发送太频繁，请稍后再试"),
     CODE_INVALID(40103, "验证码错误或已过期"),
     ACCOUNT_EXISTS(40104, "账号已存在"),
-    ACCOUNT_BANNED(40105, "账号已被封禁");
+    ACCOUNT_BANNED(40105, "账号已被封禁"),
+    PROFILE_HIDDEN(40401, "对方未公开兽设档案");
 
     private final int code;
     private final String message;

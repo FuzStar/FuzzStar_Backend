@@ -38,6 +38,20 @@ CREATE TABLE IF NOT EXISTS t_refresh_token (
     KEY idx_refresh_user (user_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+CREATE TABLE IF NOT EXISTS t_fursona_profile (
+    id          BIGINT       NOT NULL PRIMARY KEY,
+    user_id     BIGINT       NOT NULL,
+    species     VARCHAR(32)  NULL COMMENT '物种，自由填写',
+    fur_colors  VARCHAR(128) NULL COMMENT '毛色，逗号分隔',
+    gender      VARCHAR(16)  NULL,
+    backstory   TEXT         NULL COMMENT '设定背景故事',
+    avatar_url  VARCHAR(512) NULL COMMENT '头像地址，上传功能落地前允许外链',
+    privacy     TINYINT      NOT NULL DEFAULT 0 COMMENT '0 公开 1 登录可见 2 仅自己',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_profile_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (
