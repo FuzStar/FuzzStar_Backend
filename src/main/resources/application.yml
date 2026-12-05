@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: fuzzstar-backend
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    driver-class-name: org.mariadb.jdbc.Driver
+    url: ${DB_URL:jdbc:mariadb://127.0.0.1:3306/fuzzstar}
+    username: ${DB_USERNAME:fuzzstar}
+    password: ${DB_PASSWORD:}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+fuzstar:
+  database:
+    # 取值 mysql / mariadb，决定分页方言
+    type: ${DB_TYPE:mariadb}
+  smsbao:
+    username: ${SMS_BAO_USERNAME:}
+    api-key: ${SMS_BAO_API_KEY:}
+    signature: ${SMS_BAO_SIGNATURE:【星绒社区】}
+    api-base-url: ${SMS_BAO_BASE_URL:https://api.smsbao.com}
