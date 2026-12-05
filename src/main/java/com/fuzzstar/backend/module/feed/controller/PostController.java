@@ -37,7 +37,33 @@ public class PostController {
     @GetMapping("/feed")
     public ApiResult<List<PostService.FeedItem>> feed(@AuthenticationPrincipal Jwt jwt,
                                                       @RequestParam(defaultValue = "0") long cursor) {
-        return ApiResult.ok(postService.feed(cursor, mediaProps.feedSize()));
+        return ApiResult.ok(postService.feed(currentUserId(jwt), cursor));
+    }
+
+    /**
+     * 热门动态：cursor 为 "score:id" 双键（如 "7:123"），0 表示从头开始。
+     * score = 窗口内点赞*3 + 评论*2，窗口与权重走 fuzstar.hot 配置。
+     */
+    @GetMapping("/feed/hot")
+    public ApiResult<List<PostService.FeedItem>> hot(@AuthenticationPrincipal Jwt jwt,
+                                                     @RequestParam(defaultValue = "0") String cursor) {
+        long[] keys = parseCursor(cursor);
+        return ApiResult.ok(postService.hot(currentUserId(jwt), keys[0], keys[1]));
+    }
+
+    private long[] parseCursor(String cursor) {
+        if (cursor == null || cursor.isBlank() || cursor.equals("0")) {
+            return new long[]{0, 0};
+        }
+        String[] parts = cursor.split(":");
+        if (parts.length != 2) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "cursor 格式为 score:id");
+        }
+        try {
+            return new long[]{Long.parseLong(parts[0]), Long.parseLong(parts[1])};
+        } catch (NumberFormatException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "cursor 格式为 score:id");
+        }
     }
 
     @PostMapping("/posts")
@@ -63,8 +89,7 @@ public class PostController {
     public ApiResult<List<PostService.FeedItem>> byUser(@AuthenticationPrincipal Jwt jwt,
                                                         @PathVariable long userId,
                                                         @RequestParam(defaultValue = "0") long cursor) {
-        return ApiResult.ok(postService.byUser(currentUserId(jwt), userId,
-                cursor, mediaProps.feedSize()));
+        return ApiResult.ok(postService.byUser(currentUserId(jwt), userId, cursor));
     }
 
     private long currentUserId(Jwt jwt) {

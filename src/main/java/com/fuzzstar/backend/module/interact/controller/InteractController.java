@@ -5,6 +5,7 @@ import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
 import com.fuzzstar.backend.common.properties.InteractProperties;
 import com.fuzzstar.backend.module.interact.service.InteractService;
+import com.fuzzstar.backend.module.interact.service.ReactionService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,13 +25,19 @@ public class InteractController {
 
     private final InteractService interactService;
     private final InteractProperties props;
+    private final ReactionService reactionService;
 
-    public InteractController(InteractService interactService, InteractProperties props) {
+    public InteractController(InteractService interactService, InteractProperties props,
+                              ReactionService reactionService) {
         this.interactService = interactService;
         this.props = props;
+        this.reactionService = reactionService;
     }
 
     public record CreateCommentReq(Long postId, Long parentId, String content) {
+    }
+
+    public record ReactionReq(String emoji) {
     }
 
     @PostMapping("/posts/{id}/like")
@@ -69,6 +76,22 @@ public class InteractController {
     public ApiResult<Void> deleteComment(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         interactService.deleteComment(currentUserId(jwt), id);
         return ApiResult.ok();
+    }
+
+    @PostMapping("/posts/{id}/reactions")
+    public ApiResult<ReactionService.ReactionState> postReaction(@AuthenticationPrincipal Jwt jwt,
+                                                                 @PathVariable long id,
+                                                                 @RequestBody ReactionReq req) {
+        return ApiResult.ok(reactionService.toggle(currentUserId(jwt),
+                ReactionService.TARGET_POST, id, req.emoji()));
+    }
+
+    @PostMapping("/comments/{id}/reactions")
+    public ApiResult<ReactionService.ReactionState> commentReaction(@AuthenticationPrincipal Jwt jwt,
+                                                                    @PathVariable long id,
+                                                                    @RequestBody ReactionReq req) {
+        return ApiResult.ok(reactionService.toggle(currentUserId(jwt),
+                ReactionService.TARGET_COMMENT, id, req.emoji()));
     }
 
     @PostMapping("/users/{id}/follow")

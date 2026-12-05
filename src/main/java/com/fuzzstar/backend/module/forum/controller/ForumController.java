@@ -5,6 +5,7 @@ import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
 import com.fuzzstar.backend.common.properties.ForumProperties;
 import com.fuzzstar.backend.module.forum.service.ForumService;
+import com.fuzzstar.backend.module.interact.service.ReactionService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -54,6 +55,18 @@ public class ForumController {
                                                             @PathVariable long id,
                                                             @RequestParam(defaultValue = "0") long cursor) {
         return ApiResult.ok(forumService.listTopics(currentUserId(jwt), id, cursor));
+    }
+
+    /**
+     * 版区热门主题：cursor 为 "score:id" 双键（如 "7:123"），0 表示从头开始。
+     * score = 窗口内点赞*3 + 回复*2，窗口与权重走 fuzstar.hot 配置。
+     */
+    @GetMapping("/sections/{id}/topics/hot")
+    public ApiResult<ForumService.SectionTopicsPage> hotTopics(@AuthenticationPrincipal Jwt jwt,
+                                                               @PathVariable long id,
+                                                               @RequestParam(defaultValue = "0") String cursor) {
+        long[] keys = parseScoreCursor(cursor);
+        return ApiResult.ok(forumService.listTopicsHot(currentUserId(jwt), id, keys[0], keys[1]));
     }
 
     @PostMapping("/topics")
@@ -137,6 +150,52 @@ public class ForumController {
     public ApiResult<ForumService.BookmarkResp> bookmark(@AuthenticationPrincipal Jwt jwt,
                                                          @PathVariable long id) {
         return ApiResult.ok(forumService.toggleBookmark(currentUserId(jwt), id));
+    }
+
+    public record ReactionReq(String emoji) {
+    }
+
+    @PostMapping("/topics/{id}/reactions")
+    public ApiResult<ReactionService.ReactionState> topicReaction(@AuthenticationPrincipal Jwt jwt,
+                                                                  @PathVariable long id,
+                                                                  @RequestBody ReactionReq req) {
+        return ApiResult.ok(forumService.toggleTopicReaction(currentUserId(jwt), id, req.emoji()));
+    }
+
+    @PostMapping("/replies/{id}/reactions")
+    public ApiResult<ReactionService.ReactionState> replyReaction(@AuthenticationPrincipal Jwt jwt,
+                                                                  @PathVariable long id,
+                                                                  @RequestBody ReactionReq req) {
+        return ApiResult.ok(forumService.toggleReplyReaction(currentUserId(jwt), id, req.emoji()));
+    }
+
+    @PutMapping("/topics/{id}/solutions/{replyId}")
+    public ApiResult<Void> acceptSolution(@AuthenticationPrincipal Jwt jwt,
+                                          @PathVariable long id, @PathVariable long replyId) {
+        forumService.acceptSolution(currentUserId(jwt), id, replyId);
+        return ApiResult.ok();
+    }
+
+    @DeleteMapping("/topics/{id}/solution")
+    public ApiResult<Void> unacceptSolution(@AuthenticationPrincipal Jwt jwt,
+                                            @PathVariable long id) {
+        forumService.unacceptSolution(currentUserId(jwt), id);
+        return ApiResult.ok();
+    }
+
+    private long[] parseScoreCursor(String cursor) {
+        if (cursor == null || cursor.isBlank() || cursor.equals("0")) {
+            return new long[]{0, 0};
+        }
+        String[] parts = cursor.split(":");
+        if (parts.length != 2) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "cursor 格式为 score:id");
+        }
+        try {
+            return new long[]{Long.parseLong(parts[0]), Long.parseLong(parts[1])};
+        } catch (NumberFormatException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "cursor 格式为 score:id");
+        }
     }
 
     @GetMapping("/bookmarks")

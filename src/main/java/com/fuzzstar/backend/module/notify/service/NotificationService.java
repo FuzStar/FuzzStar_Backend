@@ -21,6 +21,9 @@ public class NotificationService {
     public static final String TYPE_FOLLOW = "follow";
     public static final String TYPE_SYSTEM = "system";
     public static final String TYPE_REPORT_RESULT = "report_result";
+    public static final String TYPE_MENTION = "mention";
+    public static final String TYPE_REACTION = "reaction";
+    public static final String TYPE_SOLVED = "solved";
 
     private final NotificationMapper notificationMapper;
 

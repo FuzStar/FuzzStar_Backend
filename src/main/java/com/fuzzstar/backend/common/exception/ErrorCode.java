@@ -44,7 +44,9 @@ public enum ErrorCode {
     REPLY_NOT_FOUND(40454, "回复不存在或已删除"),
     REPLY_LIMIT(40455, "回复太频繁，请稍后再试"),
     TOPIC_LIMIT(40456, "发布太频繁，请稍后再试"),
-    TAG_LIMIT(40457, "标签数量或长度超出限制");
+    TAG_LIMIT(40457, "标签数量或长度超出限制"),
+    REACTION_EMOJI_INVALID(40458, "不支持的表情"),
+    SOLUTION_NOT_FOUND(40459, "该主题还没有采纳的答案");
 
     private final int code;
     private final String message;

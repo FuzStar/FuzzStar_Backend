@@ -232,6 +232,26 @@ CREATE TABLE IF NOT EXISTS t_content_revision (
     KEY idx_revision_target (target_type, target_id, id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+-- 表情反应：每人每目标单条（换表情即覆盖），与点赞并存
+CREATE TABLE IF NOT EXISTS t_reaction (
+    user_id     BIGINT      NOT NULL,
+    target_type TINYINT     NOT NULL COMMENT '1 动态 2 评论 3 主题 4 主题回复',
+    target_id   BIGINT      NOT NULL,
+    emoji       VARCHAR(16) NOT NULL,
+    created_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, target_type, target_id),
+    KEY idx_reaction_target (target_type, target_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- 问答采纳：一题一答，不改动主题表结构，便于已有库平滑升级
+CREATE TABLE IF NOT EXISTS t_topic_solution (
+    topic_id  BIGINT   NOT NULL PRIMARY KEY,
+    reply_id  BIGINT   NOT NULL,
+    solved_by BIGINT   NOT NULL,
+    solved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_solution_reply (reply_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (

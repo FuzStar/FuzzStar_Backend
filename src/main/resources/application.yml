@@ -66,6 +66,13 @@ fuzstar:
     comment-max-length: ${COMMENT_MAX_LENGTH:500}
     comment-page-size: ${COMMENT_PAGE_SIZE:20}
     comments-per-hour: ${COMMENTS_PER_HOUR:30}
+    # 表情反应白名单，逗号分隔；不在名单内的表情返回 40458
+    reaction-emojis: ${REACTION_EMOJIS:👍,❤️,😂,😮,😢,🎉,🔥}
+  hot:
+    # 热门统计窗口与权重：score = 点赞数*like-weight + 评论/回复数*comment-weight
+    window-days: ${HOT_WINDOW_DAYS:7}
+    like-weight: ${HOT_LIKE_WEIGHT:3}
+    comment-weight: ${HOT_COMMENT_WEIGHT:2}
   forum:
     # 论坛主题与回复均存 Markdown 原文，由前端渲染
     title-max-length: ${FORUM_TITLE_MAX:150}

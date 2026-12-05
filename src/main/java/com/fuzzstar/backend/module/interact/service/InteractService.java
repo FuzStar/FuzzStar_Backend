@@ -12,9 +12,11 @@ import com.fuzzstar.backend.module.feed.mapper.PostMapper;
 import com.fuzzstar.backend.module.interact.entity.CommentEntity;
 import com.fuzzstar.backend.module.interact.entity.FollowEntity;
 import com.fuzzstar.backend.module.interact.entity.LikeEntity;
+import com.fuzzstar.backend.module.interact.entity.ReactionEntity;
 import com.fuzzstar.backend.module.interact.mapper.CommentMapper;
 import com.fuzzstar.backend.module.interact.mapper.FollowMapper;
 import com.fuzzstar.backend.module.interact.mapper.LikeMapper;
+import com.fuzzstar.backend.module.interact.mapper.ReactionMapper;
 import com.fuzzstar.backend.module.notify.service.NotificationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,11 +43,16 @@ public class InteractService {
     private final InteractProperties props;
     private final MemoryRateLimiter rateLimiter;
     private final NotificationService notificationService;
+    private final ReactionService reactionService;
+    private final ReactionMapper reactionMapper;
+    private final MentionService mentionService;
 
     public InteractService(PostMapper postMapper, CommentMapper commentMapper,
                            LikeMapper likeMapper, FollowMapper followMapper,
                            UserMapper userMapper, InteractProperties props,
-                           MemoryRateLimiter rateLimiter, NotificationService notificationService) {
+                           MemoryRateLimiter rateLimiter, NotificationService notificationService,
+                           ReactionService reactionService, ReactionMapper reactionMapper,
+                           MentionService mentionService) {
         this.postMapper = postMapper;
         this.commentMapper = commentMapper;
         this.likeMapper = likeMapper;
@@ -54,13 +61,17 @@ public class InteractService {
         this.props = props;
         this.rateLimiter = rateLimiter;
         this.notificationService = notificationService;
+        this.reactionService = reactionService;
+        this.reactionMapper = reactionMapper;
+        this.mentionService = mentionService;
     }
 
     public record LikeResp(boolean liked, long count) {
     }
 
     public record CommentView(long id, long postId, long userId, String username, String nickname,
-                              Long parentId, String content, long likeCount, String createdAt) {
+                              Long parentId, String content, long likeCount,
+                              Map<String, Long> reactions, String myReaction, String createdAt) {
     }
 
     public record FollowResp(boolean following, long followers) {
@@ -168,7 +179,12 @@ public class InteractService {
                         nicknameOf(userId) + " 回复了你的评论", "/posts/" + post.getId());
             }
         }
-        return toCommentView(comment, userMapper.selectById(userId), 0);
+        mentionService.notifyMentions(userId, content, "评论", "/posts/" + post.getId());
+        ReactionService.ReactionState reaction = reactionService.batch(
+                ReactionService.TARGET_COMMENT, List.of(comment.getId()), userId)
+                .getOrDefault(comment.getId(), new ReactionService.ReactionState(Map.of(), null));
+        return toCommentView(comment, userMapper.selectById(userId), 0,
+                reaction.reactions(), reaction.mine());
     }
 
     /** 按评论 id 升序翻页，cursor=0 从头开始 */
@@ -189,9 +205,16 @@ public class InteractService {
         Map<Long, UserEntity> users = userMapper.selectBatchIds(
                         comments.stream().map(CommentEntity::getUserId).distinct().toList()).stream()
                 .collect(Collectors.toMap(UserEntity::getId, Function.identity()));
+        Map<Long, ReactionService.ReactionState> reactions =
+                reactionService.batch(ReactionService.TARGET_COMMENT, ids, viewerId);
         return comments.stream()
-                .map(c -> toCommentView(c, users.get(c.getUserId()),
-                        likeCounts.getOrDefault(c.getId(), 0L)))
+                .map(c -> {
+                    ReactionService.ReactionState reaction = reactions.getOrDefault(
+                            c.getId(), new ReactionService.ReactionState(Map.of(), null));
+                    return toCommentView(c, users.get(c.getUserId()),
+                            likeCounts.getOrDefault(c.getId(), 0L),
+                            reaction.reactions(), reaction.mine());
+                })
                 .toList();
     }
 
@@ -206,6 +229,9 @@ public class InteractService {
         }
         comment.setStatus(1);
         commentMapper.updateById(comment);
+        reactionMapper.delete(new LambdaQueryWrapper<ReactionEntity>()
+                .eq(ReactionEntity::getTargetType, ReactionService.TARGET_COMMENT)
+                .eq(ReactionEntity::getTargetId, commentId));
     }
 
     // ---- 关注 ----
@@ -316,11 +342,13 @@ public class InteractService {
         return result;
     }
 
-    private CommentView toCommentView(CommentEntity comment, UserEntity user, long likeCount) {
+    private CommentView toCommentView(CommentEntity comment, UserEntity user, long likeCount,
+                                      Map<String, Long> reactions, String myReaction) {
         String username = user == null ? null : user.getUsername();
         String nickname = user == null ? null : user.getNickname();
         return new CommentView(comment.getId(), comment.getPostId(), comment.getUserId(),
                 username, nickname, comment.getParentId(), comment.getContent(),
-                likeCount, comment.getCreatedAt() == null ? null : comment.getCreatedAt().toString());
+                likeCount, reactions, myReaction,
+                comment.getCreatedAt() == null ? null : comment.getCreatedAt().toString());
     }
 }

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fuzzstar.backend.common.exception.BizException;
 import com.fuzzstar.backend.common.exception.ErrorCode;
 import com.fuzzstar.backend.common.properties.ForumProperties;
+import com.fuzzstar.backend.common.properties.HotProperties;
 import com.fuzzstar.backend.common.properties.ModerationProperties;
 import com.fuzzstar.backend.common.ratelimit.MemoryRateLimiter;
 import com.fuzzstar.backend.module.auth.entity.UserEntity;
@@ -16,6 +17,7 @@ import com.fuzzstar.backend.module.forum.entity.ForumSectionEntity;
 import com.fuzzstar.backend.module.forum.entity.ForumTopicEntity;
 import com.fuzzstar.backend.module.forum.entity.TagEntity;
 import com.fuzzstar.backend.module.forum.entity.TopicReplyEntity;
+import com.fuzzstar.backend.module.forum.entity.TopicSolutionEntity;
 import com.fuzzstar.backend.module.forum.entity.TopicTagEntity;
 import com.fuzzstar.backend.module.forum.mapper.BookmarkMapper;
 import com.fuzzstar.backend.module.forum.mapper.ContentRevisionMapper;
@@ -23,9 +25,12 @@ import com.fuzzstar.backend.module.forum.mapper.ForumSectionMapper;
 import com.fuzzstar.backend.module.forum.mapper.ForumTopicMapper;
 import com.fuzzstar.backend.module.forum.mapper.TagMapper;
 import com.fuzzstar.backend.module.forum.mapper.TopicReplyMapper;
+import com.fuzzstar.backend.module.forum.mapper.TopicSolutionMapper;
 import com.fuzzstar.backend.module.forum.mapper.TopicTagMapper;
 import com.fuzzstar.backend.module.interact.entity.LikeEntity;
 import com.fuzzstar.backend.module.interact.mapper.LikeMapper;
+import com.fuzzstar.backend.module.interact.service.MentionService;
+import com.fuzzstar.backend.module.interact.service.ReactionService;
 import com.fuzzstar.backend.module.notify.service.NotificationService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -37,6 +42,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -62,20 +68,26 @@ public class ForumService {
     private final TopicReplyMapper replyMapper;
     private final BookmarkMapper bookmarkMapper;
     private final ContentRevisionMapper revisionMapper;
+    private final TopicSolutionMapper solutionMapper;
     private final LikeMapper likeMapper;
     private final UserMapper userMapper;
     private final NotificationService notificationService;
+    private final ReactionService reactionService;
+    private final MentionService mentionService;
     private final ForumProperties props;
+    private final HotProperties hotProps;
     private final ModerationProperties adminProps;
     private final MemoryRateLimiter rateLimiter;
 
     public ForumService(ForumSectionMapper sectionMapper, TagMapper tagMapper,
                         TopicTagMapper topicTagMapper, ForumTopicMapper topicMapper,
                         TopicReplyMapper replyMapper, BookmarkMapper bookmarkMapper,
-                        ContentRevisionMapper revisionMapper, LikeMapper likeMapper,
-                        UserMapper userMapper, NotificationService notificationService,
-                        ForumProperties props, ModerationProperties adminProps,
-                        MemoryRateLimiter rateLimiter) {
+                        ContentRevisionMapper revisionMapper, TopicSolutionMapper solutionMapper,
+                        LikeMapper likeMapper, UserMapper userMapper,
+                        NotificationService notificationService,
+                        ReactionService reactionService, MentionService mentionService,
+                        ForumProperties props, HotProperties hotProps,
+                        ModerationProperties adminProps, MemoryRateLimiter rateLimiter) {
         this.sectionMapper = sectionMapper;
         this.tagMapper = tagMapper;
         this.topicTagMapper = topicTagMapper;
@@ -83,10 +95,14 @@ public class ForumService {
         this.replyMapper = replyMapper;
         this.bookmarkMapper = bookmarkMapper;
         this.revisionMapper = revisionMapper;
+        this.solutionMapper = solutionMapper;
         this.likeMapper = likeMapper;
         this.userMapper = userMapper;
         this.notificationService = notificationService;
+        this.reactionService = reactionService;
+        this.mentionService = mentionService;
         this.props = props;
+        this.hotProps = hotProps;
         this.adminProps = adminProps;
         this.rateLimiter = rateLimiter;
     }
@@ -99,21 +115,27 @@ public class ForumService {
 
     public record TopicSummary(long id, long sectionId, long authorId, String username, String nickname,
                                String title, List<String> tags, boolean pinned, boolean locked,
-                               long replyCount, long likeCount, long viewCount,
-                               String lastReplyAt, String createdAt) {
+                               long replyCount, long likeCount,
+                               Map<String, Long> reactions, String myReaction,
+                               long viewCount, long score,
+                               boolean solved, String lastReplyAt, String createdAt) {
     }
 
     public record TopicDetail(long id, long sectionId, long authorId, String username, String nickname,
                               String title, String contentMd, List<String> tags, boolean pinned,
-                              boolean locked, long replyCount, long likeCount, long viewCount,
+                              boolean locked, long replyCount, long likeCount,
+                              Map<String, Long> reactions, String myReaction,
+                              long viewCount, Long solvedReplyId,
                               String lastReplyAt, String createdAt, String updatedAt) {
     }
 
-    public record SectionTopicsPage(List<TopicSummary> pinned, List<TopicSummary> items, long nextCursor) {
+    public record SectionTopicsPage(List<TopicSummary> pinned, List<TopicSummary> items,
+                                    String nextCursor) {
     }
 
     public record ReplyView(long id, long topicId, long authorId, String username, String nickname,
                             Long replyToId, int floorNo, String contentMd, long likeCount,
+                            Map<String, Long> reactions, String myReaction, boolean accepted,
                             String createdAt) {
     }
 
@@ -290,7 +312,8 @@ public class ForumService {
         topic.setCreatedAt(LocalDateTime.now());
         topicMapper.insert(topic);
         applyTags(topic.getId(), tags);
-        return toTopicDetail(topic, userMapper.selectById(userId));
+        mentionService.notifyMentions(userId, content, "主题", "/topics/" + topic.getId());
+        return toTopicDetail(topic, userMapper.selectById(userId), userId);
     }
 
     public SectionTopicsPage listTopics(long viewerId, long sectionId, long cursor) {
@@ -312,8 +335,41 @@ public class ForumService {
                 .last("LIMIT " + props.page()));
         long nextCursor = items.size() == props.page()
                 ? items.get(items.size() - 1).getId() : 0;
-        return new SectionTopicsPage(assembleSummaries(pinnedRows),
-                assembleSummaries(items), nextCursor);
+        return new SectionTopicsPage(assembleSummaries(pinnedRows, viewerId, Map.of()),
+                assembleSummaries(items, viewerId, Map.of()), String.valueOf(nextCursor));
+    }
+
+    /**
+     * 版区热门主题，(score, id) 双键游标：cursorScore<=0 从头开始。
+     * score = 窗口内点赞*likeWeight + 回复数*commentWeight；置顶帖不参与热门流。
+     */
+    public SectionTopicsPage listTopicsHot(long viewerId, long sectionId,
+                                           long cursorScore, long cursorId) {
+        requireSectionVisible(viewerId, sectionId);
+        List<Map<String, Object>> rows = topicMapper.selectHotTopicIds(
+                sectionId, hotProps.days(), hotProps.likeW(), hotProps.commentW(),
+                cursorScore, cursorId, props.page());
+        List<ForumTopicEntity> items;
+        Map<Long, Long> scores = new LinkedHashMap<>();
+        if (rows.isEmpty()) {
+            items = List.of();
+        } else {
+            for (Map<String, Object> row : rows) {
+                scores.put(((Number) row.get("id")).longValue(),
+                        ((Number) row.get("score")).longValue());
+            }
+            items = topicMapper.selectBatchIds(scores.keySet());
+            items.sort((a, b) -> {
+                int byScore = Long.compare(scores.getOrDefault(b.getId(), 0L),
+                        scores.getOrDefault(a.getId(), 0L));
+                return byScore != 0 ? byScore : Long.compare(b.getId(), a.getId());
+            });
+        }
+        Map.Entry<Long, Long> last = scores.isEmpty()
+                ? null : scores.entrySet().stream().reduce((a, b) -> b).get();
+        String nextCursor = last == null ? "0" : last.getKey() + ":" + last.getValue();
+        return new SectionTopicsPage(List.of(),
+                assembleSummaries(items, viewerId, scores), nextCursor);
     }
 
     public TopicDetail viewTopic(long viewerId, long topicId) {
@@ -324,7 +380,7 @@ public class ForumService {
                 .eq(ForumTopicEntity::getId, topicId)
                 .setSql("view_count = view_count + 1"));
         topic.setViewCount((topic.getViewCount() == null ? 0 : topic.getViewCount()) + 1);
-        return toTopicDetail(topic, userMapper.selectById(topic.getUserId()));
+        return toTopicDetail(topic, userMapper.selectById(topic.getUserId()), viewerId);
     }
 
     @Transactional
@@ -357,7 +413,7 @@ public class ForumService {
                     .eq(TopicTagEntity::getTopicId, topicId));
             applyTags(topicId, tags);
         }
-        return toTopicDetail(topic, userMapper.selectById(topic.getUserId()));
+        return toTopicDetail(topic, userMapper.selectById(topic.getUserId()), userId);
     }
 
     @Transactional
@@ -387,6 +443,7 @@ public class ForumService {
         bookmarkMapper.delete(new LambdaQueryWrapper<BookmarkEntity>()
                 .eq(BookmarkEntity::getTargetType, BOOKMARK_TOPIC)
                 .eq(BookmarkEntity::getTargetId, topic.getId()));
+        solutionMapper.deleteById(topic.getId());
     }
 
     public void setPinned(long adminId, long topicId, boolean pinned) {
@@ -456,8 +513,13 @@ public class ForumService {
             notify(quoted.getUserId(), NotificationService.TYPE_REPLY,
                     nicknameOf(userId) + " 回复了你在主题中的回复", "/topics/" + topicId);
         }
+        mentionService.notifyMentions(userId, content, "回复", "/topics/" + topicId);
+        ReactionService.ReactionState reaction = reactionService.batch(
+                ReactionService.TARGET_TOPIC_REPLY, List.of(reply.getId()), userId)
+                .getOrDefault(reply.getId(), new ReactionService.ReactionState(Map.of(), null));
         return toReplyView(reply, userMapper.selectById(userId),
-                likeCountOf(LikeEntity.TYPE_TOPIC_REPLY, reply.getId()));
+                likeCountOf(LikeEntity.TYPE_TOPIC_REPLY, reply.getId()),
+                reaction.reactions(), reaction.mine(), false);
     }
 
     public List<ReplyView> listReplies(long viewerId, long topicId, long cursor) {
@@ -473,13 +535,23 @@ public class ForumService {
         if (replies.isEmpty()) {
             return List.of();
         }
+        Long solutionReplyId = solutionReplyOf(topicId);
         Map<Long, UserEntity> users = loadUsers(replies.stream()
                 .map(TopicReplyEntity::getUserId).toList());
         Map<Long, Long> likes = likeCounts(LikeEntity.TYPE_TOPIC_REPLY, replies.stream()
                 .map(TopicReplyEntity::getId).toList());
+        Map<Long, ReactionService.ReactionState> reactions = reactionService.batch(
+                ReactionService.TARGET_TOPIC_REPLY, replies.stream()
+                        .map(TopicReplyEntity::getId).toList(), viewerId);
         return replies.stream()
-                .map(r -> toReplyView(r, users.get(r.getUserId()),
-                        likes.getOrDefault(r.getId(), 0L)))
+                .map(r -> {
+                    ReactionService.ReactionState reaction = reactions.getOrDefault(
+                            r.getId(), new ReactionService.ReactionState(Map.of(), null));
+                    return toReplyView(r, users.get(r.getUserId()),
+                            likes.getOrDefault(r.getId(), 0L),
+                            reaction.reactions(), reaction.mine(),
+                            r.getId().equals(solutionReplyId));
+                })
                 .toList();
     }
 
@@ -497,8 +569,56 @@ public class ForumService {
             reply.setContentMd(content);
             replyMapper.updateById(reply);
         }
+        ReactionService.ReactionState reaction = reactionService.batch(
+                ReactionService.TARGET_TOPIC_REPLY, List.of(replyId), userId)
+                .getOrDefault(replyId, new ReactionService.ReactionState(Map.of(), null));
+        boolean accepted = requireSolutionReply(reply.getTopicId()) == replyId;
         return toReplyView(reply, userMapper.selectById(reply.getUserId()),
-                likeCountOf(LikeEntity.TYPE_TOPIC_REPLY, replyId));
+                likeCountOf(LikeEntity.TYPE_TOPIC_REPLY, replyId),
+                reaction.reactions(), reaction.mine(), accepted);
+    }
+
+    /** 采纳答案：仅主题作者或管理员，重复采纳即换答案 */
+    @Transactional
+    public void acceptSolution(long userId, long topicId, long replyId) {
+        ForumTopicEntity topic = requireLiveTopic(topicId);
+        requireSectionVisible(userId, topic.getSectionId());
+        if (topic.getUserId() != userId && !adminProps.isAdmin(userId)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
+        TopicReplyEntity reply = requireLiveReply(replyId);
+        if (reply.getTopicId() != topicId) {
+            throw new BizException(ErrorCode.REPLY_NOT_FOUND);
+        }
+        Long previous = solutionReplyOf(topicId);
+        TopicSolutionEntity solution = new TopicSolutionEntity();
+        solution.setTopicId(topicId);
+        solution.setReplyId(replyId);
+        solution.setSolvedBy(userId);
+        solution.setSolvedAt(LocalDateTime.now());
+        solutionMapper.delete(new LambdaQueryWrapper<TopicSolutionEntity>()
+                .eq(TopicSolutionEntity::getTopicId, topicId));
+        solutionMapper.insert(solution);
+        if (reply.getUserId() != userId && !reply.getId().equals(previous)) {
+            notify(reply.getUserId(), NotificationService.TYPE_SOLVED,
+                    nicknameOf(userId) + " 采纳了你在主题「" + topic.getTitle() + "」中的回复",
+                    "/topics/" + topicId);
+        }
+    }
+
+    @Transactional
+    public void unacceptSolution(long userId, long topicId) {
+        ForumTopicEntity topic = requireLiveTopic(topicId);
+        if (topic.getUserId() != userId && !adminProps.isAdmin(userId)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
+        Long removed = solutionMapper.selectCount(new LambdaQueryWrapper<TopicSolutionEntity>()
+                .eq(TopicSolutionEntity::getTopicId, topicId));
+        if (removed == null || removed == 0) {
+            throw new BizException(ErrorCode.SOLUTION_NOT_FOUND);
+        }
+        solutionMapper.delete(new LambdaQueryWrapper<TopicSolutionEntity>()
+                .eq(TopicSolutionEntity::getTopicId, topicId));
     }
 
     @Transactional
@@ -509,6 +629,9 @@ public class ForumService {
         }
         reply.setStatus(1);
         replyMapper.updateById(reply);
+        // 被采纳的回复被删时，同步取消采纳
+        solutionMapper.delete(new LambdaQueryWrapper<TopicSolutionEntity>()
+                .eq(TopicSolutionEntity::getReplyId, replyId));
     }
 
     /** 举报成立后的处置入口，仅治理模块调用 */
@@ -550,6 +673,31 @@ public class ForumService {
                     nicknameOf(userId) + " 赞了你的回复", "/topics/" + reply.getTopicId());
         }
         return resp;
+    }
+
+    // ---- 表情反应与采纳 ----
+
+    public ReactionService.ReactionState toggleTopicReaction(long userId, long topicId, String emoji) {
+        ForumTopicEntity topic = requireLiveTopic(topicId);
+        requireSectionVisible(userId, topic.getSectionId());
+        return reactionService.toggle(userId, ReactionService.TARGET_TOPIC, topicId, emoji);
+    }
+
+    public ReactionService.ReactionState toggleReplyReaction(long userId, long replyId, String emoji) {
+        TopicReplyEntity reply = requireLiveReply(replyId);
+        requireSectionVisible(userId, requireLiveTopic(reply.getTopicId()).getSectionId());
+        return reactionService.toggle(userId, ReactionService.TARGET_TOPIC_REPLY, replyId, emoji);
+    }
+
+    /** 当前主题采纳的回复 id，未采纳返回 null */
+    public Long solutionReplyOf(long topicId) {
+        TopicSolutionEntity solution = solutionMapper.selectById(topicId);
+        return solution == null ? null : solution.getReplyId();
+    }
+
+    private long requireSolutionReply(long topicId) {
+        TopicSolutionEntity solution = solutionMapper.selectById(topicId);
+        return solution == null ? 0L : solution.getReplyId();
     }
 
     private LikeResp toggleLike(long userId, int type, long targetId) {
@@ -620,7 +768,7 @@ public class ForumService {
                 .map(m -> topicMap.get(m.getTargetId()))
                 .filter(Objects::nonNull)
                 .toList();
-        return assembleSummaries(ordered);
+        return assembleSummaries(ordered, userId, Map.of());
     }
 
     // ---- 编辑历史 ----
@@ -683,7 +831,8 @@ public class ForumService {
 
     // ---- 内部 ----
 
-    private List<TopicSummary> assembleSummaries(List<ForumTopicEntity> topics) {
+    private List<TopicSummary> assembleSummaries(List<ForumTopicEntity> topics,
+                                                 long viewerId, Map<Long, Long> scores) {
         if (topics.isEmpty()) {
             return List.of();
         }
@@ -693,6 +842,16 @@ public class ForumService {
                 .map(ForumTopicEntity::getId).toList());
         Map<Long, Long> likes = likeCounts(LikeEntity.TYPE_TOPIC, topics.stream()
                 .map(ForumTopicEntity::getId).toList());
+        Map<Long, ReactionService.ReactionState> reactions = reactionService.batch(
+                ReactionService.TARGET_TOPIC, topics.stream()
+                        .map(ForumTopicEntity::getId).toList(), viewerId);
+        Map<Long, Long> solvedTopics = solutionMapper.selectList(
+                        new LambdaQueryWrapper<TopicSolutionEntity>()
+                                .in(TopicSolutionEntity::getTopicId, topics.stream()
+                                        .map(ForumTopicEntity::getId).toList()))
+                .stream()
+                .collect(Collectors.toMap(TopicSolutionEntity::getTopicId,
+                        TopicSolutionEntity::getReplyId));
         return topics.stream().map(t -> new TopicSummary(
                 t.getId(), t.getSectionId(), t.getUserId(),
                 usernameOf(users.get(t.getUserId())), nicknameOf(users.get(t.getUserId())),
@@ -701,28 +860,39 @@ public class ForumService {
                 t.getIsLocked() != null && t.getIsLocked() == 1,
                 t.getReplyCount() == null ? 0 : t.getReplyCount(),
                 likes.getOrDefault(t.getId(), 0L),
+                reactions.getOrDefault(t.getId(), new ReactionService.ReactionState(Map.of(), null)).reactions(),
+                reactions.getOrDefault(t.getId(), new ReactionService.ReactionState(Map.of(), null)).mine(),
                 t.getViewCount() == null ? 0 : t.getViewCount(),
+                scores.getOrDefault(t.getId(), 0L),
+                solvedTopics.containsKey(t.getId()),
                 ts(t.getLastReplyAt()), ts(t.getCreatedAt()))).toList();
     }
 
-    private TopicDetail toTopicDetail(ForumTopicEntity topic, UserEntity author) {
+    private TopicDetail toTopicDetail(ForumTopicEntity topic, UserEntity author, long viewerId) {
         List<String> tags = loadTagNames(List.of(topic.getId()))
                 .getOrDefault(topic.getId(), List.of());
+        ReactionService.ReactionState reaction = reactionService.batch(
+                ReactionService.TARGET_TOPIC, List.of(topic.getId()), viewerId)
+                .getOrDefault(topic.getId(), new ReactionService.ReactionState(Map.of(), null));
         return new TopicDetail(topic.getId(), topic.getSectionId(), topic.getUserId(),
                 usernameOf(author), nicknameOf(author), topic.getTitle(), topic.getContentMd(),
                 tags, topic.getIsPinned() != null && topic.getIsPinned() == 1,
                 topic.getIsLocked() != null && topic.getIsLocked() == 1,
                 topic.getReplyCount() == null ? 0 : topic.getReplyCount(),
                 likeCountOf(LikeEntity.TYPE_TOPIC, topic.getId()),
+                reaction.reactions(), reaction.mine(),
                 topic.getViewCount() == null ? 0 : topic.getViewCount(),
+                solutionReplyOf(topic.getId()),
                 ts(topic.getLastReplyAt()), ts(topic.getCreatedAt()), ts(topic.getUpdatedAt()));
     }
 
-    private ReplyView toReplyView(TopicReplyEntity reply, UserEntity author, long likeCount) {
+    private ReplyView toReplyView(TopicReplyEntity reply, UserEntity author, long likeCount,
+                                  Map<String, Long> reactions, String myReaction, boolean accepted) {
         return new ReplyView(reply.getId(), reply.getTopicId(), reply.getUserId(),
                 usernameOf(author), nicknameOf(author), reply.getReplyToId(),
                 reply.getFloorNo() == null ? 0 : reply.getFloorNo(),
-                reply.getContentMd(), likeCount, ts(reply.getCreatedAt()));
+                reply.getContentMd(), likeCount, reactions, myReaction, accepted,
+                ts(reply.getCreatedAt()));
     }
 
     private void applyTags(long topicId, List<String> names) {
