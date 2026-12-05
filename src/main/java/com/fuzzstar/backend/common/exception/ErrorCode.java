@@ -28,7 +28,10 @@ public enum ErrorCode {
     MEDIA_IN_USE(40415, "图片已被动态引用，请先删除相关动态"),
     MEDIA_UPLOAD_LIMIT(40422, "上传太频繁，请稍后再试"),
     POST_NOT_FOUND(40420, "动态不存在或已删除"),
-    POST_MEDIA_LIMIT(40421, "一条动态最多配 9 张图");
+    POST_MEDIA_LIMIT(40421, "一条动态最多配 9 张图"),
+    COMMENT_NOT_FOUND(40430, "评论不存在或已删除"),
+    COMMENT_LIMIT(40431, "评论太频繁，请稍后再试"),
+    FOLLOW_SELF(40432, "不能关注自己");
 
     private final int code;
     private final String message;

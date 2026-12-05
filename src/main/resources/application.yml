@@ -62,6 +62,10 @@ fuzstar:
     uploads-per-hour: ${MEDIA_UPLOAD_PER_HOUR:30}
     upload-window: ${MEDIA_UPLOAD_WINDOW:1h}
     feed-page-size: ${FEED_PAGE_SIZE:20}
+  interact:
+    comment-max-length: ${COMMENT_MAX_LENGTH:500}
+    comment-page-size: ${COMMENT_PAGE_SIZE:20}
+    comments-per-hour: ${COMMENTS_PER_HOUR:30}
   smsbao:
     username: ${SMS_BAO_USERNAME:}
     api-key: ${SMS_BAO_API_KEY:}

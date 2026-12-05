@@ -10,6 +10,7 @@ import com.fuzzstar.backend.module.feed.entity.PostEntity;
 import com.fuzzstar.backend.module.feed.entity.PostMediaEntity;
 import com.fuzzstar.backend.module.feed.mapper.PostMapper;
 import com.fuzzstar.backend.module.feed.mapper.PostMediaMapper;
+import com.fuzzstar.backend.module.interact.service.InteractService;
 import com.fuzzstar.backend.module.media.entity.MediaEntity;
 import com.fuzzstar.backend.module.media.mapper.MediaMapper;
 import com.fuzzstar.backend.module.media.service.MediaService;
@@ -39,23 +40,27 @@ public class PostService {
     private final UserMapper userMapper;
     private final MediaService mediaService;
     private final MediaProperties mediaProps;
+    private final InteractService interactService;
 
     public PostService(PostMapper postMapper, PostMediaMapper postMediaMapper,
                        MediaMapper mediaMapper, UserMapper userMapper,
-                       MediaService mediaService, MediaProperties mediaProps) {
+                       MediaService mediaService, MediaProperties mediaProps,
+                       InteractService interactService) {
         this.postMapper = postMapper;
         this.postMediaMapper = postMediaMapper;
         this.mediaMapper = mediaMapper;
         this.userMapper = userMapper;
         this.mediaService = mediaService;
         this.mediaProps = mediaProps;
+        this.interactService = interactService;
     }
 
     public record MediaItem(long id, String url, String mime, int width, int height) {
     }
 
     public record FeedItem(long postId, long authorId, String authorName, String authorNickname,
-                           String content, List<MediaItem> media, int visibility, String createdAt) {
+                           String content, List<MediaItem> media, int visibility,
+                           long likeCount, long commentCount, String createdAt) {
     }
 
     public record CreateCmd(String content, Integer visibility, List<Long> mediaIds) {
@@ -184,19 +189,22 @@ public class PostService {
         }
 
         List<FeedItem> items = new ArrayList<>(posts.size());
+        Map<Long, long[]> counts = interactService.batchPostCounts(postIds);
         for (PostEntity post : posts) {
+            long[] c = counts.getOrDefault(post.getId(), new long[]{0, 0});
             items.add(toFeedItem(post, userMap.get(post.getUserId()),
-                    byPost.getOrDefault(post.getId(), Collections.emptyList()), mediaMap));
+                    byPost.getOrDefault(post.getId(), Collections.emptyList()), mediaMap, c[0], c[1]));
         }
         return items;
     }
 
     private FeedItem toFeedItem(PostEntity post, UserEntity author) {
-        return toFeedItem(post, author, List.of(), Map.of());
+        return toFeedItem(post, author, List.of(), Map.of(), 0, 0);
     }
 
     private FeedItem toFeedItem(PostEntity post, UserEntity author,
-                                List<PostMediaEntity> links, Map<Long, MediaEntity> mediaMap) {
+                                List<PostMediaEntity> links, Map<Long, MediaEntity> mediaMap,
+                                long likeCount, long commentCount) {
         List<MediaItem> media = links.stream()
                 .map(l -> {
                     MediaEntity m = mediaMap.get(l.getMediaId());
@@ -209,6 +217,7 @@ public class PostService {
                 author == null ? null : author.getUsername(),
                 author == null ? null : author.getNickname(),
                 post.getContent(), media, post.getVisibility(),
+                likeCount, commentCount,
                 post.getCreatedAt() == null ? null : post.getCreatedAt().toString());
     }
 }

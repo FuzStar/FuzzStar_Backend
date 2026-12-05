@@ -84,6 +84,35 @@ CREATE TABLE IF NOT EXISTS t_post_media (
     PRIMARY KEY (post_id, media_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+CREATE TABLE IF NOT EXISTS t_comment (
+    id         BIGINT        NOT NULL PRIMARY KEY,
+    post_id    BIGINT        NOT NULL,
+    user_id    BIGINT        NOT NULL,
+    parent_id  BIGINT        NULL COMMENT '父评论，仅支持一层回复',
+    content    VARCHAR(1000) NOT NULL,
+    status     TINYINT       NOT NULL DEFAULT 0 COMMENT '0 正常 1 已删除',
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_comment_post (post_id, id),
+    KEY idx_comment_parent (parent_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_like (
+    user_id     BIGINT   NOT NULL,
+    target_type TINYINT  NOT NULL COMMENT '1 动态 2 评论',
+    target_id   BIGINT   NOT NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, target_type, target_id),
+    KEY idx_like_target (target_type, target_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS t_follow (
+    follower_id BIGINT   NOT NULL,
+    followee_id BIGINT   NOT NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (follower_id, followee_id),
+    KEY idx_follow_followee (followee_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- 以下为 Spring Authorization Server JDBC 持久化表，表名由组件固定
 
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (
