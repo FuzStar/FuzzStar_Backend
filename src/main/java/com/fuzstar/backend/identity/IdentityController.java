@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.identity.mapper.InviteCodeMapper;
 import com.fuzstar.backend.identity.mapper.UserBlockMapper;
 import com.fuzstar.backend.identity.mapper.UserMapper;
@@ -14,6 +16,7 @@ import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.InviteCode;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
+import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,16 +26,16 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 @RestController
 @Tag(name = "Identity, Privacy & Blocks")
@@ -45,6 +48,8 @@ public class IdentityController {
     private final DynamicConfigService configService;
     private final AbacPolicyEngine abac;
     private final JsonMapper jsonMapper;
+    private final FursonaMapper fursonaMapper;
+    private final SensitiveWordSafetyAdapter safety;
     @Autowired(required = false)
     private AuthStateCache authStateCache;
 
@@ -55,6 +60,19 @@ public class IdentityController {
                               DynamicConfigService configService,
                               AbacPolicyEngine abac,
                               JsonMapper jsonMapper) {
+        this(userMapper, privacyMapper, blockMapper, inviteCodeMapper, configService, abac, jsonMapper, null, null);
+    }
+
+    @Autowired
+    public IdentityController(UserMapper userMapper,
+                              UserPrivacySettingMapper privacyMapper,
+                              UserBlockMapper blockMapper,
+                              InviteCodeMapper inviteCodeMapper,
+                              DynamicConfigService configService,
+                              AbacPolicyEngine abac,
+                              JsonMapper jsonMapper,
+                              FursonaMapper fursonaMapper,
+                              SensitiveWordSafetyAdapter safety) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.blockMapper = blockMapper;
@@ -62,6 +80,8 @@ public class IdentityController {
         this.configService = configService;
         this.abac = abac;
         this.jsonMapper = jsonMapper;
+        this.fursonaMapper = fursonaMapper;
+        this.safety = safety;
     }
 
     @GetMapping("/api/v1/users/me")
@@ -70,20 +90,31 @@ public class IdentityController {
         if (u == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        return ApiResponse.ok(Map.of(
-                "id", u.getId(),
-                "username", u.getUsername(),
-                "nickname", u.getNickname(),
-                "email", u.getEmail(),
-                "bio", u.getBio(),
-                "externalLinks", u.getExternalLinks() == null ? "[]" : u.getExternalLinks(),
-                "role", u.getRole(),
-                "status", u.getStatus()
-        ));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", u.getId());
+        data.put("username", u.getUsername());
+        data.put("nickname", u.getNickname());
+        data.put("email", u.getEmail());
+        data.put("avatarMediaId", u.getAvatarMediaId());
+        data.put("bannerMediaId", u.getBannerMediaId());
+        data.put("bio", u.getBio());
+        data.put("pronouns", u.getPronouns() == null ? "" : u.getPronouns());
+        data.put("region", u.getRegion() == null ? "" : u.getRegion());
+        data.put("creatorRoles", u.getCreatorRoles() == null ? List.of() : u.getCreatorRoles());
+        data.put("interestTags", u.getInterestTags() == null ? List.of() : u.getInterestTags());
+        data.put("primaryFursonaId", u.getPrimaryFursonaId());
+        data.put("birthday", u.getBirthday());
+        data.put("showBirthday", Boolean.TRUE.equals(u.getShowBirthday()));
+        data.put("externalLinks", u.getExternalLinks() == null ? "[]" : u.getExternalLinks());
+        data.put("role", u.getRole());
+        data.put("status", u.getStatus());
+        data.put("lastLoginAt", u.getLastLoginAt());
+        data.put("createdAt", u.getCreatedAt());
+        return ApiResponse.ok(data);
     }
 
     @GetMapping("/api/v1/users/{username}/profile")
-    @Operation(summary = "Get public user profile (enforces privacy settings and bilateral block isolation)")
+    @Operation(summary = "Get public user profile (enforces privacy settings, birthday visibility, and bilateral block isolation)")
     public ApiResponse<Map<String, Object>> publicProfile(@PathVariable String username,
                                                           @AuthenticationPrincipal AuthPrincipal principal) {
         User target = userMapper.findByUsernameActive(username);
@@ -96,26 +127,92 @@ public class IdentityController {
         String role = principal == null ? null : principal.role();
         abac.assertCanView(viewerId, role, target.getId(), visibility, "APPROVED");
 
-        return ApiResponse.ok(Map.of(
-                "id", target.getId(),
-                "username", target.getUsername(),
-                "nickname", target.getNickname(),
-                "bio", target.getBio(),
-                "externalLinks", target.getExternalLinks() == null ? "[]" : target.getExternalLinks(),
-                "createdAt", target.getCreatedAt()
-        ));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", target.getId());
+        data.put("username", target.getUsername());
+        data.put("nickname", target.getNickname());
+        data.put("avatarMediaId", target.getAvatarMediaId());
+        data.put("bannerMediaId", target.getBannerMediaId());
+        data.put("bio", target.getBio());
+        data.put("pronouns", target.getPronouns() == null ? "" : target.getPronouns());
+        data.put("region", target.getRegion() == null ? "" : target.getRegion());
+        data.put("creatorRoles", target.getCreatorRoles() == null ? List.of() : target.getCreatorRoles());
+        data.put("interestTags", target.getInterestTags() == null ? List.of() : target.getInterestTags());
+        data.put("primaryFursonaId", target.getPrimaryFursonaId());
+        if (Boolean.TRUE.equals(target.getShowBirthday()) && target.getBirthday() != null) {
+            data.put("birthday", target.getBirthday());
+        }
+        data.put("externalLinks", target.getExternalLinks() == null ? "[]" : target.getExternalLinks());
+        data.put("createdAt", target.getCreatedAt());
+        return ApiResponse.ok(data);
     }
 
     @PutMapping("/api/v1/users/me")
-    @Operation(summary = "Update profile (validates externalLinks against non-commercial domain whitelist)")
+    @Operation(summary = "Update profile (validates creatorRoles, interestTags, primaryFursonaId, and externalLinks whitelist)")
     public ApiResponse<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest req,
                                            @AuthenticationPrincipal AuthPrincipal principal) {
         User u = userMapper.selectById(principal.userId());
         if (req.nickname() != null && !req.nickname().isBlank()) {
-            u.setNickname(req.nickname().trim());
+            u.setNickname(sanitize(req.nickname().trim()));
         }
         if (req.bio() != null) {
-            u.setBio(req.bio());
+            u.setBio(sanitize(req.bio()));
+        }
+        if (req.avatarMediaId() != null) {
+            u.setAvatarMediaId(req.avatarMediaId());
+        }
+        if (req.bannerMediaId() != null) {
+            u.setBannerMediaId(req.bannerMediaId());
+        }
+        if (req.pronouns() != null) {
+            u.setPronouns(sanitize(req.pronouns().trim()));
+        }
+        if (req.region() != null) {
+            u.setRegion(sanitize(req.region().trim()));
+        }
+        if (req.creatorRoles() != null) {
+            List<String> allowed = configService.getCsvList("identity.allowed_creator_roles").stream()
+                    .map(r -> r.toUpperCase(Locale.ROOT)).toList();
+            List<String> normalized = req.creatorRoles().stream()
+                    .filter(Objects::nonNull)
+                    .map(r -> r.trim().toUpperCase(Locale.ROOT))
+                    .distinct()
+                    .toList();
+            for (String role : normalized) {
+                if (!allowed.contains(role)) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Disallowed creator role: " + role);
+                }
+            }
+            u.setCreatorRoles(normalized);
+        }
+        if (req.interestTags() != null) {
+            int maxTags = configService.getInt("identity.max_interest_tags");
+            List<String> cleaned = req.interestTags().stream()
+                    .filter(Objects::nonNull)
+                    .map(t -> sanitize(t.trim()))
+                    .filter(t -> !t.isEmpty())
+                    .distinct()
+                    .toList();
+            if (cleaned.size() > maxTags) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                        "Too many interest tags; max allowed is " + maxTags);
+            }
+            u.setInterestTags(cleaned);
+        }
+        if (req.primaryFursonaId() != null) {
+            if (fursonaMapper != null) {
+                Fursona f = fursonaMapper.selectById(req.primaryFursonaId());
+                if (f == null || f.getDeletedAt() != null || !f.getOwnerUserId().equals(principal.userId())) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Primary fursona must belong to current user");
+                }
+            }
+            u.setPrimaryFursonaId(req.primaryFursonaId());
+        }
+        if (req.birthday() != null) {
+            u.setBirthday(req.birthday());
+        }
+        if (req.showBirthday() != null) {
+            u.setShowBirthday(req.showBirthday());
         }
         if (req.externalLinks() != null) {
             validateExternalLinks(req.externalLinks());
@@ -220,8 +317,24 @@ public class IdentityController {
         return ApiResponse.ok(code);
     }
 
+    private String sanitize(String input) {
+        return safety == null ? input : safety.sanitizePlainText(input);
+    }
+
     public record ExternalLink(@NotBlank @Size(max = 40) String label, @NotBlank @Size(max = 300) String url) {}
-    public record UpdateProfileRequest(@Size(max = 64) String nickname, @Size(max = 500) String bio,
-                                       @Valid @Size(max = 10) List<ExternalLink> externalLinks) {}
+    public record UpdateProfileRequest(
+            @Size(max = 64) String nickname,
+            @Size(max = 500) String bio,
+            Long avatarMediaId,
+            Long bannerMediaId,
+            @Size(max = 32) String pronouns,
+            @Size(max = 64) String region,
+            List<String> creatorRoles,
+            List<String> interestTags,
+            Long primaryFursonaId,
+            LocalDate birthday,
+            Boolean showBirthday,
+            @Valid @Size(max = 10) List<ExternalLink> externalLinks
+    ) {}
     public record CreateInviteRequest(@Min(1) @Max(1000) int maxUses, OffsetDateTime expiresAt) {}
 }

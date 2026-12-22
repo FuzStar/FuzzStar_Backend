@@ -154,7 +154,16 @@ public class AccountDeletionService {
                 user.setEmailVerified(false);
                 user.setPhoneHash(null);
                 user.setPasswordHash(null);
+                user.setAvatarMediaId(null);
+                user.setBannerMediaId(null);
                 user.setBio("");
+                user.setPronouns("");
+                user.setRegion("");
+                user.setCreatorRoles(List.of());
+                user.setInterestTags(List.of());
+                user.setPrimaryFursonaId(null);
+                user.setBirthday(null);
+                user.setShowBirthday(false);
                 user.setExternalLinks("[]");
                 user.setStatus("DELETED");
                 user.setSecurityVersion(user.getSecurityVersion() + 1);
