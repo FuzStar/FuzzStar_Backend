@@ -1,6 +1,7 @@
 package com.fuzstar.backend.security.mfa;
 
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.security.mfa.mapper.UserRecoveryCodeMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 

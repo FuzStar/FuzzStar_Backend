@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
-@MapperScan({"com.fuzstar.backend.**.mapper", "com.fuzstar.backend.security.mfa"})
+@MapperScan("com.fuzstar.backend.**.mapper")
 public class FuzzStarApplication {
 
     public static void main(String[] args) {

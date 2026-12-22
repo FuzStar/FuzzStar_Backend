@@ -136,13 +136,13 @@ class FuzzStarCiIntegrationTest {
     void dynamicConfigUpdateShouldEvictRedisAndWriteAuditLog() {
         String key = "moderation.max_tags_per_item";
         String original = configService.getString(key);
-        configService.updateConfig(key, "15", 0L);
+        configService.updateConfig(key, "15", null);
         assertThat(configService.getInt(key)).isEqualTo(15);
 
         assertThat(auditLogService.listRecent("CONFIG_UPDATED", 10))
                 .anyMatch(l -> key.equals(l.getTargetId()));
 
-        configService.updateConfig(key, original, 0L);
+        configService.updateConfig(key, original, null);
     }
 
     @Test
