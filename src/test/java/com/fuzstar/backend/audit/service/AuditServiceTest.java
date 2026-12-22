@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fuzstar.backend.audit.mapper.AuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.config.SecurityProperties;
@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
 
 class AuditServiceTest {
 
-    private AuditService service(AuditLogMapper mapper) {
+    private AuditService service(HashChainAuditLogMapper mapper) {
         return new AuditService(mapper, new ObjectMapper(), new ClientIpResolver(new SecurityProperties()));
     }
 
@@ -34,7 +34,7 @@ class AuditServiceTest {
 
     @Test
     void recordShouldLinkToPreviousHashAndPersist() {
-        AuditLogMapper mapper = mock(AuditLogMapper.class);
+        HashChainAuditLogMapper mapper = mock(HashChainAuditLogMapper.class);
         AuditLog latest = new AuditLog();
         latest.setEntryHash("prev-hash");
         when(mapper.selectLatest()).thenReturn(latest);
@@ -65,7 +65,7 @@ class AuditServiceTest {
         e2.setDetails("{}"); e2.setIpHash(""); e2.setTraceId("t2"); e2.setPrevHash(e1.getEntryHash());
         e2.setEntryHash(AuditService.computeEntryHash(e1.getEntryHash(), 2L, "B", "T", "2", "{}", "", "t2"));
 
-        AuditLogMapper mapper = mock(AuditLogMapper.class);
+        HashChainAuditLogMapper mapper = mock(HashChainAuditLogMapper.class);
         when(mapper.countAll()).thenReturn(2L);
         when(mapper.selectBatchOrdered(0L, 500)).thenReturn(List.of(e1, e2));
         Map<String, Object> ok = service(mapper).verifyChain();

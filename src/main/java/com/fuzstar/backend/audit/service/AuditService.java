@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fuzstar.backend.audit.mapper.AuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.common.util.HashUtils;
@@ -31,11 +31,11 @@ public class AuditService {
     private static final String GENESIS = "GENESIS";
     private static final int VERIFY_BATCH = 500;
 
-    private final AuditLogMapper auditLogMapper;
+    private final HashChainAuditLogMapper auditLogMapper;
     private final ObjectMapper objectMapper;
     private final ClientIpResolver clientIpResolver;
 
-    public AuditService(AuditLogMapper auditLogMapper, ObjectMapper objectMapper,
+    public AuditService(HashChainAuditLogMapper auditLogMapper, ObjectMapper objectMapper,
                         ClientIpResolver clientIpResolver) {
         this.auditLogMapper = auditLogMapper;
         this.objectMapper = objectMapper;

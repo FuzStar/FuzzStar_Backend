@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fuzstar.backend.audit.mapper.AuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
@@ -18,9 +18,9 @@ import java.util.Map;
 @RequestMapping("/api/v1/admin/audit")
 public class AuditController {
     private final AuditService auditService;
-    private final AuditLogMapper auditLogMapper;
+    private final HashChainAuditLogMapper auditLogMapper;
 
-    public AuditController(AuditService auditService, AuditLogMapper auditLogMapper) {
+    public AuditController(AuditService auditService, HashChainAuditLogMapper auditLogMapper) {
         this.auditService = auditService;
         this.auditLogMapper = auditLogMapper;
     }

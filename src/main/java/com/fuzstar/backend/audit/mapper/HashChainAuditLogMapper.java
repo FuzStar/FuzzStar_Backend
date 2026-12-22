@@ -12,7 +12,7 @@ import com.fuzstar.backend.common.mybatis.JsonbStringTypeHandler;
 import java.util.List;
 
 @Mapper
-public interface AuditLogMapper extends BaseMapper<AuditLog> {
+public interface HashChainHashChainAuditLogMapper extends BaseMapper<AuditLog> {
 
     @Select("SELECT pg_advisory_xact_lock(71020261222)")
     void lockAuditChain();
