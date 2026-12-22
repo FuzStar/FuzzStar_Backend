@@ -1,6 +1,11 @@
 server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: framework
+  max-http-request-header-size: 16KB
+  tomcat:
+    max-http-form-post-size: 2MB
+    max-parameter-count: 200
+    max-swallow-size: 25MB
   compression:
     enabled: true
     mime-types: application/json,application/javascript,text/html,text/plain,text/css,image/svg+xml
@@ -47,6 +52,7 @@ spring:
     multipart:
       max-file-size: ${MULTIPART_MAX_FILE_SIZE:20MB}
       max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:25MB}
+      max-file-count: 20
 
 mybatis-plus:
   configuration:
@@ -64,9 +70,13 @@ fuzzstar:
     public-url: ${PUBLIC_URL:https://fuzzstar.org}
     # Dedicated key material for AES-256-GCM refresh cookie encryption (fallback: jwk-master-key)
     cookie-encryption-key: ${FUZZSTAR_COOKIE_ENCRYPTION_KEY:}
+    # Optional previous cookie key for zero-downtime key rotation (decrypt-only fallback)
+    cookie-encryption-previous-key: ${FUZZSTAR_COOKIE_ENCRYPTION_PREVIOUS_KEY:}
   bootstrap:
     # Master key for encrypting JWK private keys in DB (AES-256-GCM). MUST be overridden in production.
     jwk-master-key: ${JWK_MASTER_KEY:dev-only-change-me-32-byte-secret!}
+    # Optional previous master key for zero-downtime TOTP secret key rotation (decrypt-only fallback)
+    jwk-master-previous-key: ${JWK_MASTER_PREVIOUS_KEY:}
     # Default OIDC issuer URI
     issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8080}
     # Mail From address (bootstrap only; OTP templates & TTL live in system_configs)

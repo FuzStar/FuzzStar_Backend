@@ -7,12 +7,17 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "fuzzstar.bootstrap")
 public class BootstrapProperties {
     private String jwkMasterKey;
+    private String jwkMasterPreviousKey = "";
     private String issuerUri;
     private String mailFrom;
     private S3Props s3 = new S3Props();
 
     public String getJwkMasterKey() { return jwkMasterKey; }
     public void setJwkMasterKey(String jwkMasterKey) { this.jwkMasterKey = jwkMasterKey; }
+    public String getJwkMasterPreviousKey() { return jwkMasterPreviousKey; }
+    public void setJwkMasterPreviousKey(String jwkMasterPreviousKey) {
+        this.jwkMasterPreviousKey = jwkMasterPreviousKey == null ? "" : jwkMasterPreviousKey.trim();
+    }
     public String getIssuerUri() { return issuerUri; }
     public void setIssuerUri(String issuerUri) { this.issuerUri = issuerUri; }
     public String getMailFrom() { return mailFrom; }

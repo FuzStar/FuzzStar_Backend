@@ -116,7 +116,13 @@ public class OidcClientAdminController {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed redirect_uri: " + raw);
         }
         String scheme = uri.getScheme();
-        if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
+        if ("http".equalsIgnoreCase(scheme)) {
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+            if (!"localhost".equals(host) && !"127.0.0.1".equals(host)) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                        "Non-localhost redirect_uri must use HTTPS: " + raw);
+            }
+        } else if (!"https".equalsIgnoreCase(scheme)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported redirect_uri scheme: " + scheme);
         }
         if (uri.getFragment() != null) {

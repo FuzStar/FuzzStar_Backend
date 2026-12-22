@@ -24,16 +24,23 @@ public class TotpSecretCipher {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SecretKeySpec key;
+    private final SecretKeySpec previousKey;
 
     public TotpSecretCipher(BootstrapProperties bootstrapProperties) {
         String material = bootstrapProperties.getJwkMasterKey();
         if (material == null || material.isBlank()) {
             throw new IllegalStateException("JWK master key is required to derive TOTP encryption key");
         }
+        this.key = deriveKey(material);
+        String prev = bootstrapProperties.getJwkMasterPreviousKey();
+        this.previousKey = (prev == null || prev.isBlank()) ? null : deriveKey(prev);
+    }
+
+    private static SecretKeySpec deriveKey(String material) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] derived = md.digest(("fuzzstar-totp-key-v1\0" + material).getBytes(StandardCharsets.UTF_8));
-            this.key = new SecretKeySpec(derived, "AES");
+            return new SecretKeySpec(derived, "AES");
         } catch (Exception e) {
             throw new IllegalStateException("Failed to derive TOTP encryption key", e);
         }
@@ -72,12 +79,23 @@ public class TotpSecretCipher {
             byte[] ct = new byte[combined.length - IV_BYTES];
             System.arraycopy(combined, 0, iv, 0, IV_BYTES);
             System.arraycopy(combined, IV_BYTES, ct, 0, ct.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(AAD);
-            return new String(cipher.doFinal(ct), StandardCharsets.UTF_8);
+            try {
+                return decryptWithKey(key, iv, ct);
+            } catch (Exception primaryFailure) {
+                if (previousKey != null) {
+                    return decryptWithKey(previousKey, iv, ct);
+                }
+                throw primaryFailure;
+            }
         } catch (Exception e) {
             throw new IllegalStateException("Failed to decrypt TOTP secret", e);
         }
+    }
+
+    private String decryptWithKey(SecretKeySpec candidateKey, byte[] iv, byte[] ct) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, candidateKey, new GCMParameterSpec(TAG_BITS, iv));
+        cipher.updateAAD(AAD);
+        return new String(cipher.doFinal(ct), StandardCharsets.UTF_8);
     }
 }

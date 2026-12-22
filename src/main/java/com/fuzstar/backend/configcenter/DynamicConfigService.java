@@ -112,6 +112,7 @@ public class DynamicConfigService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Config key not found: " + key);
         }
         validateValueType(existing.getValueType(), value);
+        validateSafetyBounds(key, value);
         String oldValue = existing.getConfigValue();
         existing.setConfigValue(value);
         existing.setUpdatedBy(operatorId);
@@ -121,10 +122,30 @@ public class DynamicConfigService {
         localCache.invalidate(key);
         publicCache.invalidateAll();
         if (auditLogService != null) {
+            boolean sensitive = isSensitiveKey(key);
+            String auditOld = sensitive ? "***REDACTED***" : (oldValue == null ? "" : oldValue);
+            String auditNew = sensitive ? "***REDACTED***" : value;
             auditLogService.record(operatorId, "CONFIG_UPDATED", "SYSTEM_CONFIG", key,
-                    Map.of("oldValue", oldValue == null ? "" : oldValue, "newValue", value), null);
+                    Map.of("oldValue", auditOld, "newValue", auditNew), null);
         }
         return existing;
+    }
+
+    private boolean isSensitiveKey(String key) {
+        if (key == null) return false;
+        String lower = key.toLowerCase();
+        return lower.contains("secret") || lower.contains("key")
+                || lower.contains("password") || lower.contains("token");
+    }
+
+    private void validateSafetyBounds(String key, String value) {
+        if ("auth.cors.allowed_origins".equals(key) && value != null && value.contains("*")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Wildcard CORS origin is forbidden");
+        }
+        if (("auth.lockout.max_failures".equals(key) || "auth.jwt.refresh_ttl_seconds".equals(key))
+                && Long.parseLong(value.trim()) <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, key + " must be positive");
+        }
     }
 
     private void validateValueType(String valueType, String value) {

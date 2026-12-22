@@ -89,6 +89,12 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private SecurityHeadersFilter securityHeadersFilter;
 
+    @Autowired
+    private com.fuzstar.backend.security.webauthn.WebAuthnService webAuthnService;
+
+    @Autowired
+    private org.springframework.data.redis.core.StringRedisTemplate redisForWebAuthn;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -419,5 +425,71 @@ class FuzzStarCiIntegrationTest {
         mockMvc.perform(get("/api/v1/guidelines/current"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void v13BootstrapSchedulesAndConfigsShouldWork() throws Exception {
+        assertThat(configService.getBoolean("feature.passkey.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.content_appeal.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.batch_import.enabled")).isTrue();
+        assertThat(configService.getString("auth.refresh.on_device_change")).isEqualTo("LOG_ONLY");
+
+        mockMvc.perform(get("/api/v1/bootstrap"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.configs").exists());
+    }
+
+    @Test
+    void v13PasskeyRegistrationAndLoginShouldPersistInPostgres() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_pk_" + suffix);
+        u.setNickname("CI Passkey User");
+        u.setEmail("ci_pk_" + suffix + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio("");
+        u.setPronouns("");
+        u.setRegion("");
+        u.setCreatorRoles(List.of());
+        u.setInterestTags(List.of());
+        u.setShowBirthday(false);
+        u.setExternalLinks("[]");
+        u.setStatus("ACTIVE");
+        u.setSecurityVersion(1);
+        u.setRole("USER");
+        OffsetDateTime now = OffsetDateTime.now();
+        u.setLastLoginAt(now);
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
+        kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        java.security.KeyPair kp = kpg.generateKeyPair();
+        String spki = java.util.Base64.getEncoder().encodeToString(kp.getPublic().getEncoded());
+
+        Map<String, Object> regOpts = webAuthnService.createRegistrationOptions(u.getId(), u.getUsername());
+        String regChal = String.valueOf(regOpts.get("challenge"));
+        String credId = "ci-cred-" + suffix;
+        webAuthnService.verifyAndStoreRegistration(u.getId(), regChal, credId, spki, "ES256", "CI-Key");
+
+        Map<String, Object> loginOpts = webAuthnService.createLoginOptions(u.getUsername());
+        String loginChal = String.valueOf(loginOpts.get("challenge"));
+        byte[] clientData = ("{\"challenge\":\"" + loginChal + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] authData = new byte[]{9, 8, 7, 6};
+        byte[] clientHash = java.security.MessageDigest.getInstance("SHA-256").digest(clientData);
+        byte[] payload = new byte[authData.length + clientHash.length];
+        System.arraycopy(authData, 0, payload, 0, authData.length);
+        System.arraycopy(clientHash, 0, payload, authData.length, clientHash.length);
+        java.security.Signature signer = java.security.Signature.getInstance("SHA256withECDSA");
+        signer.initSign(kp.getPrivate());
+        signer.update(payload);
+        String sigB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign());
+        String cdB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(clientData);
+        String adB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(authData);
+
+        var pair = webAuthnService.verifyLoginAssertion(credId, cdB64, adB64, sigB64, 1L, "CI-Passkey-Agent");
+        assertThat(pair.userId()).isEqualTo(u.getId());
+        assertThat(pair.accessToken()).isNotBlank();
     }
 }

@@ -211,6 +211,31 @@ public class CultureFeatureController {
         return ApiResponse.ok();
     }
 
+    @GetMapping("/api/v1/fursonas/{id}/dossier-export")
+    @Operation(summary = "Export portable JSON-LD fursona character dossier (profile + hotspots)")
+    public ApiResponse<Map<String, Object>> exportDossier(@PathVariable Long id,
+                                                          @AuthenticationPrincipal AuthPrincipal principal) {
+        Fursona f = fursonaMapper.selectById(id);
+        if (f == null || f.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+        }
+        Long viewerId = principal == null ? null : principal.userId();
+        String role = principal == null ? null : principal.role();
+        abac.assertCanView(viewerId, role, f.getOwnerUserId(), f.getVisibility(), "APPROVED");
+
+        List<FursonaRefHotspot> hotspots = hotspotMapper.selectList(new LambdaQueryWrapper<FursonaRefHotspot>()
+                .eq(FursonaRefHotspot::getFursonaId, id)
+                .orderByAsc(FursonaRefHotspot::getSortOrder));
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("@context", "https://schema.org");
+        doc.put("@type", "CreativeWork");
+        doc.put("format", "fuzzstar-fursona-dossier-v1");
+        doc.put("exportedAt", OffsetDateTime.now().toString());
+        doc.put("fursona", f);
+        doc.put("hotspots", hotspots);
+        return ApiResponse.ok(doc);
+    }
+
     @GetMapping("/api/v1/creators")
     @RequireFeature(configKey = "feature.creator_directory.enabled")
     @Operation(summary = "Non-commercial creator directory (no pricing, commissions escrow, or payments)")

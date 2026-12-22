@@ -76,9 +76,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/otp",
-                                "/api/v1/auth/login/mfa",
+                                "/api/v1/auth/login/mfa", "/api/v1/auth/passkeys/login/**",
                                 "/api/v1/auth/otp/send", "/api/v1/auth/refresh", "/api/v1/auth/password/reset",
-                                "/api/v1/configs/public",
+                                "/api/v1/configs/public", "/api/v1/bootstrap",
                                 "/api/v1/account/deletion/disclaimer",
                                 "/api/v1/penalties/pledge-template",
                                 "/.well-known/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",

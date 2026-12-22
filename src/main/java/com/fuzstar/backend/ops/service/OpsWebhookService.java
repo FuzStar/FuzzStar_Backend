@@ -34,6 +34,7 @@ public class OpsWebhookService {
     private final JsonMapper jsonMapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(4))
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     public OpsWebhookService(OpsWebhookMapper webhookMapper,
@@ -98,6 +99,8 @@ public class OpsWebhookService {
                 continue;
             }
             try {
+                // Re-validate DNS/IP right before delivery to mitigate DNS rebinding SSRF
+                validateSafeUrl(h.getTargetUrl());
                 String body = jsonMapper.writeValueAsString(Map.of(
                         "event", eventType,
                         "timestamp", Instant.now().toString(),

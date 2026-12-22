@@ -27,6 +27,7 @@ public class RefreshCookieCipher {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SecretKeySpec key;
+    private final SecretKeySpec previousKey;
 
     public RefreshCookieCipher(SecurityProperties securityProperties, BootstrapProperties bootstrapProperties) {
         String material = securityProperties.getCookieEncryptionKey();
@@ -40,6 +41,12 @@ public class RefreshCookieCipher {
             throw new IllegalStateException("Cookie encryption key is not configured");
         }
         this.key = deriveKey(material);
+        String prevMaterial = securityProperties.getCookieEncryptionPreviousKey();
+        if (prevMaterial == null || prevMaterial.isBlank()) {
+            String prevJwk = bootstrapProperties.getJwkMasterPreviousKey();
+            prevMaterial = (prevJwk == null || prevJwk.isBlank()) ? null : "jwk-fallback\0" + prevJwk;
+        }
+        this.previousKey = (prevMaterial == null || prevMaterial.isBlank()) ? null : deriveKey(prevMaterial);
     }
 
     private static SecretKeySpec deriveKey(String material) {
@@ -87,15 +94,26 @@ public class RefreshCookieCipher {
             byte[] ciphertext = new byte[combined.length - IV_BYTES];
             System.arraycopy(combined, 0, iv, 0, IV_BYTES);
             System.arraycopy(combined, IV_BYTES, ciphertext, 0, ciphertext.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(AAD);
-            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+            try {
+                return decryptWithKey(key, iv, ciphertext);
+            } catch (Exception primaryFailure) {
+                if (previousKey != null) {
+                    return decryptWithKey(previousKey, iv, ciphertext);
+                }
+                throw primaryFailure;
+            }
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalArgumentException("Unable to decrypt refresh cookie", e);
         }
+    }
+
+    private String decryptWithKey(SecretKeySpec candidateKey, byte[] iv, byte[] ciphertext) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, candidateKey, new GCMParameterSpec(TAG_BITS, iv));
+        cipher.updateAAD(AAD);
+        return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
     public String decryptOrNull(String envelope) {

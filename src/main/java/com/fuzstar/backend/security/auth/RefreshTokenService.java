@@ -150,7 +150,34 @@ public class RefreshTokenService {
         }
         touchFamily(familyId, ttl);
         if (storedDevice != null && !storedDevice.isBlank() && deviceHash != null && !storedDevice.equals(deviceHash)) {
-            log.info("Device fingerprint changed during refresh for userId={} familyId={}", userId, familyId);
+            String policy = "LOG_ONLY";
+            try {
+                String configured = configService.getString("auth.refresh.on_device_change");
+                if (configured != null && !configured.isBlank()) policy = configured.trim().toUpperCase();
+            } catch (Exception ignored) {
+                policy = "LOG_ONLY";
+            }
+            log.info("Device fingerprint changed during refresh for userId={} familyId={} policy={}", userId, familyId, policy);
+            if ("REVOKE".equals(policy)) {
+                revokeFamily(userId, familyId);
+                if (auditLogService != null) {
+                    auditLogService.record(userId, "REFRESH_DEVICE_CHANGED_REVOKED", "SESSION_FAMILY", familyId, Map.of(), null);
+                }
+                throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session revoked due to device fingerprint change");
+            }
+            if ("ALERT".equals(policy)) {
+                if (auditLogService != null) {
+                    auditLogService.record(userId, "REFRESH_DEVICE_CHANGED", "SESSION_FAMILY", familyId, Map.of(), null);
+                }
+                if (notificationService != null) {
+                    try {
+                        notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
+                                Map.of("event", "REFRESH_DEVICE_CHANGED", "familyId", familyId));
+                    } catch (Exception e) {
+                        log.warn("Failed to send device-change alert userId={}: {}", userId, e.getMessage());
+                    }
+                }
+            }
         }
         IssuedRefreshToken next = storeToken(userId, familyId, deviceHash);
         return new RotationResult(userId, next);
