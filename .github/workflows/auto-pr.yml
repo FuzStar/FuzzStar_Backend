@@ -23,6 +23,9 @@ jobs:
             echo "PR already exists: #$existing"
             exit 0
           fi
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "feat/pr3-pr8-perf-security" \
+          if ! out=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "feat/pr3-pr8-perf-security" \
             --title "feat: PR3-PR8 perf, integrity, SMTP mail, security fixes & OIDC metadata whitelist" \
-            --body "PR3-PR8 changes: HTTP compression + Caffeine caches + atomic refresh Lua; JSON HMAC response signing + audit hash chain V8 + trusted proxy IP + CORS hardening; SMTP SSL/timeouts + branded OTP HTML mail; validation, OIDC discovery whitelist, pixel-bomb, cache invalidation fixes; 30 unit tests + CI 20x batch + performance gate. Details in docs/PR3-PR8.md"
+            --body "PR3-PR8 changes: HTTP compression + Caffeine caches + atomic refresh Lua; JSON HMAC response signing + audit hash chain V8 + trusted proxy IP + CORS hardening; SMTP SSL/timeouts + branded OTP HTML mail; validation, OIDC discovery whitelist, pixel-bomb, cache invalidation fixes; 30 unit tests + CI 20x batch + performance gate. Details in docs/PR3-PR8.md" 2>&1); then
+            echo "::error title=PR_CREATE_ERROR::$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-400)"
+            exit 1
+          fi
