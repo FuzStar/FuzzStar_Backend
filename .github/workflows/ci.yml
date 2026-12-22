@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    name: Maven Test & Package (Java 21)
+  unit-tests:
+    name: Unit Tests (Java 21)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -33,13 +33,75 @@ jobs:
       - name: Run unit tests
         run: mvn -B clean test
 
-      - name: Build executable JAR
-        run: mvn -B package -DskipTests
-
-      - name: Upload Surefire test reports
+      - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
+          name: unit-surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  integration-tests:
+    name: Integration Tests (PostgreSQL 17 + Redis 7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: fuzzstar
+          POSTGRES_USER: fuzzstar
+          POSTGRES_PASSWORD: fuzzstar_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fuzzstar -d fuzzstar"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    env:
+      CI_INTEGRATION: "true"
+      DB_URL: jdbc:postgresql://localhost:5432/fuzzstar
+      DB_USERNAME: fuzzstar
+      DB_PASSWORD: fuzzstar_ci_password
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      JWK_MASTER_KEY: ci-only-32-byte-secret-key-00001
+      S3_AUTO_CREATE_BUCKET: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run PostgreSQL + Redis integration tests
+        run: mvn -B test -Dtest=FuzzStarCiIntegrationTest
+
+      - name: Build executable JAR
+        run: mvn -B package -DskipTests
+
+      - name: Upload integration test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-surefire-reports
           path: target/surefire-reports/
           if-no-files-found: ignore
