@@ -2,7 +2,10 @@ package com.fuzstar.backend.penalty;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.audit.service.AuditService;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.penalty.mapper.PenaltyAppealMapper;
 import com.fuzstar.backend.penalty.mapper.PenaltyPledgeMapper;
@@ -45,12 +48,18 @@ class PenaltyServiceTest {
                 refreshTokenService,
                 mock(EmailOtpService.class),
                 mock(PasswordEncoder.class),
-                configService
+                configService,
+                mock(AuthStateCache.class),
+                mock(AuditService.class)
         );
     }
 
     @Test
     void forceOfflineShouldIncrementSecurityVersionAndRevokeAllTokens() {
+        User target = new User();
+        target.setId(10L);
+        target.setEmail("user@example.com");
+        when(userMapper.selectById(10L)).thenReturn(target);
         service.issuePenalty(10L, "FORCE_OFFLINE", List.of(), List.of("VERIFICATION"),
                 "Suspicious login", "", null, 1L);
         verify(userMapper).incrementSecurityVersion(10L);

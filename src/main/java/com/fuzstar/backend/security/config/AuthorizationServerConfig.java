@@ -40,7 +40,17 @@ public class AuthorizationServerConfig {
 
         http
                 .securityMatcher(authorizationServerConfigurer.getEndpointsMatcher())
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        // OIDC/OAuth 发现元数据必须匿名可读，否则客户端发现阶段会被 302 到 /login
+                        .requestMatchers(
+                                "/.well-known/openid-configuration",
+                                "/.well-known/oauth-authorization-server",
+                                "/.well-known/jwks.json",
+                                "/oauth2/jwks",
+                                "/oauth2/device_authorization",
+                                "/oauth2/par"
+                        ).permitAll()
+                        .anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(authorizationServerConfigurer.getEndpointsMatcher()))
                 .with(authorizationServerConfigurer, as -> as.oidc(Customizer.withDefaults()))
                 .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(

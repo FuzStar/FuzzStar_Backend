@@ -1,6 +1,8 @@
 package com.fuzstar.backend.identity;
 
+import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,9 +22,15 @@ import java.util.Map;
 public class AccountDeletionController {
 
     private final AccountDeletionService deletionService;
+    private final ClientIpResolver clientIpResolver;
+    private final AuditService auditService;
 
-    public AccountDeletionController(AccountDeletionService deletionService) {
+    public AccountDeletionController(AccountDeletionService deletionService,
+                                     ClientIpResolver clientIpResolver,
+                                     AuditService auditService) {
         this.deletionService = deletionService;
+        this.clientIpResolver = clientIpResolver;
+        this.auditService = auditService;
     }
 
     @GetMapping("/disclaimer")
@@ -36,9 +44,12 @@ public class AccountDeletionController {
     public ApiResponse<AccountDeletionRequest> request(@Valid @RequestBody RequestDeletionBody body,
                                                        @AuthenticationPrincipal AuthPrincipal principal,
                                                        HttpServletRequest request) {
-        return ApiResponse.ok(deletionService.requestDeletion(
+        AccountDeletionRequest created = deletionService.requestDeletion(
                 principal.userId(), body.disclaimerVersion(), body.accepted(),
-                body.verifyMethod(), body.credential(), request.getRemoteAddr()));
+                body.verifyMethod(), body.credential(), clientIpResolver.resolve(request));
+        auditService.record(principal.userId(), "ACCOUNT_DELETION_REQUESTED", "USER",
+                String.valueOf(principal.userId()), Map.of("requestId", String.valueOf(created.getId())));
+        return ApiResponse.ok(created);
     }
 
     @PostMapping("/cancel")
@@ -46,6 +57,8 @@ public class AccountDeletionController {
     public ApiResponse<Void> cancel(@Valid @RequestBody CancelDeletionBody body,
                                     @AuthenticationPrincipal AuthPrincipal principal) {
         deletionService.cancelDeletion(principal.userId(), body.verifyMethod(), body.credential());
+        auditService.record(principal.userId(), "ACCOUNT_DELETION_CANCELLED", "USER",
+                String.valueOf(principal.userId()), Map.of());
         return ApiResponse.ok();
     }
 

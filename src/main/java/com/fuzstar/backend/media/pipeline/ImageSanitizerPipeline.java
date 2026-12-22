@@ -7,12 +7,15 @@ import net.coobird.thumbnailator.Thumbnails;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -48,15 +51,38 @@ public class ImageSanitizerPipeline {
         }
 
         BufferedImage source;
-        try {
-            source = ImageIO.read(new ByteArrayInputStream(rawBytes));
-        } catch (IOException e) {
+        try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(rawBytes))) {
+            if (iis == null) {
+                throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Unable to read image stream");
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Unable to decode image");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                // Header-only dimension check BEFORE decoding prevents pixel-bomb OOM.
+                long w = reader.getWidth(0);
+                long h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || w > maxDimensionPx || h > maxDimensionPx
+                        || w * h > (long) maxDimensionPx * maxDimensionPx) {
+                    throw new BusinessException(ErrorCode.BAD_REQUEST, "Image dimensions exceed configured limit");
+                }
+                source = reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
             throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Corrupt image file");
         }
         if (source == null) {
             throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Unable to decode image");
         }
-        if (source.getWidth() > maxDimensionPx || source.getHeight() > maxDimensionPx) {
+        if (source.getWidth() > maxDimensionPx || source.getHeight() > maxDimensionPx
+                || (long) source.getWidth() * source.getHeight() > (long) maxDimensionPx * maxDimensionPx) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Image dimensions exceed configured limit");
         }
 

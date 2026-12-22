@@ -3,6 +3,7 @@ package com.fuzstar.backend.security.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
@@ -28,15 +29,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserMapper userMapper;
     private final PenaltyGuardService penaltyGuardService;
     private final ObjectMapper objectMapper;
+    private final AuthStateCache authStateCache;
 
     public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
                                    UserMapper userMapper,
                                    PenaltyGuardService penaltyGuardService,
-                                   ObjectMapper objectMapper) {
+                                   ObjectMapper objectMapper,
+                                   AuthStateCache authStateCache) {
         this.jwtTokenService = jwtTokenService;
         this.userMapper = userMapper;
         this.penaltyGuardService = penaltyGuardService;
         this.objectMapper = objectMapper;
+        this.authStateCache = authStateCache;
     }
 
     @Override
@@ -50,7 +54,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = header.substring(7).trim();
         try {
             AuthPrincipal principal = jwtTokenService.verifyAccessToken(token);
-            User user = userMapper.selectById(principal.userId());
+            User user = authStateCache.getUser(principal.userId(), () -> userMapper.selectById(principal.userId()));
             if (user == null || user.getDeletedAt() != null || "DELETED".equals(user.getStatus())) {
                 writeError(response, ErrorCode.ACCOUNT_DELETED);
                 return;

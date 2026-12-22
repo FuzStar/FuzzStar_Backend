@@ -2,6 +2,7 @@ package com.fuzstar.backend.identity;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -30,19 +31,22 @@ public class AccountDeletionService {
     private final PasswordEncoder passwordEncoder;
     private final EmailOtpService emailOtpService;
     private final RefreshTokenService refreshTokenService;
+    private final AuthStateCache authStateCache;
 
     public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
                                   UserMapper userMapper,
                                   DynamicConfigService configService,
                                   PasswordEncoder passwordEncoder,
                                   EmailOtpService emailOtpService,
-                                  RefreshTokenService refreshTokenService) {
+                                  RefreshTokenService refreshTokenService,
+                                  AuthStateCache authStateCache) {
         this.deletionMapper = deletionMapper;
         this.userMapper = userMapper;
         this.configService = configService;
         this.passwordEncoder = passwordEncoder;
         this.emailOtpService = emailOtpService;
         this.refreshTokenService = refreshTokenService;
+        this.authStateCache = authStateCache;
     }
 
     public Map<String, Object> getDisclaimer() {
@@ -88,6 +92,7 @@ public class AccountDeletionService {
         user.setUpdatedAt(now);
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(userId);
+        authStateCache.evictUser(userId);
         return req;
     }
 
@@ -111,6 +116,7 @@ public class AccountDeletionService {
         user.setStatus("ACTIVE");
         user.setUpdatedAt(now);
         userMapper.updateById(user);
+        authStateCache.evictUser(userId);
     }
 
     @Scheduled(fixedDelay = 300_000L)
@@ -138,6 +144,7 @@ public class AccountDeletionService {
                 user.setUpdatedAt(now);
                 userMapper.updateById(user);
                 refreshTokenService.revokeAllForUser(user.getId());
+                authStateCache.evictUser(user.getId());
             }
             req.setStatus("COMPLETED");
             req.setCompletedAt(now);

@@ -2,6 +2,7 @@ package com.fuzstar.backend.identity;
 
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.identity.mapper.InviteCodeMapper;
@@ -34,20 +35,23 @@ public class IdentityController {
     private final UserPrivacySettingMapper privacyMapper;
     private final UserBlockMapper blockMapper;
     private final InviteCodeMapper inviteCodeMapper;
+    private final AuthStateCache authStateCache;
 
     public IdentityController(UserMapper userMapper,
                               UserPrivacySettingMapper privacyMapper,
                               UserBlockMapper blockMapper,
-                              InviteCodeMapper inviteCodeMapper) {
+                              InviteCodeMapper inviteCodeMapper,
+                              AuthStateCache authStateCache) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.blockMapper = blockMapper;
         this.inviteCodeMapper = inviteCodeMapper;
+        this.authStateCache = authStateCache;
     }
 
     @GetMapping("/api/v1/users/me")
     public ApiResponse<Map<String, Object>> me(@AuthenticationPrincipal AuthPrincipal principal) {
-        User u = userMapper.selectById(principal.userId());
+        User u = authStateCache.getUser(principal.userId(), () -> userMapper.selectById(principal.userId()));
         if (u == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -66,6 +70,9 @@ public class IdentityController {
     public ApiResponse<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest req,
                                            @AuthenticationPrincipal AuthPrincipal principal) {
         User u = userMapper.selectById(principal.userId());
+        if (u == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
         if (req.nickname() != null && !req.nickname().isBlank()) {
             u.setNickname(req.nickname().trim());
         }
@@ -74,6 +81,7 @@ public class IdentityController {
         }
         u.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(u);
+        authStateCache.evictUser(principal.userId());
         return ApiResponse.ok();
     }
 
@@ -85,9 +93,20 @@ public class IdentityController {
     @PutMapping("/api/v1/users/me/privacy")
     public ApiResponse<UserPrivacySetting> updatePrivacy(@RequestBody UserPrivacySetting body,
                                                          @AuthenticationPrincipal AuthPrincipal principal) {
+        if (body == null) throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Request body required");
+        if (body.getProfileVisibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(body.getProfileVisibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid profile visibility");
+        }
+        if (body.getCommentPermission() != null && !List.of("EVERYONE", "FOLLOWERS_ONLY", "NOBODY").contains(body.getCommentPermission())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid comment permission");
+        }
+        if (body.getFursonaTagApproval() != null && !List.of("REQUIRE_APPROVAL", "AUTO_APPROVE").contains(body.getFursonaTagApproval())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona tag approval mode");
+        }
         body.setUserId(principal.userId());
         body.setUpdatedAt(OffsetDateTime.now());
         privacyMapper.updateById(body);
+        authStateCache.evictUser(principal.userId());
         return ApiResponse.ok(privacyMapper.selectById(principal.userId()));
     }
 
@@ -97,6 +116,9 @@ public class IdentityController {
                                    @AuthenticationPrincipal AuthPrincipal principal) {
         if (principal.userId().equals(targetUserId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot block yourself");
+        }
+        if (userMapper.selectById(targetUserId) == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
         }
         blockMapper.insertBlock(principal.userId(), targetUserId);
         return ApiResponse.ok();

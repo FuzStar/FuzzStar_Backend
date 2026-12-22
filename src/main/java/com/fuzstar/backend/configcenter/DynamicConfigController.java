@@ -1,5 +1,6 @@
 package com.fuzstar.backend.configcenter;
 
+import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,9 +19,11 @@ import java.util.Map;
 public class DynamicConfigController {
 
     private final DynamicConfigService configService;
+    private final AuditService auditService;
 
-    public DynamicConfigController(DynamicConfigService configService) {
+    public DynamicConfigController(DynamicConfigService configService, AuditService auditService) {
         this.configService = configService;
+        this.auditService = auditService;
     }
 
     @GetMapping("/api/v1/configs/public")
@@ -43,7 +46,9 @@ public class DynamicConfigController {
             @PathVariable String key,
             @Valid @RequestBody UpdateConfigRequest req,
             @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(configService.updateConfig(key, req.value(), principal.userId()));
+        SystemConfig updated = configService.updateConfig(key, req.value(), principal.userId());
+        auditService.record(principal.userId(), "CONFIG_UPDATED", "CONFIG", key, Map.of());
+        return ApiResponse.ok(updated);
     }
 
     public record UpdateConfigRequest(@NotNull String value) {}

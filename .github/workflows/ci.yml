@@ -1,4 +1,4 @@
-name: CI Test & Build
+name: CI Test, 20x Retest & Performance
 
 on:
   push:
@@ -14,8 +14,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    name: Maven Test & Package (Java 21)
+  test-and-retest:
+    name: Maven Test + 20x Stability Batch (Java 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Static sanity checks
+        run: |
+          git diff --check
+          ! grep -rnE '(BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|AKIA[0-9A-Z]{16})' src/ || (echo "Potential secret detected" && exit 1)
+
+      - name: Run unit tests (initial clean run)
+        run: mvn -B clean test
+
+      - name: Retest 20 consecutive rounds
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            echo "::group::Retest ${i}/20"
+            mvn -B -q test
+            echo "::endgroup::"
+          done
+
+      - name: Build executable JAR
+        run: mvn -B package -DskipTests
+
+      - name: Upload Surefire test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  performance:
+    name: Performance Regression Gate
+    needs: test-and-retest
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -30,16 +75,5 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Run unit tests
-        run: mvn -B clean test
-
-      - name: Build executable JAR
-        run: mvn -B package -DskipTests
-
-      - name: Upload Surefire test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports
-          path: target/surefire-reports/
-          if-no-files-found: ignore
+      - name: Run hot-path performance benchmarks
+        run: mvn -B -Dtest=PerformanceBenchmarkTest test

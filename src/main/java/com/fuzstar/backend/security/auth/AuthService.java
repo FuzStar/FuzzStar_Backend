@@ -1,6 +1,8 @@
 package com.fuzstar.backend.security.auth;
 
+import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -17,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AuthService {
@@ -29,6 +32,9 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final EmailOtpService emailOtpService;
     private final DynamicConfigService configService;
+    private final AuthStateCache authStateCache;
+    private final AuditService auditService;
+    private final String dummyPasswordHash;
 
     public AuthService(UserMapper userMapper,
                        UserPrivacySettingMapper privacyMapper,
@@ -37,7 +43,9 @@ public class AuthService {
                        JwtTokenService jwtTokenService,
                        RefreshTokenService refreshTokenService,
                        EmailOtpService emailOtpService,
-                       DynamicConfigService configService) {
+                       DynamicConfigService configService,
+                       AuthStateCache authStateCache,
+                       AuditService auditService) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.inviteCodeMapper = inviteCodeMapper;
@@ -46,6 +54,10 @@ public class AuthService {
         this.refreshTokenService = refreshTokenService;
         this.emailOtpService = emailOtpService;
         this.configService = configService;
+        this.authStateCache = authStateCache;
+        this.auditService = auditService;
+        // Constant-work dummy hash for unknown users, eliminates login timing/username enumeration.
+        this.dummyPasswordHash = passwordEncoder.encode("fuzzstar-dummy-password-timing-equalizer");
     }
 
     @Transactional
@@ -68,19 +80,21 @@ public class AuthService {
                 throw new BusinessException(ErrorCode.INVITE_CODE_INVALID);
             }
         }
-        emailOtpService.verifyAndConsume(email, "REGISTER", otpCode);
+        String normalizedEmail = email.trim().toLowerCase();
+        emailOtpService.verifyAndConsume(normalizedEmail, "REGISTER", otpCode);
 
-        if (userMapper.findByEmailActive(email) != null) {
+        if (userMapper.findByEmailActive(normalizedEmail) != null) {
             throw new BusinessException(ErrorCode.CONFLICT, "Email already registered");
         }
-        if (userMapper.findByUsernameActive(username) != null) {
+        String cleanUsername = username.trim();
+        if (userMapper.findByUsernameActive(cleanUsername) != null) {
             throw new BusinessException(ErrorCode.CONFLICT, "Username already taken");
         }
 
         User user = new User();
-        user.setUsername(username.trim());
-        user.setNickname(nickname == null || nickname.isBlank() ? username.trim() : nickname.trim());
-        user.setEmail(email.trim().toLowerCase());
+        user.setUsername(cleanUsername);
+        user.setNickname(nickname == null || nickname.isBlank() ? cleanUsername : nickname.trim());
+        user.setEmail(normalizedEmail);
         user.setEmailVerified(true);
         user.setPasswordHash(passwordEncoder.encode(password));
         user.setBio("");
@@ -101,31 +115,39 @@ public class AuthService {
         privacy.setUpdatedAt(OffsetDateTime.now());
         privacyMapper.insert(privacy);
 
+        auditService.record(user.getId(), "USER_REGISTER", "USER", String.valueOf(user.getId()),
+                Map.of("username", user.getUsername()));
         return issuePair(user, userAgent);
     }
 
     public TokenPairResponse loginWithPassword(String identifier, String password, String userAgent) {
-        User user = identifier.contains("@")
-                ? userMapper.findByEmailActive(identifier)
-                : userMapper.findByUsernameActive(identifier);
-        if (user == null || user.getPasswordHash() == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
+        String normalizedIdentifier = identifier == null ? "" : identifier.trim();
+        User user = normalizedIdentifier.contains("@")
+                ? userMapper.findByEmailActive(normalizedIdentifier.toLowerCase())
+                : userMapper.findByUsernameActive(normalizedIdentifier);
+        String hashToCheck = (user != null && user.getPasswordHash() != null) ? user.getPasswordHash() : dummyPasswordHash;
+        boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
+        if (user == null || user.getPasswordHash() == null || !passwordMatches) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        auditService.record(user.getId(), "LOGIN_PASSWORD", "USER", String.valueOf(user.getId()), Map.of());
         return issuePair(user, userAgent);
     }
 
     public TokenPairResponse loginWithOtp(String email, String otpCode, String userAgent) {
-        emailOtpService.verifyAndConsume(email, "LOGIN", otpCode);
-        User user = userMapper.findByEmailActive(email);
+        String normalizedEmail = email.trim().toLowerCase();
+        emailOtpService.verifyAndConsume(normalizedEmail, "LOGIN", otpCode);
+        User user = userMapper.findByEmailActive(normalizedEmail);
         if (user == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Account not found");
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        auditService.record(user.getId(), "LOGIN_OTP", "USER", String.valueOf(user.getId()), Map.of());
         return issuePair(user, userAgent);
     }
 
@@ -135,6 +157,7 @@ public class AuthService {
         User user = userMapper.selectById(result.userId());
         if (user == null || user.getDeletedAt() != null || "DELETED".equals(user.getStatus())) {
             refreshTokenService.revokeAllForUser(result.userId());
+            authStateCache.evictUser(result.userId());
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
@@ -155,6 +178,7 @@ public class AuthService {
         if (allDevices) {
             userMapper.incrementSecurityVersion(principal.userId());
             refreshTokenService.revokeAllForUser(principal.userId());
+            authStateCache.evictUser(principal.userId());
         } else {
             long ttl = configService.getLong("auth.jwt.access_ttl_seconds");
             jwtTokenService.revokeJti(principal.jti(), Duration.ofSeconds(ttl));
@@ -167,6 +191,8 @@ public class AuthService {
                 }
             }
         }
+        auditService.record(principal.userId(), "LOGOUT", "USER", String.valueOf(principal.userId()),
+                Map.of("allDevices", allDevices));
     }
 
     public List<String> listActiveSessions(Long userId) {
@@ -175,6 +201,7 @@ public class AuthService {
 
     public void revokeSession(Long userId, String familyId) {
         refreshTokenService.revokeFamily(userId, familyId);
+        auditService.record(userId, "SESSION_REVOKED", "SESSION", familyId, Map.of());
     }
 
     private TokenPairResponse issuePair(User user, String userAgent) {

@@ -2,6 +2,7 @@ package com.fuzstar.backend.penalty;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.penalty.mapper.UserPenaltyMapper;
 import com.fuzstar.backend.penalty.model.UserPenalty;
@@ -14,27 +15,27 @@ import java.util.List;
 public class PenaltyGuardService {
 
     private final UserPenaltyMapper penaltyMapper;
+    private final AuthStateCache authStateCache;
 
-    public PenaltyGuardService(UserPenaltyMapper penaltyMapper) {
+    public PenaltyGuardService(UserPenaltyMapper penaltyMapper, AuthStateCache authStateCache) {
         this.penaltyMapper = penaltyMapper;
+        this.authStateCache = authStateCache;
     }
 
+    /**
+     * Read-only hot path: active rows are cached per user for 10s (evicted on every
+     * penalty mutation). Expired rows are filtered without issuing DB writes per request;
+     * the scheduled job persists EXPIRED status in the background.
+     */
     public List<UserPenalty> listActive(Long userId) {
         OffsetDateTime now = OffsetDateTime.now();
-        List<UserPenalty> rows = penaltyMapper.selectList(new LambdaQueryWrapper<UserPenalty>()
-                .eq(UserPenalty::getUserId, userId)
-                .eq(UserPenalty::getStatus, "ACTIVE"));
-        return rows.stream().filter(p -> {
-            if (p.getExpiresAt() != null && !p.getExpiresAt().isAfter(now)) {
-                p.setStatus("EXPIRED");
-                p.setLiftedAt(now);
-                p.setLiftedByMethod("WAIT_EXPIRY");
-                p.setUpdatedAt(now);
-                penaltyMapper.updateById(p);
-                return false;
-            }
-            return true;
-        }).toList();
+        List<UserPenalty> rows = authStateCache.getPenalties(userId, () -> penaltyMapper.selectList(
+                new LambdaQueryWrapper<UserPenalty>()
+                        .eq(UserPenalty::getUserId, userId)
+                        .eq(UserPenalty::getStatus, "ACTIVE")));
+        return rows.stream()
+                .filter(p -> p.getExpiresAt() == null || p.getExpiresAt().isAfter(now))
+                .toList();
     }
 
     public boolean isBanned(Long userId) {

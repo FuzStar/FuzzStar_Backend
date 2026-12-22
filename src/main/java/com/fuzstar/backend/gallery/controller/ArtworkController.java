@@ -1,8 +1,11 @@
 package com.fuzstar.backend.gallery.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.PublicContentCache;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
@@ -29,6 +32,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/artworks")
@@ -42,6 +47,12 @@ public class ArtworkController {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final DynamicConfigService configService;
+    private final PublicContentCache publicCache;
+    private final ObjectMapper objectMapper;
+    private final AuditService auditService;
+    private static final Set<String> KINDS = Set.of("ARTWORK", "FURSUIT_PHOTO", "CON_PHOTO", "REFERENCE_UPDATE");
+    private static final Set<String> VISIBILITIES = Set.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE");
+    private static final int MAX_FURSONA_TAGS = 20;
 
     public ArtworkController(ArtworkMapper artworkMapper,
                              ArtworkFursonaTagMapper tagMapper,
@@ -49,7 +60,10 @@ public class ArtworkController {
                              UserPrivacySettingMapper privacyMapper,
                              AbacPolicyEngine abac,
                              SensitiveWordSafetyAdapter safety,
-                             DynamicConfigService configService) {
+                             DynamicConfigService configService,
+                             PublicContentCache publicCache,
+                             ObjectMapper objectMapper,
+                             AuditService auditService) {
         this.artworkMapper = artworkMapper;
         this.tagMapper = tagMapper;
         this.fursonaMapper = fursonaMapper;
@@ -57,6 +71,9 @@ public class ArtworkController {
         this.abac = abac;
         this.safety = safety;
         this.configService = configService;
+        this.publicCache = publicCache;
+        this.objectMapper = objectMapper;
+        this.auditService = auditService;
     }
 
     @PostMapping
@@ -75,20 +92,42 @@ public class ArtworkController {
         if (check.decision() == ContentSafetyGateway.Decision.BLOCK) {
             throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
         }
+        String kind = req.kind() == null ? "ARTWORK" : req.kind();
+        if (!KINDS.contains(kind)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork kind");
+        }
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!VISIBILITIES.contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork visibility");
+        }
+        List<Long> taggedIds = req.taggedFursonaIds() == null ? List.of() : req.taggedFursonaIds().stream()
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (taggedIds.size() > MAX_FURSONA_TAGS) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tagged fursonas");
+        }
+        if (req.creatorCreditsJson() != null && !req.creatorCreditsJson().isBlank()) {
+            try {
+                var creditsNode = objectMapper.readTree(req.creatorCreditsJson());
+                if (creditsNode == null || !creditsNode.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+                }
+            } catch (BusinessException e) { throw e; }
+            catch (Exception e) { throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid creatorCreditsJson"); }
+        }
         String modMode = configService.getString("moderation.mode");
         String status = (check.decision() == ContentSafetyGateway.Decision.REVIEW || "REVIEW_THEN_POST".equals(modMode))
                 ? "PENDING" : "APPROVED";
 
         Artwork a = new Artwork();
         a.setAuthorUserId(principal.userId());
-        a.setKind(req.kind() == null ? "ARTWORK" : req.kind());
+        a.setKind(kind);
         a.setTitle(cleanTitle);
         a.setDescription(cleanDesc);
         a.setCreatorCredits(req.creatorCreditsJson() == null ? "[]" : req.creatorCreditsJson());
         a.setIsHumanCreatedDeclared(Boolean.TRUE.equals(req.humanCreatedDeclared()));
         a.setConventionId(req.conventionId());
         a.setTags(req.tags() == null ? List.of() : req.tags());
-        a.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        a.setVisibility(visibility);
         a.setModerationStatus(status);
         a.setLikeCount(0);
         a.setBookmarkCount(0);
@@ -98,9 +137,10 @@ public class ArtworkController {
         a.setCreatedAt(now);
         a.setUpdatedAt(now);
         artworkMapper.insert(a);
+        publicCache.evictByPrefix("artworks:feed:");
 
-        if (req.taggedFursonaIds() != null) {
-            for (Long fursonaId : req.taggedFursonaIds()) {
+        if (!taggedIds.isEmpty()) {
+            for (Long fursonaId : taggedIds) {
                 Fursona target = fursonaMapper.selectById(fursonaId);
                 if (target == null || target.getDeletedAt() != null) {
                     continue;
@@ -127,14 +167,15 @@ public class ArtworkController {
     @Operation(summary = "List public artworks chronologically or by convention (no personalized algorithm)")
     public ApiResponse<List<Artwork>> feed(@RequestParam(required = false) Long conventionId,
                                            @RequestParam(required = false) String kind) {
-        return ApiResponse.ok(artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
+        String key = "artworks:feed:" + (conventionId == null ? "" : conventionId) + ":" + (kind == null ? "" : kind.trim());
+        return ApiResponse.ok(publicCache.get(key, () -> artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
                 .isNull(Artwork::getDeletedAt)
                 .eq(conventionId != null, Artwork::getConventionId, conventionId)
                 .eq(kind != null && !kind.isBlank(), Artwork::getKind, kind)
                 .orderByDesc(Artwork::getPublishedAt)
-                .last("LIMIT 50")));
+                .last("LIMIT 50"))));
     }
 
     @PostMapping("/claims/{claimId}/review")

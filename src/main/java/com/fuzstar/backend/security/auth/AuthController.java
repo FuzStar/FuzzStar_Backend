@@ -144,8 +144,12 @@ public class AuthController {
 
     private void clearRefreshCookie(HttpServletResponse response) {
         String name = configService.getString("auth.refresh.cookie_name");
+        boolean secure = configService.getBoolean("auth.refresh.cookie_secure");
+        String sameSite = configService.getString("auth.refresh.cookie_same_site");
         ResponseCookie cookie = ResponseCookie.from(name, "")
                 .httpOnly(true)
+                .secure(secure)
+                .sameSite(sameSite)
                 .path("/api/v1/auth")
                 .maxAge(0)
                 .build();

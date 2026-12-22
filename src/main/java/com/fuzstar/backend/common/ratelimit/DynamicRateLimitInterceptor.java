@@ -2,6 +2,7 @@ package com.fuzstar.backend.common.ratelimit;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.github.bucket4j.Bandwidth;
@@ -22,10 +23,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DynamicRateLimitInterceptor implements HandlerInterceptor {
 
     private final DynamicConfigService configService;
+    private final ClientIpResolver clientIpResolver;
     private final Map<String, BucketEntry> buckets = new ConcurrentHashMap<>();
 
-    public DynamicRateLimitInterceptor(DynamicConfigService configService) {
+    public DynamicRateLimitInterceptor(DynamicConfigService configService, ClientIpResolver clientIpResolver) {
         this.configService = configService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -68,9 +71,7 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
                 return "u:" + p.userId();
             }
         }
-        String xff = request.getHeader("X-Forwarded-For");
-        String ip = (xff != null && !xff.isBlank()) ? xff.split(",")[0].trim() : request.getRemoteAddr();
-        return "ip:" + ip;
+        return "ip:" + clientIpResolver.resolve(request);
     }
 
     private record BucketEntry(int limit, Bucket bucket) {}

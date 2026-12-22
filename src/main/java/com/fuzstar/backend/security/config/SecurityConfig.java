@@ -16,7 +16,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 
+import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 
 @Configuration
 @EnableMethodSecurity
@@ -32,15 +34,35 @@ public class SecurityConfig {
     public CorsConfigurationSource dynamicCorsConfigurationSource(DynamicConfigService configService) {
         return request -> {
             CorsConfiguration cfg = new CorsConfiguration();
-            List<String> origins = configService.getCsvList("auth.cors.allowed_origins");
-            cfg.setAllowedOriginPatterns(origins.isEmpty() ? List.of() : origins);
+            List<String> origins = configService.getCsvList("auth.cors.allowed_origins").stream()
+                    .map(o -> o.trim())
+                    .filter(o -> !o.contains("*"))
+                    .filter(SecurityConfig::isValidHttpOrigin)
+                    .map(o -> o.toLowerCase(Locale.ROOT))
+                    .distinct()
+                    .toList();
+            // Credentials are enabled: wildcard/pattern origins are rejected by design.
+            cfg.setAllowedOrigins(origins);
             cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-            cfg.setAllowedHeaders(List.of("*"));
-            cfg.setExposedHeaders(List.of("X-Trace-Id"));
+            cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id", "Idempotency-Key"));
+            cfg.setExposedHeaders(List.of("X-Trace-Id", "X-FuzzStar-Signature", "X-FuzzStar-Signature-Alg"));
             cfg.setAllowCredentials(true);
             cfg.setMaxAge(3600L);
             return cfg;
         };
+    }
+
+
+    private static boolean isValidHttpOrigin(String origin) {
+        try {
+            URI uri = URI.create(origin);
+            String scheme = uri.getScheme();
+            if (scheme == null || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))) return false;
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) return false;
+            return uri.getPath() == null || uri.getPath().isEmpty() || "/".equals(uri.getPath());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @Bean
