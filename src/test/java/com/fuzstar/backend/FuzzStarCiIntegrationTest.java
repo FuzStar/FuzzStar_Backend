@@ -1,14 +1,30 @@
 package com.fuzstar.backend;
 
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.BucketConfiguration;
+import io.github.bucket4j.distributed.proxy.ProxyManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -24,6 +40,18 @@ class FuzzStarCiIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    @Autowired
+    private DynamicConfigService configService;
+
+    @Autowired
+    private AuditLogService auditLogService;
+
+    @Autowired
+    private RegisteredClientRepository registeredClientRepository;
+
+    @Autowired
+    private ProxyManager<String> rateLimitProxyManager;
 
     private MockMvc mockMvc;
 
@@ -73,5 +101,49 @@ class FuzzStarCiIntegrationTest {
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:3000"));
+    }
+
+    @Test
+    void dynamicConfigUpdateShouldEvictRedisAndWriteAuditLog() {
+        String key = "moderation.max_tags_per_item";
+        String original = configService.getString(key);
+        configService.updateConfig(key, "15", 0L);
+        assertThat(configService.getInt(key)).isEqualTo(15);
+
+        assertThat(auditLogService.listRecent("CONFIG_UPDATED", 10))
+                .anyMatch(l -> key.equals(l.getTargetId()));
+
+        configService.updateConfig(key, original, 0L);
+    }
+
+    @Test
+    void oauth2RegisteredClientShouldPersistInPostgresWithPkce() {
+        String clientId = "ci-test-spa-" + UUID.randomUUID().toString().substring(0, 8);
+        RegisteredClient client = RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId(clientId)
+                .clientName("CI Test SPA")
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("https://app.fuzzstar.example/cb")
+                .scope("openid")
+                .clientSettings(ClientSettings.builder().requireProofKey(true).build())
+                .build();
+        registeredClientRepository.save(client);
+
+        RegisteredClient loaded = registeredClientRepository.findByClientId(clientId);
+        assertThat(loaded).isNotNull();
+        assertThat(loaded.getClientSettings().isRequireProofKey()).isTrue();
+    }
+
+    @Test
+    void distributedRedisRateLimiterShouldConsumeAndThrottle() {
+        String bucketKey = "fs:ci:rl:" + UUID.randomUUID();
+        BucketConfiguration cfg = BucketConfiguration.builder()
+                .addLimit(Bandwidth.builder().capacity(2).refillGreedy(2, Duration.ofMinutes(1)).build())
+                .build();
+        Bucket bucket = rateLimitProxyManager.builder().build(bucketKey, () -> cfg);
+        assertThat(bucket.tryConsume(1)).isTrue();
+        assertThat(bucket.tryConsume(1)).isTrue();
+        assertThat(bucket.tryConsume(1)).isFalse();
     }
 }

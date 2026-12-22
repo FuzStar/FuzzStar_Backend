@@ -9,9 +9,11 @@ import com.fuzstar.backend.identity.mapper.AccountDeletionRequestMapper;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.auth.EmailOtpService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class AccountDeletionService {
     private final PasswordEncoder passwordEncoder;
     private final EmailOtpService emailOtpService;
     private final RefreshTokenService refreshTokenService;
+    private final AuditLogService auditLogService;
 
     public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
                                   UserMapper userMapper,
@@ -37,12 +40,24 @@ public class AccountDeletionService {
                                   PasswordEncoder passwordEncoder,
                                   EmailOtpService emailOtpService,
                                   RefreshTokenService refreshTokenService) {
+        this(deletionMapper, userMapper, configService, passwordEncoder, emailOtpService, refreshTokenService, null);
+    }
+
+    @Autowired
+    public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
+                                  UserMapper userMapper,
+                                  DynamicConfigService configService,
+                                  PasswordEncoder passwordEncoder,
+                                  EmailOtpService emailOtpService,
+                                  RefreshTokenService refreshTokenService,
+                                  AuditLogService auditLogService) {
         this.deletionMapper = deletionMapper;
         this.userMapper = userMapper;
         this.configService = configService;
         this.passwordEncoder = passwordEncoder;
         this.emailOtpService = emailOtpService;
         this.refreshTokenService = refreshTokenService;
+        this.auditLogService = auditLogService;
     }
 
     public Map<String, Object> getDisclaimer() {
@@ -88,6 +103,10 @@ public class AccountDeletionService {
         user.setUpdatedAt(now);
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(userId);
+        if (auditLogService != null) {
+            auditLogService.record(userId, "ACCOUNT_DELETION_REQUESTED", "USER", userId,
+                    Map.of("disclaimerVersion", currentVersion, "verifiedBy", verifyMethod), req.getRequestIpHash());
+        }
         return req;
     }
 

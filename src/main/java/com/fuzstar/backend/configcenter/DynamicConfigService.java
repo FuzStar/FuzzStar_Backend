@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.mapper.SystemConfigMapper;
+import com.fuzstar.backend.moderation.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,10 +24,17 @@ public class DynamicConfigService {
 
     private final SystemConfigMapper mapper;
     private final StringRedisTemplate redis;
+    private final AuditLogService auditLogService;
 
     public DynamicConfigService(SystemConfigMapper mapper, StringRedisTemplate redis) {
+        this(mapper, redis, null);
+    }
+
+    @Autowired
+    public DynamicConfigService(SystemConfigMapper mapper, StringRedisTemplate redis, AuditLogService auditLogService) {
         this.mapper = mapper;
         this.redis = redis;
+        this.auditLogService = auditLogService;
     }
 
     public String getRequired(String key) {
@@ -89,11 +98,16 @@ public class DynamicConfigService {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Config key not found: " + key);
         }
         validateValueType(existing.getValueType(), value);
+        String oldValue = existing.getConfigValue();
         existing.setConfigValue(value);
         existing.setUpdatedBy(operatorId);
         existing.setUpdatedAt(OffsetDateTime.now());
         mapper.updateById(existing);
         redis.delete(CACHE_PREFIX + key);
+        if (auditLogService != null) {
+            auditLogService.record(operatorId, "CONFIG_UPDATED", "SYSTEM_CONFIG", key,
+                    Map.of("oldValue", oldValue == null ? "" : oldValue, "newValue", value), null);
+        }
         return existing;
     }
 

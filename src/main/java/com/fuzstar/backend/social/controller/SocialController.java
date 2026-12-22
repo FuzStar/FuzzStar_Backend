@@ -7,23 +7,31 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.moderation.mapper.ModerationTaskMapper;
+import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.social.mapper.ArtworkInteractionMapper;
 import com.fuzstar.backend.social.mapper.CommentMapper;
 import com.fuzstar.backend.social.mapper.UserFollowMapper;
 import com.fuzstar.backend.social.model.Comment;
+import com.fuzstar.backend.social.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/social")
@@ -32,17 +40,29 @@ public class SocialController {
 
     private final UserFollowMapper followMapper;
     private final CommentMapper commentMapper;
+    private final ArtworkInteractionMapper interactionMapper;
+    private final ArtworkMapper artworkMapper;
+    private final ModerationTaskMapper taskMapper;
+    private final NotificationService notificationService;
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final DynamicConfigService configService;
 
     public SocialController(UserFollowMapper followMapper,
                             CommentMapper commentMapper,
+                            ArtworkInteractionMapper interactionMapper,
+                            ArtworkMapper artworkMapper,
+                            ModerationTaskMapper taskMapper,
+                            NotificationService notificationService,
                             AbacPolicyEngine abac,
                             SensitiveWordSafetyAdapter safety,
                             DynamicConfigService configService) {
         this.followMapper = followMapper;
         this.commentMapper = commentMapper;
+        this.interactionMapper = interactionMapper;
+        this.artworkMapper = artworkMapper;
+        this.taskMapper = taskMapper;
+        this.notificationService = notificationService;
         this.abac = abac;
         this.safety = safety;
         this.configService = configService;
@@ -55,7 +75,9 @@ public class SocialController {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot follow yourself");
         }
         abac.assertNotBlocked(principal.userId(), targetUserId);
-        followMapper.follow(principal.userId(), targetUserId);
+        if (followMapper.follow(principal.userId(), targetUserId) > 0) {
+            notificationService.notifyUser(targetUserId, principal.userId(), "FOLLOW", "USER", principal.userId(), Map.of());
+        }
         return ApiResponse.ok();
     }
 
@@ -65,13 +87,85 @@ public class SocialController {
         return ApiResponse.ok();
     }
 
+    @PostMapping("/artworks/{artworkId}/like")
+    @RequireFeature(configKey = "feature.social.enabled")
+    @Transactional
+    public ApiResponse<Void> like(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(artworkId);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        abac.assertCanView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
+        if (interactionMapper.insertLike(principal.userId(), artworkId) > 0) {
+            interactionMapper.adjustLikeCount(artworkId, 1);
+            notificationService.notifyUser(a.getAuthorUserId(), principal.userId(), "LIKE", "ARTWORK", artworkId, Map.of());
+        }
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/artworks/{artworkId}/like")
+    @Transactional
+    public ApiResponse<Void> unlike(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
+        if (interactionMapper.deleteLike(principal.userId(), artworkId) > 0) {
+            interactionMapper.adjustLikeCount(artworkId, -1);
+        }
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/artworks/{artworkId}/bookmark")
+    @RequireFeature(configKey = "feature.social.enabled")
+    @Transactional
+    public ApiResponse<Void> bookmark(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(artworkId);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        abac.assertCanView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
+        if (interactionMapper.insertBookmark(principal.userId(), artworkId) > 0) {
+            interactionMapper.adjustBookmarkCount(artworkId, 1);
+        }
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/artworks/{artworkId}/bookmark")
+    @Transactional
+    public ApiResponse<Void> unbookmark(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
+        if (interactionMapper.deleteBookmark(principal.userId(), artworkId) > 0) {
+            interactionMapper.adjustBookmarkCount(artworkId, -1);
+        }
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/bookmarks")
+    @Operation(summary = "List current user's bookmarked artworks")
+    public ApiResponse<List<Artwork>> listBookmarks(@RequestParam(defaultValue = "50") int limit,
+                                                    @AuthenticationPrincipal AuthPrincipal principal) {
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        List<Long> ids = interactionMapper.findBookmarkedArtworkIds(principal.userId(), safeLimit);
+        if (ids.isEmpty()) {
+            return ApiResponse.ok(List.of());
+        }
+        List<Artwork> items = artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
+                .in(Artwork::getId, ids)
+                .isNull(Artwork::getDeletedAt));
+        return ApiResponse.ok(items.stream()
+                .filter(a -> abac.canView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus()))
+                .toList());
+    }
+
     @PostMapping("/artworks/{artworkId}/comments")
     @RequireFeature(configKey = "feature.comment.enabled", penaltyFeature = "COMMENT", blockWhenMuted = true)
     @RateLimit(configKey = "ratelimit.write_per_minute")
+    @Transactional
     @Operation(summary = "Post a comment on an artwork")
     public ApiResponse<Comment> addComment(@PathVariable Long artworkId,
                                            @Valid @RequestBody CreateCommentRequest req,
                                            @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(artworkId);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        abac.assertNotBlocked(principal.userId(), a.getAuthorUserId());
         String clean = safety.sanitizePlainText(req.content());
         ContentSafetyGateway.SafetyCheckResult check = safety.checkText(clean);
         if (check.decision() == ContentSafetyGateway.Decision.BLOCK) {
@@ -89,7 +183,39 @@ public class SocialController {
         c.setModerationStatus(status);
         c.setCreatedAt(OffsetDateTime.now());
         commentMapper.insert(c);
+
+        if ("PENDING".equals(status)) {
+            ModerationTask task = new ModerationTask();
+            task.setTargetType("COMMENT");
+            task.setTargetId(c.getId());
+            task.setStatus("PENDING");
+            task.setReason(check.reason() == null || check.reason().isBlank() ? "Pre-publish review" : check.reason());
+            task.setCreatedAt(OffsetDateTime.now());
+            taskMapper.insert(task);
+        } else {
+            interactionMapper.adjustCommentCount(artworkId, 1);
+            notificationService.notifyUser(a.getAuthorUserId(), principal.userId(), "COMMENT",
+                    "ARTWORK", artworkId, Map.of("commentId", c.getId()));
+        }
         return ApiResponse.ok(c);
+    }
+
+    @DeleteMapping("/comments/{commentId}")
+    @Transactional
+    public ApiResponse<Void> deleteComment(@PathVariable Long commentId, @AuthenticationPrincipal AuthPrincipal principal) {
+        Comment c = commentMapper.selectById(commentId);
+        if (c == null || c.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Comment not found");
+        }
+        if (!c.getAuthorUserId().equals(principal.userId()) && !"ADMIN".equals(principal.role()) && !"MODERATOR".equals(principal.role())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to delete comment");
+        }
+        c.setDeletedAt(OffsetDateTime.now());
+        commentMapper.updateById(c);
+        if ("APPROVED".equals(c.getModerationStatus())) {
+            interactionMapper.adjustCommentCount(c.getArtworkId(), -1);
+        }
+        return ApiResponse.ok();
     }
 
     @GetMapping("/artworks/{artworkId}/comments")

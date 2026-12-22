@@ -7,6 +7,7 @@ import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.penalty.mapper.PenaltyAppealMapper;
 import com.fuzstar.backend.penalty.mapper.PenaltyPledgeMapper;
 import com.fuzstar.backend.penalty.mapper.UserPenaltyMapper;
@@ -15,7 +16,9 @@ import com.fuzstar.backend.penalty.model.PenaltyPledge;
 import com.fuzstar.backend.penalty.model.UserPenalty;
 import com.fuzstar.backend.security.auth.EmailOtpService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
+import com.fuzstar.backend.social.service.NotificationService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -41,6 +44,8 @@ public class PenaltyService {
     private final EmailOtpService emailOtpService;
     private final PasswordEncoder passwordEncoder;
     private final DynamicConfigService configService;
+    private final AuditLogService auditLogService;
+    private final NotificationService notificationService;
 
     public PenaltyService(UserPenaltyMapper penaltyMapper,
                           PenaltyAppealMapper appealMapper,
@@ -50,6 +55,21 @@ public class PenaltyService {
                           EmailOtpService emailOtpService,
                           PasswordEncoder passwordEncoder,
                           DynamicConfigService configService) {
+        this(penaltyMapper, appealMapper, pledgeMapper, userMapper, refreshTokenService,
+                emailOtpService, passwordEncoder, configService, null, null);
+    }
+
+    @Autowired
+    public PenaltyService(UserPenaltyMapper penaltyMapper,
+                          PenaltyAppealMapper appealMapper,
+                          PenaltyPledgeMapper pledgeMapper,
+                          UserMapper userMapper,
+                          RefreshTokenService refreshTokenService,
+                          EmailOtpService emailOtpService,
+                          PasswordEncoder passwordEncoder,
+                          DynamicConfigService configService,
+                          AuditLogService auditLogService,
+                          NotificationService notificationService) {
         this.penaltyMapper = penaltyMapper;
         this.appealMapper = appealMapper;
         this.pledgeMapper = pledgeMapper;
@@ -58,6 +78,8 @@ public class PenaltyService {
         this.emailOtpService = emailOtpService;
         this.passwordEncoder = passwordEncoder;
         this.configService = configService;
+        this.auditLogService = auditLogService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -81,6 +103,14 @@ public class PenaltyService {
         if ("FORCE_OFFLINE".equals(penaltyType) || "BAN".equals(penaltyType)) {
             userMapper.incrementSecurityVersion(targetUserId);
             refreshTokenService.revokeAllForUser(targetUserId);
+        }
+        if (auditLogService != null) {
+            auditLogService.record(operatorId, "PENALTY_ISSUED", "USER_PENALTY", penalty.getId(),
+                    Map.of("targetUserId", targetUserId, "penaltyType", penaltyType, "reason", reason), null);
+        }
+        if (notificationService != null) {
+            notificationService.notifyUser(targetUserId, operatorId, "PENALTY", "USER_PENALTY", penalty.getId(),
+                    Map.of("penaltyType", penaltyType, "reason", reason));
         }
         return penalty;
     }

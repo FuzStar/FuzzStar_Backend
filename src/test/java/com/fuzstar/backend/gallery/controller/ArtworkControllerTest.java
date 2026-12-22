@@ -61,7 +61,7 @@ class ArtworkControllerTest {
     void shouldRejectArtworkWithoutHumanCreatedDeclaration() {
         AuthPrincipal author = new AuthPrincipal(10L, "artist", "USER", 1, "jti");
         ArtworkController.CreateArtworkRequest req = new ArtworkController.CreateArtworkRequest(
-                "ARTWORK", "Title", "Desc", "[]", false, null, List.of(), "PUBLIC", List.of());
+                "ARTWORK", "Title", "Desc", "[]", false, null, List.of(), "PUBLIC", List.of(), List.of());
 
         assertThatThrownBy(() -> controller.create(req, author))
                 .isInstanceOf(BusinessException.class)
@@ -83,7 +83,7 @@ class ArtworkControllerTest {
 
         AuthPrincipal author = new AuthPrincipal(10L, "photographer", "USER", 1, "jti");
         ArtworkController.CreateArtworkRequest req = new ArtworkController.CreateArtworkRequest(
-                "CON_PHOTO", "Con photo", "Nice", "[]", true, null, List.of("fursuit"), "PUBLIC", List.of(55L));
+                "CON_PHOTO", "Con photo", "Nice", "[]", true, null, List.of("fursuit"), "PUBLIC", List.of(55L), List.of());
 
         ApiResponse<Artwork> resp = controller.create(req, author);
         assertThat(resp.data().getModerationStatus()).isEqualTo("PENDING");
