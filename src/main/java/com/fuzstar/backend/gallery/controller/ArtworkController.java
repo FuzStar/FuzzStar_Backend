@@ -38,6 +38,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -47,6 +49,8 @@ import java.util.Map;
 @RequestMapping("/api/v1/artworks")
 @Tag(name = "Gallery & @Fursona Claims")
 public class ArtworkController {
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private final ArtworkMapper artworkMapper;
     private final ArtworkFursonaTagMapper tagMapper;
@@ -108,6 +112,31 @@ public class ArtworkController {
     @Operation(summary = "Publish artwork/fursuit photo/con photo (enforces human-created declaration, multi-media & @fursona claims)")
     public ApiResponse<Artwork> create(@Valid @RequestBody CreateArtworkRequest req,
                                        @AuthenticationPrincipal AuthPrincipal principal) {
+        String kind = req.kind() == null ? "ARTWORK" : req.kind();
+        if (!List.of("ARTWORK", "FURSUIT_PHOTO", "CON_PHOTO", "REFERENCE_UPDATE").contains(kind)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork kind");
+        }
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork visibility");
+        }
+        List<Long> taggedIds = req.taggedFursonaIds() == null ? List.of() : req.taggedFursonaIds().stream()
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (taggedIds.size() > 20) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tagged fursonas");
+        }
+        if (req.creatorCreditsJson() != null && !req.creatorCreditsJson().isBlank()) {
+            try {
+                JsonNode ccNode = JSON_MAPPER.readTree(req.creatorCreditsJson().trim());
+                if (!ccNode.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be valid JSON");
+            }
+        }
         if (configService.getBoolean("moderation.require_human_created_declaration")
                 && !Boolean.TRUE.equals(req.humanCreatedDeclared())) {
             throw new BusinessException(ErrorCode.HUMAN_DECLARATION_REQUIRED);
@@ -124,14 +153,14 @@ public class ArtworkController {
 
         Artwork a = new Artwork();
         a.setAuthorUserId(principal.userId());
-        a.setKind(req.kind() == null ? "ARTWORK" : req.kind());
+        a.setKind(kind);
         a.setTitle(cleanTitle);
         a.setDescription(cleanDesc);
         a.setCreatorCredits(req.creatorCreditsJson() == null ? "[]" : req.creatorCreditsJson());
         a.setIsHumanCreatedDeclared(Boolean.TRUE.equals(req.humanCreatedDeclared()));
         a.setConventionId(req.conventionId());
         a.setTags(req.tags() == null ? List.of() : req.tags());
-        a.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        a.setVisibility(visibility);
         a.setModerationStatus(status);
         a.setLikeCount(0);
         a.setBookmarkCount(0);
@@ -163,8 +192,8 @@ public class ArtworkController {
             taskMapper.insert(task);
         }
 
-        if (req.taggedFursonaIds() != null) {
-            for (Long fursonaId : req.taggedFursonaIds()) {
+        if (!taggedIds.isEmpty()) {
+            for (Long fursonaId : taggedIds) {
                 Fursona target = fursonaMapper.selectById(fursonaId);
                 if (target == null || target.getDeletedAt() != null) {
                     continue;

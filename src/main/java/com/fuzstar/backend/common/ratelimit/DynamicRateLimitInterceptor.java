@@ -2,6 +2,7 @@ package com.fuzstar.backend.common.ratelimit;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.github.bucket4j.Bandwidth;
@@ -11,6 +12,7 @@ import io.github.bucket4j.distributed.proxy.ProxyManager;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -26,12 +28,21 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
 
     private final DynamicConfigService configService;
     private final ProxyManager<String> proxyManager;
+    private final ClientIpResolver clientIpResolver;
     private final Map<String, BucketEntry> localFallbackBuckets = new ConcurrentHashMap<>();
 
     public DynamicRateLimitInterceptor(DynamicConfigService configService,
-                                       ObjectProvider<ProxyManager<String>> proxyManagerProvider) {
+                                       ClientIpResolver clientIpResolver) {
+        this(configService, null, clientIpResolver);
+    }
+
+    @Autowired
+    public DynamicRateLimitInterceptor(DynamicConfigService configService,
+                                       ObjectProvider<ProxyManager<String>> proxyManagerProvider,
+                                       ClientIpResolver clientIpResolver) {
         this.configService = configService;
         this.proxyManager = proxyManagerProvider == null ? null : proxyManagerProvider.getIfAvailable();
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Override
@@ -87,8 +98,7 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
                 return "u:" + p.userId();
             }
         }
-        String xff = request.getHeader("X-Forwarded-For");
-        String ip = (xff != null && !xff.isBlank()) ? xff.split(",")[0].trim() : request.getRemoteAddr();
+        String ip = clientIpResolver != null ? clientIpResolver.resolve(request) : request.getRemoteAddr();
         return "ip:" + ip;
     }
 

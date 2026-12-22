@@ -40,7 +40,12 @@ public class AuthorizationServerConfig {
         http
                 .securityMatcher(authorizationServerConfigurer.getEndpointsMatcher())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/.well-known/**").permitAll()
+                        .requestMatchers(
+                                "/.well-known/**",
+                                "/oauth2/jwks",
+                                "/oauth2/device_authorization",
+                                "/oauth2/par"
+                        ).permitAll()
                         .anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(authorizationServerConfigurer.getEndpointsMatcher()))
                 .with(authorizationServerConfigurer, as -> as.oidc(Customizer.withDefaults()))

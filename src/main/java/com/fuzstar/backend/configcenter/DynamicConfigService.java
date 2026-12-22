@@ -5,6 +5,8 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.mapper.SystemConfigMapper;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,10 @@ public class DynamicConfigService {
     private final SystemConfigMapper mapper;
     private final StringRedisTemplate redis;
     private final AuditLogService auditLogService;
+    private final Cache<String, String> localCache = Caffeine.newBuilder()
+            .maximumSize(1_000).expireAfterWrite(Duration.ofSeconds(5)).build();
+    private final Cache<String, Map<String, String>> publicCache = Caffeine.newBuilder()
+            .maximumSize(4).expireAfterWrite(Duration.ofSeconds(10)).build();
 
     public DynamicConfigService(SystemConfigMapper mapper, StringRedisTemplate redis) {
         this(mapper, redis, null);
@@ -38,9 +44,12 @@ public class DynamicConfigService {
     }
 
     public String getRequired(String key) {
+        String local = localCache.getIfPresent(key);
+        if (local != null) return local;
         String cacheKey = CACHE_PREFIX + key;
         String cached = redis.opsForValue().get(cacheKey);
         if (cached != null) {
+            localCache.put(key, cached);
             return cached;
         }
         SystemConfig cfg = mapper.selectById(key);
@@ -48,6 +57,7 @@ public class DynamicConfigService {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Missing required dynamic config: " + key);
         }
         redis.opsForValue().set(cacheKey, cfg.getConfigValue(), CACHE_TTL);
+        localCache.put(key, cfg.getConfigValue());
         return cfg.getConfigValue();
     }
 
@@ -86,9 +96,13 @@ public class DynamicConfigService {
     }
 
     public Map<String, String> getPublicConfigs() {
+        Map<String, String> cached = publicCache.getIfPresent("public");
+        if (cached != null) return cached;
         List<SystemConfig> list = mapper.selectList(new LambdaQueryWrapper<SystemConfig>()
                 .eq(SystemConfig::getIsPublic, true));
-        return list.stream().collect(Collectors.toMap(SystemConfig::getConfigKey, SystemConfig::getConfigValue));
+        Map<String, String> result = list.stream().collect(Collectors.toUnmodifiableMap(SystemConfig::getConfigKey, SystemConfig::getConfigValue));
+        publicCache.put("public", result);
+        return result;
     }
 
     @Transactional
@@ -104,6 +118,8 @@ public class DynamicConfigService {
         existing.setUpdatedAt(OffsetDateTime.now());
         mapper.updateById(existing);
         redis.delete(CACHE_PREFIX + key);
+        localCache.invalidate(key);
+        publicCache.invalidateAll();
         if (auditLogService != null) {
             auditLogService.record(operatorId, "CONFIG_UPDATED", "SYSTEM_CONFIG", key,
                     Map.of("oldValue", oldValue == null ? "" : oldValue, "newValue", value), null);

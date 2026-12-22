@@ -26,6 +26,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,7 @@ public class FursonaController {
     private final FursuitMapper fursuitMapper;
     private final FursonaService fursonaService;
     private final AbacPolicyEngine abac;
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private final SensitiveWordSafetyAdapter safety;
 
     public FursonaController(FursonaMapper fursonaMapper,
@@ -58,6 +61,42 @@ public class FursonaController {
     @Operation(summary = "Create a fursona character dossier")
     public ApiResponse<Fursona> createFursona(@Valid @RequestBody CreateFursonaRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        String watermarkPolicy = req.watermarkPolicy() == null ? "DEFAULT_ON" : req.watermarkPolicy();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona visibility");
+        }
+        if (!List.of("FORCE_ON", "DEFAULT_ON", "OFF").contains(watermarkPolicy)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid watermark policy");
+        }
+        List<String> tags = req.tags() == null ? List.of() : req.tags().stream()
+                .filter(t -> t != null && !t.isBlank()).map(String::trim).distinct().limit(20).toList();
+        if (tags.stream().anyMatch(t -> t.length() > 32)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
+        }
+        String palette = req.colorPaletteJson() == null || req.colorPaletteJson().isBlank() ? "[]" : req.colorPaletteJson().trim();
+        try {
+            JsonNode paletteNode = JSON_MAPPER.readTree(palette);
+            if (!paletteNode.isArray()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be a JSON array");
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be valid JSON");
+        }
+        if (req.designerCreditJson() != null && !req.designerCreditJson().isBlank()) {
+            try {
+                JsonNode dcNode = JSON_MAPPER.readTree(req.designerCreditJson().trim());
+                if (!dcNode.isObject() && !dcNode.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON object or array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON");
+            }
+        }
         Fursona f = new Fursona();
         f.setOwnerUserId(principal.userId());
         f.setName(safety.sanitizePlainText(req.name()));
@@ -66,10 +105,10 @@ public class FursonaController {
         f.setGenderLabel(safety.sanitizePlainText(req.genderLabel()));
         f.setTagline(safety.sanitizePlainText(req.tagline()));
         f.setLoreMarkdown(safety.sanitizeMarkdownText(req.loreMarkdown()));
-        f.setColorPalette(req.colorPaletteJson() == null ? "[]" : req.colorPaletteJson());
-        f.setTags(req.tags() == null ? List.of() : req.tags());
-        f.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
-        f.setWatermarkPolicy(req.watermarkPolicy() == null ? "DEFAULT_ON" : req.watermarkPolicy());
+        f.setColorPalette(palette);
+        f.setTags(tags);
+        f.setVisibility(visibility);
+        f.setWatermarkPolicy(watermarkPolicy);
         f.setDesignerCredit(req.designerCreditJson());
         f.setCurrentVersion(1);
         f.setCreatedAt(OffsetDateTime.now());
@@ -111,15 +150,32 @@ public class FursonaController {
     @Operation(summary = "Create a fursuit archive entry linked to a fursona")
     public ApiResponse<Fursuit> createFursuit(@Valid @RequestBody CreateFursuitRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
+        if (req.fursonaId() != null) {
+            Fursona linked = fursonaMapper.selectById(req.fursonaId());
+            if (linked == null || linked.getDeletedAt() != null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Linked fursona not found");
+            }
+            if (!principal.userId().equals(linked.getOwnerUserId())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Cannot link another user's fursona");
+            }
+        }
+        String suitType = req.suitType() == null ? "PARTIAL" : req.suitType();
+        if (!List.of("HEAD_ONLY", "PARTIAL", "FULLSUIT", "KIGURUMI").contains(suitType)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid suit type");
+        }
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursuit visibility");
+        }
         Fursuit s = new Fursuit();
         s.setOwnerUserId(principal.userId());
         s.setFursonaId(req.fursonaId());
         s.setName(safety.sanitizePlainText(req.name()));
-        s.setSuitType(req.suitType() == null ? "PARTIAL" : req.suitType());
+        s.setSuitType(suitType);
         s.setMakerCredit(req.makerCreditJson());
         s.setDebutDate(req.debutDate());
         s.setCareNotes(safety.sanitizeMarkdownText(req.careNotes()));
-        s.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        s.setVisibility(visibility);
         s.setCreatedAt(OffsetDateTime.now());
         s.setUpdatedAt(OffsetDateTime.now());
         fursuitMapper.insert(s);

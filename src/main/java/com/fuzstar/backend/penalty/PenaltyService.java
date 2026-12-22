@@ -2,6 +2,7 @@ package com.fuzstar.backend.penalty;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Full Penalty & Unban Engine.
@@ -46,6 +48,13 @@ public class PenaltyService {
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
+    private static final Set<String> PENALTY_TYPES = Set.of("BAN", "MUTE", "FORCE_OFFLINE", "FEATURE_RESTRICTION");
+    private static final Set<String> UNBAN_METHODS = Set.of(
+            "VERIFICATION", "PASSWORD_RESET", "WAIT_EXPIRY", "APPEAL", "IRREVOCABLE", "PLEDGE");
+    private static final Set<String> RESTRICTABLE_FEATURES = Set.of(
+            "UPLOAD_MEDIA", "CREATE_ARTWORK", "COMMENT", "CREATE_FURSONA", "CREATE_FURSUIT", "FOLLOW", "CONVENTION_CHECKIN");
 
     public PenaltyService(UserPenaltyMapper penaltyMapper,
                           PenaltyAppealMapper appealMapper,
@@ -86,11 +95,28 @@ public class PenaltyService {
     public UserPenalty issuePenalty(Long targetUserId, String penaltyType,
                                     List<String> restrictedFeatures, List<String> unbanMethods,
                                     String reason, String evidenceRef, OffsetDateTime expiresAt, Long operatorId) {
+        if (targetUserId == null || userMapper.selectById(targetUserId) == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Target user not found");
+        }
+        if (penaltyType == null || !PENALTY_TYPES.contains(penaltyType)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid penalty type");
+        }
+        List<String> cleanFeatures = restrictedFeatures == null ? List.of() : restrictedFeatures.stream().distinct().toList();
+        if (!RESTRICTABLE_FEATURES.containsAll(cleanFeatures)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid restricted feature code");
+        }
+        List<String> cleanMethods = unbanMethods == null ? List.of() : unbanMethods.stream().distinct().toList();
+        if (cleanMethods.isEmpty() || !UNBAN_METHODS.containsAll(cleanMethods)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid or empty unban methods");
+        }
+        if ("FEATURE_RESTRICTION".equals(penaltyType) && cleanFeatures.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Feature restriction requires restricted features");
+        }
         UserPenalty penalty = new UserPenalty();
         penalty.setUserId(targetUserId);
         penalty.setPenaltyType(penaltyType);
-        penalty.setRestrictedFeatures(restrictedFeatures == null ? List.of() : restrictedFeatures);
-        penalty.setUnbanMethods(unbanMethods == null ? List.of() : unbanMethods);
+        penalty.setRestrictedFeatures(cleanFeatures);
+        penalty.setUnbanMethods(cleanMethods);
         penalty.setStatus("ACTIVE");
         penalty.setReason(reason);
         penalty.setEvidenceRef(evidenceRef == null ? "" : evidenceRef);
@@ -100,9 +126,11 @@ public class PenaltyService {
         penalty.setUpdatedAt(OffsetDateTime.now());
         penaltyMapper.insert(penalty);
 
+        if (authStateCache != null) authStateCache.evictPenalties(targetUserId);
         if ("FORCE_OFFLINE".equals(penaltyType) || "BAN".equals(penaltyType)) {
             userMapper.incrementSecurityVersion(targetUserId);
             refreshTokenService.revokeAllForUser(targetUserId);
+            if (authStateCache != null) authStateCache.evictUser(targetUserId);
         }
         if (auditLogService != null) {
             auditLogService.record(operatorId, "PENALTY_ISSUED", "USER_PENALTY", penalty.getId(),
@@ -228,6 +256,7 @@ public class PenaltyService {
     @SchedulerLock(name = "expirePenaltiesJob", lockAtMostFor = "PT2M")
     public void expirePenaltiesJob() {
         penaltyMapper.markExpiredPenalties();
+        if (authStateCache != null) authStateCache.evictAllPenalties();
     }
 
     private UserPenalty loadActiveOwnedPenalty(Long penaltyId, Long userId) {
@@ -259,6 +288,7 @@ public class PenaltyService {
         p.setLiftedAt(now);
         p.setUpdatedAt(now);
         penaltyMapper.updateById(p);
+        if (authStateCache != null) authStateCache.evictPenalties(p.getUserId());
         return p;
     }
 }

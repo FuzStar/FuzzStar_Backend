@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @Tag(name = "Moderation, Tasks, Sensitive Words & Audit")
@@ -73,6 +74,15 @@ public class ModerationController {
     @Operation(summary = "Submit a report (supports NSFW_VIOLATION, SUSPECTED_AI, ART_THEFT, DOXXING, COMMERCIAL_OR_TICKET_SPAM)")
     public ApiResponse<Report> createReport(@Valid @RequestBody CreateReportRequest req,
                                             @AuthenticationPrincipal AuthPrincipal principal) {
+        if (!Set.of("ARTWORK", "COMMENT", "FURSONA", "FURSUIT", "USER", "MEDIA").contains(req.targetType())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid report target type");
+        }
+        if (!Set.of("NSFW_VIOLATION", "SUSPECTED_AI", "ART_THEFT", "DOXXING", "HARASSMENT", "COMMERCIAL_OR_TICKET_SPAM", "OTHER").contains(req.reason())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid report reason");
+        }
+        if (req.description() != null && req.description().length() > 2000) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Report description too long");
+        }
         Report r = new Report();
         r.setReporterId(principal.userId());
         r.setTargetType(req.targetType());

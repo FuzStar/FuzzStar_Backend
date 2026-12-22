@@ -1,6 +1,8 @@
 package com.fuzstar.backend.security.auth;
 
 import tools.jackson.databind.json.JsonMapper;
+import com.fuzstar.backend.common.cache.AuthStateCache;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -28,6 +30,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserMapper userMapper;
     private final PenaltyGuardService penaltyGuardService;
     private final JsonMapper jsonMapper;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
 
     public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
                                    UserMapper userMapper,
@@ -50,7 +54,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = header.substring(7).trim();
         try {
             AuthPrincipal principal = jwtTokenService.verifyAccessToken(token);
-            User user = userMapper.selectById(principal.userId());
+            User user = authStateCache != null
+                    ? authStateCache.getUser(principal.userId(), () -> userMapper.selectById(principal.userId()))
+                    : userMapper.selectById(principal.userId());
             if (user == null || user.getDeletedAt() != null || "DELETED".equals(user.getStatus())) {
                 writeError(response, ErrorCode.ACCOUNT_DELETED);
                 return;

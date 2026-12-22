@@ -1,6 +1,10 @@
 server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: framework
+  compression:
+    enabled: true
+    mime-types: application/json,application/javascript,text/html,text/plain,text/css,image/svg+xml
+    min-response-size: 1024
 
 spring:
   application:
@@ -34,6 +38,11 @@ spring:
           auth: ${MAIL_SMTP_AUTH:false}
           starttls:
             enable: ${MAIL_SMTP_STARTTLS:false}
+          ssl:
+            enable: ${MAIL_SMTP_SSL:false}
+          connectiontimeout: ${MAIL_SMTP_CONNECTION_TIMEOUT:5000}
+          timeout: ${MAIL_SMTP_READ_TIMEOUT:8000}
+          writetimeout: ${MAIL_SMTP_WRITE_TIMEOUT:8000}
   servlet:
     multipart:
       max-file-size: ${MULTIPART_MAX_FILE_SIZE:20MB}
@@ -47,6 +56,12 @@ mybatis-plus:
     banner: false
 
 fuzzstar:
+  security:
+    # Optional JSON response HMAC key; when configured, signs /api/** responses (X-FuzzStar-Signature: v1=<hex>)
+    integrity-key: ${FUZZSTAR_INTEGRITY_KEY:}
+    # Comma-separated trusted reverse-proxy IPs/CIDRs; empty means ignore X-Forwarded-For
+    trusted-proxies: ${TRUSTED_PROXIES:}
+    public-url: ${PUBLIC_URL:https://fuzzstar.org}
   bootstrap:
     # Master key for encrypting JWK private keys in DB (AES-256-GCM). MUST be overridden in production.
     jwk-master-key: ${JWK_MASTER_KEY:dev-only-change-me-32-byte-secret!}

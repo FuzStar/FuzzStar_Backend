@@ -175,6 +175,12 @@ public class SocialController {
         String status = (check.decision() == ContentSafetyGateway.Decision.REVIEW || "REVIEW_THEN_POST".equals(modMode))
                 ? "PENDING" : "APPROVED";
 
+        if (req.parentCommentId() != null) {
+            Comment parent = commentMapper.selectById(req.parentCommentId());
+            if (parent == null || parent.getDeletedAt() != null || !artworkId.equals(parent.getArtworkId())) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Parent comment does not belong to this artwork");
+            }
+        }
         Comment c = new Comment();
         c.setArtworkId(artworkId);
         c.setAuthorUserId(principal.userId());

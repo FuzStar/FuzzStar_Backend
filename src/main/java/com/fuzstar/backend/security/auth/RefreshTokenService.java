@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -17,7 +18,7 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Redis-backed opaque Refresh Token with rotation, replay detection (Token Family),
+ * Redis-backed opaque Refresh Token with atomic Lua rotation, replay detection (Token Family),
  * online device metadata, and security alert notifications.
  */
 @Service
@@ -27,6 +28,31 @@ public class RefreshTokenService {
     private static final String FAMILY_PREFIX = "fs:rt:fam:";
     private static final String FAMILY_META_PREFIX = "fs:rt:fammeta:";
     private static final String USER_FAMS_PREFIX = "fs:rt:ufams:";
+
+    /**
+     * Atomic check-and-rotate script. Eliminates the concurrent-rotation race where two
+     * requests both observe ACTIVE before either marks the token ROTATED.
+     * Returns {state, userId, familyId, deviceHash} where state is OK / MISSING / FAMILY_REVOKED / REPLAY.
+     */
+    private static final DefaultRedisScript<List> ROTATE_SCRIPT = new DefaultRedisScript<>("""
+            local key = KEYS[1]
+            local status = redis.call('HGET', key, 'status')
+            if not status then
+              return {'MISSING', '', '', ''}
+            end
+            local userId = redis.call('HGET', key, 'userId') or ''
+            local familyId = redis.call('HGET', key, 'familyId') or ''
+            local deviceHash = redis.call('HGET', key, 'deviceHash') or ''
+            if status ~= 'ACTIVE' then
+              return {'REPLAY', userId, familyId, deviceHash}
+            end
+            if redis.call('EXISTS', 'fs:rt:fam:' .. familyId) == 0 then
+              return {'FAMILY_REVOKED', userId, familyId, deviceHash}
+            end
+            redis.call('HSET', key, 'status', 'ROTATED')
+            redis.call('EXPIRE', key, tonumber(ARGV[1]))
+            return {'OK', userId, familyId, deviceHash}
+            """, List.class);
 
     private final StringRedisTemplate redis;
     private final DynamicConfigService configService;
@@ -69,19 +95,22 @@ public class RefreshTokenService {
     }
 
     public RotationResult rotate(String rawRefreshToken, String deviceHash) {
-        String hash = HashUtils.sha256Hex(rawRefreshToken);
-        String tokenKey = TOKEN_PREFIX + hash;
-        Map<Object, Object> entries = redis.opsForHash().entries(tokenKey);
-        if (entries.isEmpty()) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
-        String status = String.valueOf(entries.get("status"));
-        String familyId = String.valueOf(entries.get("familyId"));
-        Long userId = Long.parseLong(String.valueOf(entries.get("userId")));
-        String storedDevice = String.valueOf(entries.get("deviceHash"));
-
-        if (!"ACTIVE".equals(status)) {
-            // Replay attack detected! Revoke entire family immediately and alert user.
+        String hash = HashUtils.sha256Hex(rawRefreshToken);
+        String tokenKey = TOKEN_PREFIX + hash;
+        long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
+        List<?> result = redis.execute(ROTATE_SCRIPT, List.of(tokenKey), String.valueOf(ttl));
+        String state = (result == null || result.isEmpty()) ? "MISSING" : String.valueOf(result.get(0));
+        if ("MISSING".equals(state) || "FAMILY_REVOKED".equals(state)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID,
+                    "FAMILY_REVOKED".equals(state) ? "Session family revoked" : "Invalid or expired refresh token");
+        }
+        Long userId = Long.parseLong(String.valueOf(result.get(1)));
+        String familyId = String.valueOf(result.get(2));
+        String storedDevice = result.size() > 3 ? String.valueOf(result.get(3)) : "";
+        if ("REPLAY".equals(state)) {
             log.warn("Refresh token replay detected for userId={} familyId={}", userId, familyId);
             revokeFamily(userId, familyId);
             if (auditLogService != null) {
@@ -93,22 +122,14 @@ public class RefreshTokenService {
             }
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
         }
-
-        if (!Boolean.TRUE.equals(redis.hasKey(FAMILY_PREFIX + familyId))) {
-            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked");
+        if (!"OK".equals(state)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
-
-        redis.opsForHash().put(tokenKey, "status", "ROTATED");
-        long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
-        redis.expire(tokenKey, Duration.ofSeconds(ttl));
-
-        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
-        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
-
         if (storedDevice != null && !storedDevice.isBlank() && deviceHash != null && !storedDevice.equals(deviceHash)) {
             log.info("Device fingerprint changed during refresh for userId={} familyId={}", userId, familyId);
         }
-
+        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
+        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
         IssuedRefreshToken next = storeToken(userId, familyId, deviceHash);
         return new RotationResult(userId, next);
     }

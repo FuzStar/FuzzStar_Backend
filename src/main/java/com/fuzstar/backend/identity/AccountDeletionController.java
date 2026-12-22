@@ -1,6 +1,7 @@
 package com.fuzstar.backend.identity;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,9 +21,12 @@ import java.util.Map;
 public class AccountDeletionController {
 
     private final AccountDeletionService deletionService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AccountDeletionController(AccountDeletionService deletionService) {
+    public AccountDeletionController(AccountDeletionService deletionService,
+                                     ClientIpResolver clientIpResolver) {
         this.deletionService = deletionService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @GetMapping("/disclaimer")
@@ -36,9 +40,10 @@ public class AccountDeletionController {
     public ApiResponse<AccountDeletionRequest> request(@Valid @RequestBody RequestDeletionBody body,
                                                        @AuthenticationPrincipal AuthPrincipal principal,
                                                        HttpServletRequest request) {
-        return ApiResponse.ok(deletionService.requestDeletion(
+        AccountDeletionRequest created = deletionService.requestDeletion(
                 principal.userId(), body.disclaimerVersion(), body.accepted(),
-                body.verifyMethod(), body.credential(), request.getRemoteAddr()));
+                body.verifyMethod(), body.credential(), clientIpResolver.resolve(request));
+        return ApiResponse.ok(created);
     }
 
     @PostMapping("/cancel")

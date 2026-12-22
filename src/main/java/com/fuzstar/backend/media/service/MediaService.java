@@ -87,7 +87,14 @@ public class MediaService {
         int quality = configService.getInt("media.display_quality");
         boolean globalWm = configService.getBoolean("media.watermark.enabled");
         boolean applyWm = globalWm && (requestWatermark == null || requestWatermark);
-        String wmLabel = (label == null || label.isBlank()) ? "UID " + ownerUserId : label.trim();
+        if (label != null && label.length() > 64) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Watermark label too long (max 64)");
+        }
+        String cleanLabel = label == null ? "" : label.trim();
+        if (cleanLabel.chars().anyMatch(Character::isISOControl)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Watermark label contains control characters");
+        }
+        String wmLabel = cleanLabel.isBlank() ? "UID " + ownerUserId : cleanLabel;
         String wmText = configService.getString("media.watermark.template").replace("{label}", wmLabel);
         int wmOpacity = configService.getInt("media.watermark.opacity");
 

@@ -2,6 +2,8 @@ package com.fuzstar.backend.identity;
 
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -48,6 +50,8 @@ public class IdentityController {
     private final JsonMapper jsonMapper;
     private final FursonaMapper fursonaMapper;
     private final SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
 
     public IdentityController(UserMapper userMapper,
                               UserPrivacySettingMapper privacyMapper,
@@ -220,6 +224,7 @@ public class IdentityController {
         }
         u.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(u);
+        if (authStateCache != null) authStateCache.evictUser(principal.userId());
         return ApiResponse.ok();
     }
 
@@ -255,9 +260,20 @@ public class IdentityController {
     @PutMapping("/api/v1/users/me/privacy")
     public ApiResponse<UserPrivacySetting> updatePrivacy(@RequestBody UserPrivacySetting body,
                                                          @AuthenticationPrincipal AuthPrincipal principal) {
+        if (body == null) throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Request body required");
+        if (body.getProfileVisibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(body.getProfileVisibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid profile visibility");
+        }
+        if (body.getCommentPermission() != null && !List.of("EVERYONE", "FOLLOWERS_ONLY", "NOBODY").contains(body.getCommentPermission())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid comment permission");
+        }
+        if (body.getFursonaTagApproval() != null && !List.of("REQUIRE_APPROVAL", "AUTO_APPROVE").contains(body.getFursonaTagApproval())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona tag approval mode");
+        }
         body.setUserId(principal.userId());
         body.setUpdatedAt(OffsetDateTime.now());
         privacyMapper.updateById(body);
+        if (authStateCache != null) authStateCache.evictUser(principal.userId());
         return ApiResponse.ok(privacyMapper.selectById(principal.userId()));
     }
 

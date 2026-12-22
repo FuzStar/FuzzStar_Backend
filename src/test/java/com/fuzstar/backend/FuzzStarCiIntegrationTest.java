@@ -1,9 +1,12 @@
 package com.fuzstar.backend;
 
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.security.auth.RefreshTokenService;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.BucketConfiguration;
@@ -26,9 +29,11 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -59,6 +64,9 @@ class FuzzStarCiIntegrationTest {
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
 
     private MockMvc mockMvc;
 
@@ -208,5 +216,43 @@ class FuzzStarCiIntegrationTest {
         mockMvc.perform(get("/api/v1/prompts"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void v10AuditHashChainShouldVerifyIntactOnPostgresJsonb() {
+        auditLogService.record(0L, "CI_CHAIN_TEST_1", "TEST", "1",
+                Map.of("zeta", 1, "alpha", "hello", "nested", Map.of("b", 2, "a", 1)));
+        auditLogService.record(0L, "CI_CHAIN_TEST_2", "TEST", "2",
+                Map.of("step", 2, "ok", true));
+
+        Map<String, Object> verify = auditLogService.verifyChain();
+        assertThat(verify.get("valid")).isEqualTo(true);
+        assertThat(((Number) verify.get("checked")).longValue()).isGreaterThanOrEqualTo(2L);
+        assertThat(verify.get("firstBrokenId")).isNull();
+    }
+
+    @Test
+    void refreshTokenAtomicLuaRotationAndSessionDetailsShouldWorkOnRedis() {
+        Long userId = 900001L;
+        refreshTokenService.revokeAllForUser(userId);
+        RefreshTokenService.IssuedRefreshToken issued =
+                refreshTokenService.issueNewFamily(userId, "dev-hash-1", "CI-Browser/1.0");
+
+        List<Map<String, String>> sessions = refreshTokenService.listSessionDetails(userId);
+        assertThat(sessions).anyMatch(s ->
+                issued.familyId().equals(s.get("familyId"))
+                        && "CI-Browser/1.0".equals(s.get("deviceLabel")));
+
+        RefreshTokenService.RotationResult rotated =
+                refreshTokenService.rotate(issued.token(), "dev-hash-1");
+        assertThat(rotated.userId()).isEqualTo(userId);
+        assertThat(rotated.refreshToken().familyId()).isEqualTo(issued.familyId());
+
+        assertThatThrownBy(() -> refreshTokenService.rotate(issued.token(), "dev-hash-1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.TOKEN_REUSE_DETECTED);
+
+        assertThat(refreshTokenService.listActiveFamilies(userId)).isEmpty();
     }
 }

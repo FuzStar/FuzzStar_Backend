@@ -2,6 +2,7 @@ package com.fuzstar.backend.identity;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -33,6 +34,8 @@ public class AccountDeletionService {
     private final EmailOtpService emailOtpService;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
 
     public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
                                   UserMapper userMapper,
@@ -102,6 +105,7 @@ public class AccountDeletionService {
         user.setSecurityVersion(user.getSecurityVersion() + 1);
         user.setUpdatedAt(now);
         userMapper.updateById(user);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
         refreshTokenService.revokeAllForUser(userId);
         if (auditLogService != null) {
             auditLogService.record(userId, "ACCOUNT_DELETION_REQUESTED", "USER", userId,
@@ -130,6 +134,7 @@ public class AccountDeletionService {
         user.setStatus("ACTIVE");
         user.setUpdatedAt(now);
         userMapper.updateById(user);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
     }
 
     @Scheduled(fixedDelay = 300_000L)
@@ -165,6 +170,7 @@ public class AccountDeletionService {
                 user.setDeletedAt(now);
                 user.setUpdatedAt(now);
                 userMapper.updateById(user);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
                 refreshTokenService.revokeAllForUser(user.getId());
             }
             req.setStatus("COMPLETED");

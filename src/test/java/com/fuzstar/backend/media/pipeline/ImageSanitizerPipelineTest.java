@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.fuzstar.backend.common.exception.BusinessException;
 
 class ImageSanitizerPipelineTest {
 
@@ -40,5 +42,16 @@ class ImageSanitizerPipelineTest {
         assertThat(result.displayBytes()).isNotEmpty();
         assertThat(result.thumbBytes()).isNotEmpty();
         assertThat(result.displayBytes()).isNotEqualTo(result.originalBytes());
+    }
+
+    @Test
+    void shouldRejectOversizedDimensionsBeforeDecode() throws Exception {
+        BufferedImage img = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", out);
+        assertThatThrownBy(() -> pipeline.process(
+                out.toByteArray(), 10 * 1024 * 1024L, 64,
+                List.of("image/png"), 64, 32, 80, false, "", 20))
+                .isInstanceOf(BusinessException.class);
     }
 }

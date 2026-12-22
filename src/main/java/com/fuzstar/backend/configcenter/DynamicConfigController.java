@@ -43,7 +43,8 @@ public class DynamicConfigController {
             @PathVariable String key,
             @Valid @RequestBody UpdateConfigRequest req,
             @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(configService.updateConfig(key, req.value(), principal.userId()));
+        SystemConfig updated = configService.updateConfig(key, req.value(), principal.userId());
+        return ApiResponse.ok(updated);
     }
 
     public record UpdateConfigRequest(@NotNull String value) {}
