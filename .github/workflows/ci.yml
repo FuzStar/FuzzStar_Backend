@@ -2,9 +2,9 @@ name: CI Test & Build
 
 on:
   push:
-    branches: ["main", "develop"]
+    branches: ["main", "develop", "release/dev"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "release/dev"]
 
 permissions:
   contents: read
