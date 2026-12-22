@@ -17,7 +17,7 @@ public interface HashChainAuditLogMapper extends BaseMapper<AuditLog> {
     @Select("SELECT pg_advisory_xact_lock(71020261222)::text")
     String lockAuditChain();
 
-    @Select("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1")
+    @Select("SELECT * FROM audit_logs WHERE entry_hash <> '' ORDER BY id DESC LIMIT 1")
     @Results({
             @Result(column = "details", property = "details", typeHandler = JsonbStringTypeHandler.class)
     })

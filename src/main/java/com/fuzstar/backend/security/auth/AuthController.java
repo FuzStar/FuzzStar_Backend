@@ -5,6 +5,8 @@ import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -29,15 +31,18 @@ public class AuthController {
     private final EmailOtpService emailOtpService;
     private final DynamicConfigService configService;
     private final RefreshTokenService refreshTokenService;
+    private final RefreshCookieCipher cookieCipher;
 
     public AuthController(AuthService authService,
                           EmailOtpService emailOtpService,
                           DynamicConfigService configService,
-                          RefreshTokenService refreshTokenService) {
+                          RefreshTokenService refreshTokenService,
+                          RefreshCookieCipher cookieCipher) {
         this.authService = authService;
         this.emailOtpService = emailOtpService;
         this.configService = configService;
         this.refreshTokenService = refreshTokenService;
+        this.cookieCipher = cookieCipher;
     }
 
     @PostMapping("/otp/send")
@@ -91,11 +96,11 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> refresh(
             @RequestBody(required = false) RefreshRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
-            @CookieValue(value = "fs_refresh_token", required = false) String cookieRefresh,
+            HttpServletRequest request,
             HttpServletResponse response) {
         String token = (req != null && req.refreshToken() != null && !req.refreshToken().isBlank())
                 ? req.refreshToken()
-                : cookieRefresh;
+                : readRefreshCookie(request);
         AuthService.TokenPairResponse pair = authService.refresh(token, userAgent);
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
@@ -106,10 +111,11 @@ public class AuthController {
     public ApiResponse<Void> logout(
             @AuthenticationPrincipal AuthPrincipal principal,
             @RequestBody(required = false) LogoutRequest req,
+            HttpServletRequest request,
             HttpServletResponse response) {
-        authService.logout(principal,
-                req == null ? null : req.refreshToken(),
-                req != null && Boolean.TRUE.equals(req.allDevices()));
+        String bodyToken = req == null ? null : req.refreshToken();
+        String refreshToken = (bodyToken != null && !bodyToken.isBlank()) ? bodyToken : readRefreshCookie(request);
+        authService.logout(principal, refreshToken, req != null && Boolean.TRUE.equals(req.allDevices()));
         clearRefreshCookie(response);
         return ApiResponse.ok();
     }
@@ -154,32 +160,61 @@ public class AuthController {
         if (!"COOKIE_AND_BODY".equalsIgnoreCase(configService.getString("auth.refresh.transport_mode"))) {
             return;
         }
-        String name = configService.getString("auth.refresh.cookie_name");
-        boolean secure = configService.getBoolean("auth.refresh.cookie_secure");
-        String sameSite = configService.getString("auth.refresh.cookie_same_site");
-        long maxAge = configService.getLong("auth.jwt.refresh_ttl_seconds");
-        ResponseCookie cookie = ResponseCookie.from(name, refreshToken)
+        String sameSite = cookieSameSite();
+        ResponseCookie cookie = ResponseCookie.from(cookieName(), cookieCipher.encrypt(refreshToken))
                 .httpOnly(true)
-                .secure(secure)
+                .secure(cookieSecure(sameSite))
                 .sameSite(sameSite)
                 .path("/api/v1/auth")
-                .maxAge(Duration.ofSeconds(maxAge))
+                .maxAge(Duration.ofSeconds(configService.getLong("auth.jwt.refresh_ttl_seconds")))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private void clearRefreshCookie(HttpServletResponse response) {
-        String name = configService.getString("auth.refresh.cookie_name");
-        boolean secure = configService.getBoolean("auth.refresh.cookie_secure");
-        String sameSite = configService.getString("auth.refresh.cookie_same_site");
-        ResponseCookie cookie = ResponseCookie.from(name, "")
+        String sameSite = cookieSameSite();
+        ResponseCookie cookie = ResponseCookie.from(cookieName(), "")
                 .httpOnly(true)
-                .secure(secure)
+                .secure(cookieSecure(sameSite))
                 .sameSite(sameSite)
                 .path("/api/v1/auth")
                 .maxAge(0)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private String readRefreshCookie(HttpServletRequest request) {
+        Cookie[] cookies = request == null ? null : request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        String name = cookieName();
+        for (Cookie cookie : cookies) {
+            if (name.equals(cookie.getName())) {
+                return cookieCipher.decryptOrNull(cookie.getValue());
+            }
+        }
+        return null;
+    }
+
+    private String cookieName() {
+        String raw = configService.getString("auth.refresh.cookie_name");
+        if (raw != null && raw.matches("^[A-Za-z0-9_-]{1,64}$")) {
+            return raw;
+        }
+        return "fs_refresh_token";
+    }
+
+    private String cookieSameSite() {
+        String raw = configService.getString("auth.refresh.cookie_same_site");
+        if ("Strict".equalsIgnoreCase(raw)) return "Strict";
+        if ("Lax".equalsIgnoreCase(raw)) return "Lax";
+        if ("None".equalsIgnoreCase(raw)) return "None";
+        return "Lax";
+    }
+
+    private boolean cookieSecure(String sameSite) {
+        return configService.getBoolean("auth.refresh.cookie_secure") || "None".equals(sameSite);
     }
 
     public record SendOtpRequest(

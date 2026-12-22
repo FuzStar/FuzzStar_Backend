@@ -12,11 +12,17 @@ public class SecurityProperties {
     private String trustedProxies = "";
     /** Public site base URL used by branded transactional emails. */
     private String publicUrl = "https://fuzzstar.org";
+    /** Optional dedicated AES key material for encrypting refresh-token cookies. Blank falls back to jwk-master-key. */
+    private String cookieEncryptionKey = "";
 
     public String getIntegrityKey() { return integrityKey; }
     public void setIntegrityKey(String integrityKey) { this.integrityKey = integrityKey == null ? "" : integrityKey.trim(); }
     public String getTrustedProxies() { return trustedProxies; }
     public void setTrustedProxies(String trustedProxies) { this.trustedProxies = trustedProxies == null ? "" : trustedProxies; }
+    public String getCookieEncryptionKey() { return cookieEncryptionKey; }
+    public void setCookieEncryptionKey(String cookieEncryptionKey) {
+        this.cookieEncryptionKey = cookieEncryptionKey == null ? "" : cookieEncryptionKey.trim();
+    }
     public String getPublicUrl() { return publicUrl; }
     public void setPublicUrl(String publicUrl) {
         this.publicUrl = (publicUrl == null || publicUrl.isBlank()) ? "https://fuzzstar.org" : publicUrl.trim();

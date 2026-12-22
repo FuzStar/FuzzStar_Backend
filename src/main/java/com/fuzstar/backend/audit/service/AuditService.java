@@ -104,6 +104,10 @@ public class AuditService {
             List<AuditLog> batch = auditLogMapper.selectBatchOrdered(offset, VERIFY_BATCH);
             if (batch == null || batch.isEmpty()) break;
             for (AuditLog e : batch) {
+                // Rows written before the hash-chain migration have no entry_hash; skip legacy prefix rows.
+                if (e.getEntryHash() == null || e.getEntryHash().isBlank()) {
+                    continue;
+                }
                 String recomputed = computeEntryHash(e.getPrevHash(), e.getActorId(), e.getAction(),
                         e.getTargetType(), e.getTargetId(), e.getDetails(), e.getIpHash(), e.getTraceId());
                 boolean prevOk = expectedPrev.equals(e.getPrevHash());

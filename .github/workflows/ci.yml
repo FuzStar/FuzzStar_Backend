@@ -121,3 +121,23 @@ jobs:
           cache: maven
       - name: Run hot-path performance benchmarks
         run: mvn -B -Dtest=PerformanceBenchmarkTest test
+
+  sync-check:
+    name: Branch Up To Date With Main
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ensure PR head contains latest origin/main
+        run: |
+          git fetch origin main
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          if ! git merge-base --is-ancestor origin/main "$HEAD_SHA"; then
+            echo "::error::PR branch is behind origin/main. Run scripts/sync-main.sh and merge main before pushing."
+            exit 1
+          fi
+          echo "OK: PR head $HEAD_SHA contains latest main $(git rev-parse --short origin/main)"
