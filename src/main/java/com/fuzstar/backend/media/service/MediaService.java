@@ -1,0 +1,115 @@
+package com.fuzstar.backend.media.service;
+
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.media.mapper.MediaAssetMapper;
+import com.fuzstar.backend.media.model.MediaAsset;
+import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
+import com.fuzstar.backend.media.storage.S3StorageService;
+import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class MediaService {
+
+    private final ImageSanitizerPipeline sanitizer;
+    private final S3StorageService storage;
+    private final MediaAssetMapper mediaRepo;
+    private final DynamicConfigService configService;
+    private final AbacPolicyEngine abac;
+
+    public MediaService(ImageSanitizerPipeline sanitizer,
+                        S3StorageService storage,
+                        MediaAssetMapper mediaRepo,
+                        DynamicConfigService configService,
+                        AbacPolicyEngine abac) {
+        this.sanitizer = sanitizer;
+        this.storage = storage;
+        this.mediaRepo = mediaRepo;
+        this.configService = configService;
+        this.abac = abac;
+    }
+
+    @Transactional
+    public MediaAsset uploadImage(Long ownerUserId, MultipartFile file, Boolean requestWatermark, String label) {
+        byte[] raw;
+        try {
+            raw = file.getBytes();
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Failed to read uploaded file");
+        }
+
+        long maxSize = configService.getLong("media.max_file_size_bytes");
+        int maxDim = configService.getInt("media.max_dimension_px");
+        List<String> allowedMimes = configService.getCsvList("media.allowed_mimes");
+        int displayMaxWidth = configService.getInt("media.display_max_width");
+        int thumbMaxWidth = configService.getInt("media.thumb_max_width");
+        int quality = configService.getInt("media.display_quality");
+        boolean globalWm = configService.getBoolean("media.watermark.enabled");
+        boolean applyWm = globalWm && (requestWatermark == null || requestWatermark);
+        String wmLabel = (label == null || label.isBlank()) ? "UID " + ownerUserId : label.trim();
+        String wmText = configService.getString("media.watermark.template").replace("{label}", wmLabel);
+        int wmOpacity = configService.getInt("media.watermark.opacity");
+
+        ImageSanitizerPipeline.SanitizedImage clean = sanitizer.process(
+                raw, maxSize, maxDim, allowedMimes, displayMaxWidth, thumbMaxWidth,
+                quality, applyWm, wmText, wmOpacity);
+
+        String baseId = UUID.randomUUID().toString().replace("-", "");
+        String originalKey = "original/" + ownerUserId + "/" + baseId + ".jpg";
+        String displayKey = "display/" + ownerUserId + "/" + baseId + ".jpg";
+        String thumbKey = "thumb/" + ownerUserId + "/" + baseId + ".jpg";
+
+        storage.putObject(originalKey, clean.originalBytes(), clean.mimeType());
+        storage.putObject(displayKey, clean.displayBytes(), clean.mimeType());
+        storage.putObject(thumbKey, clean.thumbBytes(), clean.mimeType());
+
+        MediaAsset asset = new MediaAsset();
+        asset.setOwnerUserId(ownerUserId);
+        asset.setBucket(storage.getBucket());
+        asset.setOriginalKey(originalKey);
+        asset.setDisplayKey(displayKey);
+        asset.setThumbKey(thumbKey);
+        asset.setMimeType(clean.mimeType());
+        asset.setWidth(clean.width());
+        asset.setHeight(clean.height());
+        asset.setSizeBytes((long) clean.displayBytes().length);
+        asset.setSha256(clean.sha256());
+        asset.setExifStripped(true);
+        asset.setWatermarkApplied(clean.watermarkApplied());
+        asset.setWatermarkText(clean.watermarkApplied() ? wmText : null);
+        String modMode = configService.getString("moderation.mode");
+        asset.setModerationStatus("REVIEW_THEN_POST".equals(modMode) ? "PENDING" : "APPROVED");
+        asset.setCreatedAt(OffsetDateTime.now());
+        mediaRepo.insert(asset);
+        return asset;
+    }
+
+    public Map<String, Object> getPresignedUrls(Long mediaId, Long viewerId, String viewerRole) {
+        MediaAsset asset = mediaRepo.selectById(mediaId);
+        if (asset == null || asset.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Media not found");
+        }
+        abac.assertCanView(viewerId, viewerRole, asset.getOwnerUserId(), "PUBLIC", asset.getModerationStatus());
+        int ttl = configService.getInt("media.presign_ttl_seconds");
+        // Never expose permanent raw original URL to non-owners
+        String displayUrl = storage.presignGet(asset.getDisplayKey(), ttl);
+        String thumbUrl = storage.presignGet(asset.getThumbKey(), ttl);
+        return Map.of(
+                "mediaId", asset.getId(),
+                "displayUrl", displayUrl,
+                "thumbUrl", thumbUrl,
+                "expiresInSeconds", ttl,
+                "watermarkApplied", asset.getWatermarkApplied()
+        );
+    }
+}

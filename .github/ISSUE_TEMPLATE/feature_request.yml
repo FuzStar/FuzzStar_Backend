@@ -1,0 +1,43 @@
+name: 功能需求 / 改进建议
+description: 提出新功能、动态配置项或架构改进建议
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        FuzzStar 严格遵守**全年龄（SFW）、纯人工原创（禁 AI）、零支付/零交易、零展会购票、V1 无私信群聊、无个性化推荐算法**边界。
+
+  - type: checkboxes
+    id: boundary_check
+    attributes:
+      label: 合规边界自检（必选）
+      options:
+        - label: 该需求不涉及支付、充值、约稿担保、报价表或交易导流
+          required: true
+        - label: 该需求不涉及展会购票或票务导流
+          required: true
+        - label: 该需求不支持 AI 生成设图/返图，且保持全年龄（SFW）
+          required: true
+        - label: 该需求尽量通过 `system_configs` 动态配置驱动，避免硬编码
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 背景与要解决的问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案（接口 / 表结构 / 配置项）
+      placeholder: 例如：新增动态配置项 `xxx.yyy`、接口 `POST /api/v1/...`、错误码等。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 是否考虑过替代方案（可选）

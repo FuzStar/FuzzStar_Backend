@@ -1,0 +1,81 @@
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: fuzzstar-backend
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/fuzzstar}
+    username: ${DB_USERNAME:fuzzstar}
+    password: ${DB_PASSWORD:fuzzstar_dev_password}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3s
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:false}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
+  servlet:
+    multipart:
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:20MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:25MB}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+
+fuzzstar:
+  bootstrap:
+    # Master key for encrypting JWK private keys in DB (AES-256-GCM). MUST be overridden in production.
+    jwk-master-key: ${JWK_MASTER_KEY:dev-only-change-me-32-byte-secret!}
+    # Default OIDC issuer URI
+    issuer-uri: ${OIDC_ISSUER_URI:http://localhost:8080}
+    # Mail From address (bootstrap only; OTP templates & TTL live in system_configs)
+    mail-from: ${MAIL_FROM:noreply@fuzzstar.local}
+    # Generic S3 / RustFS connection bootstrap
+    s3:
+      endpoint: ${S3_ENDPOINT:http://localhost:9000}
+      public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:9000}
+      region: ${S3_REGION:us-east-1}
+      access-key: ${S3_ACCESS_KEY:fuzzstar_access_key}
+      secret-key: ${S3_SECRET_KEY:fuzzstar_secret_key}
+      bucket: ${S3_BUCKET:fuzzstar-media}
+      force-path-style: ${S3_FORCE_PATH_STYLE:true}
+      auto-create-bucket: ${S3_AUTO_CREATE_BUCKET:true}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized

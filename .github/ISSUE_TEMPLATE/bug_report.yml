@@ -1,0 +1,80 @@
+name: Bug 报告
+description: 反馈接口异常、安全校验问题、媒体处理缺陷或数据错误
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢提交 Bug！请确保日志和截图中不包含真实密钥、Token、邮箱、IP 或其他用户隐私信息。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块
+      options:
+        - security-idp (JWT / Refresh / OAuth 2.1 / OIDC / CORS)
+        - configcenter (动态配置中心)
+        - identity (用户 / 邀请码 / 冷静期注销 / 拉黑)
+        - penalty (封禁 / 禁言 / 下线 / 单功能限制 / 解封)
+        - media (RustFS S3 / EXIF 剥离 / 水印 / 预签名 URL)
+        - fursona (设子 / 兽装档案)
+        - gallery (返图广场 / @设子认领)
+        - convention (纯信息展会百科)
+        - social (关注 / 评论 / 轻互动)
+        - moderation (敏感词 / 审核 / 举报)
+        - flyway / database
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么问题。
+      placeholder: 例如：提交已轮换的 Refresh Token 时未吊销整个会话族。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 调用 POST /api/v1/...
+        2. 携带请求体 ...
+        3. 观察响应状态码与错误码 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期行为 vs 实际行为
+    validations:
+      required: true
+
+  - type: input
+    id: trace_id
+    attributes:
+      label: X-Trace-Id（可选）
+      placeholder: 响应头中的 X-Trace-Id
+
+  - type: textarea
+    id: env
+    attributes:
+      label: 运行环境
+      value: |
+        - JDK: 21
+        - Spring Boot: 4.2.0
+        - PostgreSQL / Redis / RustFS 版本:
+        - Commit / Release Tag:
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（请脱敏）
+      render: shell

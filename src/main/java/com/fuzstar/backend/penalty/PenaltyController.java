@@ -1,0 +1,118 @@
+package com.fuzstar.backend.penalty;
+
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.penalty.model.PenaltyAppeal;
+import com.fuzstar.backend.penalty.model.UserPenalty;
+import com.fuzstar.backend.security.auth.AuthPrincipal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@Tag(name = "Penalties & Unban")
+public class PenaltyController {
+
+    private final PenaltyService penaltyService;
+
+    public PenaltyController(PenaltyService penaltyService) {
+        this.penaltyService = penaltyService;
+    }
+
+    @GetMapping("/api/v1/penalties/me")
+    @Operation(summary = "List my penalties")
+    public ApiResponse<List<UserPenalty>> myPenalties(@AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.listMyPenalties(principal.userId()));
+    }
+
+    @GetMapping("/api/v1/penalties/pledge-template")
+    @Operation(summary = "Get current compliance pledge template for PLEDGE unban")
+    public ApiResponse<Map<String, String>> pledgeTemplate() {
+        return ApiResponse.ok(penaltyService.getPledgeTemplate());
+    }
+
+    @PostMapping("/api/v1/penalties/{id}/unban/verify")
+    @Operation(summary = "Unban via Email OTP verification")
+    public ApiResponse<UserPenalty> unbanVerify(@PathVariable Long id,
+                                                @Valid @RequestBody VerifyUnbanRequest req,
+                                                @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.unbanByVerification(id, principal.userId(), req.otpCode()));
+    }
+
+    @PostMapping("/api/v1/penalties/{id}/unban/password-reset")
+    @Operation(summary = "Unban via Email OTP + password reset")
+    public ApiResponse<UserPenalty> unbanPasswordReset(@PathVariable Long id,
+                                                       @Valid @RequestBody PasswordResetUnbanRequest req,
+                                                       @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.unbanByPasswordReset(id, principal.userId(), req.otpCode(), req.newPassword()));
+    }
+
+    @PostMapping("/api/v1/penalties/{id}/unban/pledge")
+    @Operation(summary = "Unban by signing compliance pledge")
+    public ApiResponse<UserPenalty> unbanPledge(@PathVariable Long id,
+                                                @Valid @RequestBody PledgeUnbanRequest req,
+                                                @AuthenticationPrincipal AuthPrincipal principal,
+                                                HttpServletRequest request) {
+        return ApiResponse.ok(penaltyService.unbanByPledge(id, principal.userId(),
+                req.pledgeVersion(), req.signedText(), request.getRemoteAddr()));
+    }
+
+    @PostMapping("/api/v1/penalties/{id}/appeals")
+    @Operation(summary = "Submit appeal against a penalty")
+    public ApiResponse<PenaltyAppeal> submitAppeal(@PathVariable Long id,
+                                                   @Valid @RequestBody AppealRequest req,
+                                                   @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.submitAppeal(id, principal.userId(), req.content()));
+    }
+
+    @PostMapping("/api/v1/admin/penalties")
+    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @Operation(summary = "Issue a penalty (BAN, MUTE, FORCE_OFFLINE, FEATURE_RESTRICTION)")
+    public ApiResponse<UserPenalty> issue(@Valid @RequestBody IssuePenaltyRequest req,
+                                          @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.issuePenalty(
+                req.userId(), req.penaltyType(), req.restrictedFeatures(), req.unbanMethods(),
+                req.reason(), req.evidenceRef(), req.expiresAt(), principal.userId()));
+    }
+
+    @PostMapping("/api/v1/admin/penalties/{id}/lift")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Manually lift a penalty")
+    public ApiResponse<UserPenalty> lift(@PathVariable Long id,
+                                         @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.adminLift(id, principal.userId()));
+    }
+
+    @PostMapping("/api/v1/admin/penalties/appeals/{appealId}/review")
+    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @Operation(summary = "Approve or reject a penalty appeal")
+    public ApiResponse<PenaltyAppeal> reviewAppeal(@PathVariable Long appealId,
+                                                   @Valid @RequestBody ReviewAppealRequest req,
+                                                   @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(penaltyService.reviewAppeal(appealId, req.approve(), req.note(), principal.userId()));
+    }
+
+    public record VerifyUnbanRequest(@NotBlank String otpCode) {}
+    public record PasswordResetUnbanRequest(@NotBlank String otpCode, @NotBlank String newPassword) {}
+    public record PledgeUnbanRequest(@NotBlank String pledgeVersion, @NotBlank String signedText) {}
+    public record AppealRequest(@NotBlank String content) {}
+    public record ReviewAppealRequest(@NotNull Boolean approve, String note) {}
+    public record IssuePenaltyRequest(
+            @NotNull Long userId,
+            @NotBlank String penaltyType,
+            List<String> restrictedFeatures,
+            List<String> unbanMethods,
+            @NotBlank String reason,
+            String evidenceRef,
+            OffsetDateTime expiresAt
+    ) {}
+}

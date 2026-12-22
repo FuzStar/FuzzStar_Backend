@@ -1,0 +1,100 @@
+package com.fuzstar.backend.security.auth;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.penalty.PenaltyGuardService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.List;
+
+@Component
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private final JwtTokenService jwtTokenService;
+    private final UserMapper userMapper;
+    private final PenaltyGuardService penaltyGuardService;
+    private final ObjectMapper objectMapper;
+
+    public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
+                                   UserMapper userMapper,
+                                   PenaltyGuardService penaltyGuardService,
+                                   ObjectMapper objectMapper) {
+        this.jwtTokenService = jwtTokenService;
+        this.userMapper = userMapper;
+        this.penaltyGuardService = penaltyGuardService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+        String token = header.substring(7).trim();
+        try {
+            AuthPrincipal principal = jwtTokenService.verifyAccessToken(token);
+            User user = userMapper.selectById(principal.userId());
+            if (user == null || user.getDeletedAt() != null || "DELETED".equals(user.getStatus())) {
+                writeError(response, ErrorCode.ACCOUNT_DELETED);
+                return;
+            }
+            if (!user.getSecurityVersion().equals(principal.securityVersion())) {
+                writeError(response, ErrorCode.TOKEN_INVALID, "Session invalidated by security version change");
+                return;
+            }
+            String uri = request.getRequestURI();
+            // Allow self-service penalty/appeal/pledge/deletion-cancel endpoints even if restricted/banned
+            boolean isSelfServiceRecovery = uri.startsWith("/api/v1/penalties")
+                    || uri.startsWith("/api/v1/account/deletion")
+                    || uri.startsWith("/api/v1/auth/logout");
+
+            if ("PENDING_DELETION".equals(user.getStatus()) && !isSelfServiceRecovery) {
+                writeError(response, ErrorCode.ACCOUNT_PENDING_DELETION);
+                return;
+            }
+            if (!isSelfServiceRecovery && penaltyGuardService.isBanned(user.getId())) {
+                writeError(response, ErrorCode.ACCOUNT_BANNED);
+                return;
+            }
+
+            List<SimpleGrantedAuthority> authorities = principal.authorities().stream()
+                    .map(SimpleGrantedAuthority::new)
+                    .toList();
+            UsernamePasswordAuthenticationToken auth =
+                    new UsernamePasswordAuthenticationToken(principal, null, authorities);
+            SecurityContextHolder.getContext().setAuthentication(auth);
+        } catch (BusinessException ex) {
+            writeError(response, ex.getErrorCode(), ex.getMessage());
+            return;
+        }
+        filterChain.doFilter(request, response);
+    }
+
+    private void writeError(HttpServletResponse response, ErrorCode code) throws IOException {
+        writeError(response, code, code.getDefaultMessage());
+    }
+
+    private void writeError(HttpServletResponse response, ErrorCode code, String msg) throws IOException {
+        response.setStatus(code.getStatus().value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        objectMapper.writeValue(response.getWriter(), ApiResponse.error(code, msg));
+    }
+}

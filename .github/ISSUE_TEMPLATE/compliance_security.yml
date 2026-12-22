@@ -1,0 +1,33 @@
+name: 合规 / 治理 / 安全加固
+description: 针对审核流、处罚与解封机制、防开盒、防盗设或认证安全的改进
+title: "[Security/Compliance]: "
+labels: ["security", "compliance"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及领域
+      options:
+        - JWT / Refresh Token / OAuth 2.1 / OIDC
+        - 处罚与解封引擎 (封禁 / 禁言 / 下线 / 单功能限制 / 保证书 / 申诉)
+        - 一键注销与冷静期合规
+        - EXIF 剥离 / 防盗设水印 / S3 私有桶安全
+        - 内容安全 / DFA 敏感词 / 举报审核
+        - 跨顶级域名 CORS / CSRF / 限流
+    validations:
+      required: true
+
+  - type: textarea
+    id: detail
+    attributes:
+      label: 风险或需求说明
+      description: 若属于高危可利用漏洞，请改用仓库 Security Advisories 私密提交。
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 建议的加固或配置方案
+    validations:
+      required: true

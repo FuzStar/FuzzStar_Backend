@@ -1,0 +1,173 @@
+package com.fuzstar.backend.security.auth;
+
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.Duration;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/auth")
+@Tag(name = "Auth & Sessions")
+public class AuthController {
+
+    private final AuthService authService;
+    private final EmailOtpService emailOtpService;
+    private final DynamicConfigService configService;
+
+    public AuthController(AuthService authService,
+                          EmailOtpService emailOtpService,
+                          DynamicConfigService configService) {
+        this.authService = authService;
+        this.emailOtpService = emailOtpService;
+        this.configService = configService;
+    }
+
+    @PostMapping("/otp/send")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Send Email OTP (REGISTER, LOGIN, DELETE_ACCOUNT, UNBAN_VERIFY, PASSWORD_RESET)")
+    public ApiResponse<Void> sendOtp(@Valid @RequestBody SendOtpRequest req) {
+        emailOtpService.sendOtp(req.email(), req.purpose());
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/register")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Register a new account with Email OTP and optional dynamic invite code")
+    public ApiResponse<AuthService.TokenPairResponse> register(
+            @Valid @RequestBody RegisterRequest req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            HttpServletResponse response) {
+        AuthService.TokenPairResponse pair = authService.register(
+                req.username(), req.nickname(), req.email(), req.password(), req.otpCode(), req.inviteCode(), userAgent);
+        maybeWriteRefreshCookie(response, pair.refreshToken());
+        return ApiResponse.ok(pair);
+    }
+
+    @PostMapping("/login")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Login with username/email + password")
+    public ApiResponse<AuthService.TokenPairResponse> login(
+            @Valid @RequestBody PasswordLoginRequest req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            HttpServletResponse response) {
+        AuthService.TokenPairResponse pair = authService.loginWithPassword(req.identifier(), req.password(), userAgent);
+        maybeWriteRefreshCookie(response, pair.refreshToken());
+        return ApiResponse.ok(pair);
+    }
+
+    @PostMapping("/login/otp")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Passwordless login with Email OTP")
+    public ApiResponse<AuthService.TokenPairResponse> loginOtp(
+            @Valid @RequestBody OtpLoginRequest req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            HttpServletResponse response) {
+        AuthService.TokenPairResponse pair = authService.loginWithOtp(req.email(), req.otpCode(), userAgent);
+        maybeWriteRefreshCookie(response, pair.refreshToken());
+        return ApiResponse.ok(pair);
+    }
+
+    @PostMapping("/refresh")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Rotate refresh token (replay of old token revokes entire session family)")
+    public ApiResponse<AuthService.TokenPairResponse> refresh(
+            @RequestBody(required = false) RefreshRequest req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @CookieValue(value = "fs_refresh_token", required = false) String cookieRefresh,
+            HttpServletResponse response) {
+        String token = (req != null && req.refreshToken() != null && !req.refreshToken().isBlank())
+                ? req.refreshToken()
+                : cookieRefresh;
+        AuthService.TokenPairResponse pair = authService.refresh(token, userAgent);
+        maybeWriteRefreshCookie(response, pair.refreshToken());
+        return ApiResponse.ok(pair);
+    }
+
+    @PostMapping("/logout")
+    @Operation(summary = "Logout current session or all devices")
+    public ApiResponse<Void> logout(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @RequestBody(required = false) LogoutRequest req,
+            HttpServletResponse response) {
+        authService.logout(principal,
+                req == null ? null : req.refreshToken(),
+                req != null && Boolean.TRUE.equals(req.allDevices()));
+        clearRefreshCookie(response);
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/sessions")
+    @Operation(summary = "List active session families")
+    public ApiResponse<List<String>> sessions(@AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(authService.listActiveSessions(principal.userId()));
+    }
+
+    @DeleteMapping("/sessions/{familyId}")
+    @Operation(summary = "Revoke a specific session family")
+    public ApiResponse<Void> revokeSession(@AuthenticationPrincipal AuthPrincipal principal,
+                                           @PathVariable String familyId) {
+        authService.revokeSession(principal.userId(), familyId);
+        return ApiResponse.ok();
+    }
+
+    private void maybeWriteRefreshCookie(HttpServletResponse response, String refreshToken) {
+        if (!"COOKIE_AND_BODY".equalsIgnoreCase(configService.getString("auth.refresh.transport_mode"))) {
+            return;
+        }
+        String name = configService.getString("auth.refresh.cookie_name");
+        boolean secure = configService.getBoolean("auth.refresh.cookie_secure");
+        String sameSite = configService.getString("auth.refresh.cookie_same_site");
+        long maxAge = configService.getLong("auth.jwt.refresh_ttl_seconds");
+        ResponseCookie cookie = ResponseCookie.from(name, refreshToken)
+                .httpOnly(true)
+                .secure(secure)
+                .sameSite(sameSite)
+                .path("/api/v1/auth")
+                .maxAge(Duration.ofSeconds(maxAge))
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private void clearRefreshCookie(HttpServletResponse response) {
+        String name = configService.getString("auth.refresh.cookie_name");
+        ResponseCookie cookie = ResponseCookie.from(name, "")
+                .httpOnly(true)
+                .path("/api/v1/auth")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    public record SendOtpRequest(
+            @NotBlank @Email String email,
+            @NotBlank @Pattern(regexp = "REGISTER|LOGIN|DELETE_ACCOUNT|UNBAN_VERIFY|PASSWORD_RESET") String purpose
+    ) {}
+
+    public record RegisterRequest(
+            @NotBlank @Pattern(regexp = "^[a-zA-Z0-9_]{3,32}$") String username,
+            @Size(max = 64) String nickname,
+            @NotBlank @Email String email,
+            @NotBlank String password,
+            @NotBlank String otpCode,
+            String inviteCode
+    ) {}
+
+    public record PasswordLoginRequest(@NotBlank String identifier, @NotBlank String password) {}
+    public record OtpLoginRequest(@NotBlank @Email String email, @NotBlank String otpCode) {}
+    public record RefreshRequest(String refreshToken) {}
+    public record LogoutRequest(String refreshToken, Boolean allDevices) {}
+}
