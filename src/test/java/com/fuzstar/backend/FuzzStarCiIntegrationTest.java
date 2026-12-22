@@ -2,6 +2,7 @@ package com.fuzstar.backend;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.web.SecurityHeadersFilter;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
@@ -85,12 +86,16 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
 
+    @Autowired
+    private SecurityHeadersFilter securityHeadersFilter;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity())
+                .addFilters(securityHeadersFilter)
                 .build();
     }
 

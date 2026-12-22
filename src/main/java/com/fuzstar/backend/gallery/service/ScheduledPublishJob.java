@@ -23,9 +23,9 @@ public class ScheduledPublishJob {
 
     @Scheduled(fixedDelay = 60_000L)
     @SchedulerLock(name = "scheduledArtworkPublishJob", lockAtMostFor = "PT2M")
-    public int publishDueArtworks() {
+    public void publishDueArtworks() {
         OffsetDateTime now = OffsetDateTime.now();
-        return artworkMapper.update(null, new LambdaUpdateWrapper<Artwork>()
+        artworkMapper.update(null, new LambdaUpdateWrapper<Artwork>()
                 .eq(Artwork::getPublishStatus, "SCHEDULED")
                 .le(Artwork::getScheduledPublishAt, now)
                 .isNull(Artwork::getDeletedAt)
