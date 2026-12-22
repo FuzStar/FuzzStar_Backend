@@ -1,7 +1,6 @@
 package com.fuzstar.backend.security.config;
 
 import com.fuzstar.backend.config.BootstrapProperties;
-import com.fuzstar.backend.security.idp.JwkKeyManager;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.context.annotation.Bean;
@@ -40,7 +39,9 @@ public class AuthorizationServerConfig {
 
         http
                 .securityMatcher(authorizationServerConfigurer.getEndpointsMatcher())
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/.well-known/**").permitAll()
+                        .anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(authorizationServerConfigurer.getEndpointsMatcher()))
                 .with(authorizationServerConfigurer, as -> as.oidc(Customizer.withDefaults()))
                 .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
@@ -65,11 +66,6 @@ public class AuthorizationServerConfig {
     public OAuth2AuthorizationConsentService authorizationConsentService(JdbcTemplate jdbcTemplate,
                                                                            RegisteredClientRepository clientRepository) {
         return new JdbcOAuth2AuthorizationConsentService(jdbcTemplate, clientRepository);
-    }
-
-    @Bean
-    public JWKSource<SecurityContext> jwkSource(JwkKeyManager keyManager) {
-        return keyManager;
     }
 
     @Bean
