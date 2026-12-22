@@ -5,8 +5,13 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.identity.model.UserNotificationPreference;
+import com.fuzstar.backend.identity.service.NotificationPreferenceService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
+import com.fuzstar.backend.security.mfa.MfaService;
+import com.fuzstar.backend.security.mfa.RecoveryCodeService;
+import com.fuzstar.backend.security.mfa.TotpUtil;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.BucketConfiguration;
@@ -67,6 +72,15 @@ class FuzzStarCiIntegrationTest {
 
     @Autowired
     private RefreshTokenService refreshTokenService;
+
+    @Autowired
+    private MfaService mfaService;
+
+    @Autowired
+    private RecoveryCodeService recoveryCodeService;
+
+    @Autowired
+    private NotificationPreferenceService notificationPreferenceService;
 
     private MockMvc mockMvc;
 
@@ -276,5 +290,69 @@ class FuzzStarCiIntegrationTest {
                 .isEqualTo(ErrorCode.TOKEN_REUSE_DETECTED);
 
         assertThat(refreshTokenService.listActiveFamilies(userId)).isEmpty();
+    }
+
+    @Test
+    void v11CultureTaxonomyBadgesAndAnnouncementsShouldWork() throws Exception {
+        assertThat(configService.getInt("auth.recovery_code.length")).isEqualTo(25);
+        assertThat(configService.getBoolean("feature.creator_directory.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.badges.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.announcements.enabled")).isTrue();
+
+        mockMvc.perform(get("/api/v1/creators")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/taxonomy/species")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/badges")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/announcements")).andExpect(status().isOk());
+    }
+
+    @Test
+    void v11TotpRecoveryCodesAndNotificationPreferencesShouldPersistInPostgres() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_mfa_" + suffix);
+        u.setNickname("CI MFA User");
+        u.setEmail("ci_mfa_" + suffix + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio("");
+        u.setPronouns("");
+        u.setRegion("");
+        u.setCreatorRoles(List.of("ARTIST"));
+        u.setCreatorStatusBadge("SHOWCASE_ONLY");
+        u.setCreatorDirectoryListed(true);
+        u.setInterestTags(List.of());
+        u.setShowBirthday(false);
+        u.setExternalLinks("[]");
+        u.setStatus("ACTIVE");
+        u.setSecurityVersion(1);
+        u.setRole("USER");
+        OffsetDateTime now = OffsetDateTime.now();
+        u.setLastLoginAt(now);
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        userMapper.insert(u);
+        Long userId = u.getId();
+
+        // TOTP setup & enable + 25-char emergency recovery codes
+        Map<String, Object> setup = mfaService.setupTotp(userId, u.getUsername());
+        String secret = String.valueOf(setup.get("secretBase32"));
+        String code = TotpUtil.generateCode(secret, java.time.Instant.now().getEpochSecond());
+        Map<String, Object> enabled = mfaService.enableTotp(userId, code);
+        assertThat(enabled.get("enabled")).isEqualTo(true);
+
+        @SuppressWarnings("unchecked")
+        List<String> recoveryCodes = (List<String>) enabled.get("recoveryCodes");
+        assertThat(recoveryCodes).isNotEmpty();
+        assertThat(RecoveryCodeService.normalize(recoveryCodes.get(0))).hasSize(25);
+        assertThat(recoveryCodeService.verifyAndConsume(userId, recoveryCodes.get(0))).isTrue();
+        assertThat(recoveryCodeService.verifyAndConsume(userId, recoveryCodes.get(0))).isFalse();
+
+        // Customizable notification preferences
+        UserNotificationPreference update = new UserNotificationPreference();
+        update.setNotifyNewDeviceLogin(false);
+        update.setEmailEnabled(false);
+        notificationPreferenceService.update(userId, update);
+        assertThat(notificationPreferenceService.shouldDeliverInApp(userId, "NEW_DEVICE_LOGIN")).isFalse();
+        assertThat(notificationPreferenceService.shouldDeliverEmail(userId, "NEW_DEVICE_LOGIN")).isFalse();
+        assertThat(notificationPreferenceService.shouldDeliverInApp(userId, "PENALTY")).isTrue();
     }
 }

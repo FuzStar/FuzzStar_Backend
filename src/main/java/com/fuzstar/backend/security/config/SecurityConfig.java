@@ -87,6 +87,8 @@ public class SecurityConfig {
                                 "/api/v1/artworks/**", "/api/v1/conventions/**",
                                 "/api/v1/albums/**", "/api/v1/worlds/**",
                                 "/api/v1/prompts/**", "/api/v1/search/**",
+                                "/api/v1/creators/**", "/api/v1/taxonomy/**",
+                                "/api/v1/badges/**", "/api/v1/announcements/**",
                                 "/api/v1/users/*/profile", "/api/v1/users/*/card").permitAll()
                         .anyRequest().authenticated()
                 )

@@ -28,6 +28,8 @@ public class User {
     private String region;
     @TableField(typeHandler = StringArrayTypeHandler.class)
     private List<String> creatorRoles;
+    private String creatorStatusBadge;
+    private Boolean creatorDirectoryListed;
     @TableField(typeHandler = StringArrayTypeHandler.class)
     private List<String> interestTags;
     private Long primaryFursonaId;
@@ -69,6 +71,10 @@ public class User {
     public void setRegion(String region) { this.region = region; }
     public List<String> getCreatorRoles() { return creatorRoles; }
     public void setCreatorRoles(List<String> creatorRoles) { this.creatorRoles = creatorRoles; }
+    public String getCreatorStatusBadge() { return creatorStatusBadge; }
+    public void setCreatorStatusBadge(String creatorStatusBadge) { this.creatorStatusBadge = creatorStatusBadge; }
+    public Boolean getCreatorDirectoryListed() { return creatorDirectoryListed; }
+    public void setCreatorDirectoryListed(Boolean creatorDirectoryListed) { this.creatorDirectoryListed = creatorDirectoryListed; }
     public List<String> getInterestTags() { return interestTags; }
     public void setInterestTags(List<String> interestTags) { this.interestTags = interestTags; }
     public Long getPrimaryFursonaId() { return primaryFursonaId; }

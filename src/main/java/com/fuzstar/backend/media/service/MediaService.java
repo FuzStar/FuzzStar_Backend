@@ -3,7 +3,9 @@ package com.fuzstar.backend.media.service;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.media.mapper.BlockedMediaHashMapper;
 import com.fuzstar.backend.media.mapper.MediaAssetMapper;
+import com.fuzstar.backend.media.model.BlockedMediaHash;
 import com.fuzstar.backend.media.model.MediaAsset;
 import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
 import com.fuzstar.backend.media.storage.S3StorageService;
@@ -30,6 +32,8 @@ public class MediaService {
     private final DynamicConfigService configService;
     private final AbacPolicyEngine abac;
     private final ImageSafetyRouter imageSafetyRouter;
+    @Autowired(required = false)
+    private BlockedMediaHashMapper blockedMediaHashMapper;
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
@@ -102,6 +106,17 @@ public class MediaService {
                 raw, maxSize, maxDim, allowedMimes, displayMaxWidth, thumbMaxWidth,
                 quality, applyWm, wmText, wmOpacity);
 
+        if (blockedMediaHashMapper != null && clean.dhash() != null && !clean.dhash().isBlank()) {
+            int threshold = configService.getInt("media.dhash.block_threshold");
+            if (threshold <= 0) threshold = 6;
+            List<BlockedMediaHash> blocked = blockedMediaHashMapper.selectList(null);
+            for (BlockedMediaHash b : blocked) {
+                if (ImageSanitizerPipeline.hammingDistance(clean.dhash(), b.getDhash()) <= threshold) {
+                    throw new BusinessException(ErrorCode.CONTENT_BLOCKED, "Image matches blocked perceptual hash");
+                }
+            }
+        }
+
         String baseId = UUID.randomUUID().toString().replace("-", "");
         String originalKey = "original/" + ownerUserId + "/" + baseId + ".jpg";
         String displayKey = "display/" + ownerUserId + "/" + baseId + ".jpg";
@@ -122,6 +137,7 @@ public class MediaService {
         asset.setHeight(clean.height());
         asset.setSizeBytes((long) clean.displayBytes().length);
         asset.setSha256(clean.sha256());
+        asset.setDhash(clean.dhash() == null ? "" : clean.dhash());
         asset.setExifStripped(true);
         asset.setWatermarkApplied(clean.watermarkApplied());
         asset.setWatermarkText(clean.watermarkApplied() ? wmText : null);
