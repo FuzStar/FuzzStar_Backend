@@ -14,8 +14,8 @@ import java.util.List;
 @Mapper
 public interface AuditLogMapper extends BaseMapper<AuditLog> {
 
-    @Select("SELECT pg_advisory_xact_lock(71020261222)")
-    void lockAuditChain();
+    @Select("SELECT pg_advisory_xact_lock(71020261222)::text")
+    String lockAuditChain();
 
     @Select("SELECT * FROM audit_logs WHERE entry_hash <> '' ORDER BY id DESC LIMIT 1")
     @Results({
