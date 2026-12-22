@@ -12,10 +12,10 @@ import com.fuzstar.backend.common.mybatis.JsonbStringTypeHandler;
 import java.util.List;
 
 @Mapper
-public interface HashChainHashChainAuditLogMapper extends BaseMapper<AuditLog> {
+public interface HashChainAuditLogMapper extends BaseMapper<AuditLog> {
 
-    @Select("SELECT pg_advisory_xact_lock(71020261222)")
-    void lockAuditChain();
+    @Select("SELECT pg_advisory_xact_lock(71020261222)::text")
+    String lockAuditChain();
 
     @Select("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1")
     @Results({

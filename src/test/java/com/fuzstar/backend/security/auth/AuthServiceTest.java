@@ -62,7 +62,7 @@ class AuthServiceTest {
         when(passwordEncoder.matches("secret", "real-hash")).thenReturn(true);
         when(jwtTokenService.issueAccessToken(user)).thenReturn(
                 new JwtTokenService.IssuedAccessToken("access", "jti", Instant.now().plusSeconds(60)));
-        when(refreshTokenService.issueNewFamily(eq(5L), anyString())).thenReturn(
+        when(refreshTokenService.issueNewFamily(eq(5L), anyString(), any())).thenReturn(
                 new RefreshTokenService.IssuedRefreshToken("refresh", "fam", Instant.now().plusSeconds(600)));
 
         AuthService.TokenPairResponse pair = service.loginWithPassword("  FOX@Example.com ", "secret", null);

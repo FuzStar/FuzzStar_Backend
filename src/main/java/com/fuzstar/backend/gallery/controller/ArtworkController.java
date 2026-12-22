@@ -16,6 +16,7 @@ import com.fuzstar.backend.gallery.mapper.ArtworkMediaMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.gallery.model.ArtworkFursonaTag;
 import com.fuzstar.backend.gallery.model.ArtworkMedia;
+import com.fuzstar.backend.gallery.ranking.FeedRankingRouter;
 import com.fuzstar.backend.identity.mapper.UserBlockMapper;
 import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
@@ -25,6 +26,8 @@ import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.social.mapper.UserMutedFilterMapper;
+import com.fuzstar.backend.social.model.UserMutedFilter;
 import com.fuzstar.backend.social.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,6 +59,8 @@ public class ArtworkController {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final DynamicConfigService configService;
+    private final UserMutedFilterMapper mutedFilterMapper;
+    private final FeedRankingRouter rankingRouter;
 
     public ArtworkController(ArtworkMapper artworkMapper,
                              ArtworkFursonaTagMapper tagMapper,
@@ -64,7 +69,7 @@ public class ArtworkController {
                              AbacPolicyEngine abac,
                              SensitiveWordSafetyAdapter safety,
                              DynamicConfigService configService) {
-        this(artworkMapper, tagMapper, null, fursonaMapper, privacyMapper, null, null, null, abac, safety, configService);
+        this(artworkMapper, tagMapper, null, fursonaMapper, privacyMapper, null, null, null, abac, safety, configService, null, null);
     }
 
     @Autowired
@@ -78,7 +83,9 @@ public class ArtworkController {
                              NotificationService notificationService,
                              AbacPolicyEngine abac,
                              SensitiveWordSafetyAdapter safety,
-                             DynamicConfigService configService) {
+                             DynamicConfigService configService,
+                             UserMutedFilterMapper mutedFilterMapper,
+                             FeedRankingRouter rankingRouter) {
         this.artworkMapper = artworkMapper;
         this.tagMapper = tagMapper;
         this.mediaMapper = mediaMapper;
@@ -90,6 +97,8 @@ public class ArtworkController {
         this.abac = abac;
         this.safety = safety;
         this.configService = configService;
+        this.mutedFilterMapper = mutedFilterMapper;
+        this.rankingRouter = rankingRouter;
     }
 
     @PostMapping
@@ -295,8 +304,37 @@ public class ArtworkController {
                 page = page.stream().filter(a -> !blocked.contains(a.getAuthorUserId())).toList();
             }
         }
+        if (principal != null && mutedFilterMapper != null) {
+            List<UserMutedFilter> muted = mutedFilterMapper.selectList(new LambdaQueryWrapper<UserMutedFilter>()
+                    .eq(UserMutedFilter::getUserId, principal.userId()));
+            if (!muted.isEmpty()) {
+                page = page.stream().filter(a -> !isMuted(a, muted)).toList();
+            }
+        }
+        if (rankingRouter != null) {
+            page = rankingRouter.rank(page, principal == null ? null : principal.userId());
+        }
         String nextCursor = (hasMore && !page.isEmpty()) ? String.valueOf(page.get(page.size() - 1).getId()) : null;
         return ApiResponse.ok(CursorPage.of(page, nextCursor, hasMore));
+    }
+
+    private boolean isMuted(Artwork a, List<UserMutedFilter> filters) {
+        for (UserMutedFilter f : filters) {
+            String val = f.getFilterValue() == null ? "" : f.getFilterValue().toLowerCase();
+            if (val.isEmpty()) continue;
+            if ("TAG".equals(f.getFilterType()) && a.getTags() != null
+                    && a.getTags().stream().anyMatch(t -> t != null && t.equalsIgnoreCase(val))) {
+                return true;
+            }
+            if ("KEYWORD".equals(f.getFilterType())) {
+                String text = ((a.getTitle() == null ? "" : a.getTitle()) + " "
+                        + (a.getDescription() == null ? "" : a.getDescription())).toLowerCase();
+                if (text.contains(val)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @PostMapping("/claims/{claimId}/review")

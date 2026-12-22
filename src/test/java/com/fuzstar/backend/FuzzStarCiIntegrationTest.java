@@ -193,4 +193,20 @@ class FuzzStarCiIntegrationTest {
         assertThat(loaded.getShowBirthday()).isTrue();
         assertThat(loaded.getLastLoginAt()).isNotNull();
     }
+
+    @Test
+    void v9SearchPromptsAndDynamicSpiConfigsShouldWork() throws Exception {
+        assertThat(configService.getString("search.provider")).isEqualTo("POSTGRES");
+        assertThat(configService.getString("feed.ranking.strategy")).isEqualTo("CHRONOLOGICAL");
+        assertThat(configService.getString("moderation.image_safety.provider")).isEqualTo("LOCAL_ONLY");
+        assertThat(configService.getString("identity.sms.provider")).isEqualTo("DISABLED");
+
+        mockMvc.perform(get("/api/v1/search?q=fox"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.provider").value("POSTGRES"));
+
+        mockMvc.perform(get("/api/v1/prompts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
 }

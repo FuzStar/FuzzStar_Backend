@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.common.util.HashUtils;
@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,11 @@ public class AuditService {
         this.auditLogMapper = auditLogMapper;
         this.objectMapper = objectMapper;
         this.clientIpResolver = clientIpResolver;
+    }
+
+    @Autowired
+    public AuditService(HashChainAuditLogMapper auditLogMapper, ClientIpResolver clientIpResolver) {
+        this(auditLogMapper, new ObjectMapper(), clientIpResolver);
     }
 
     public static String computeEntryHash(String prevHash, Long actorId, String action,

@@ -18,7 +18,7 @@
   - `X-FuzzStar-Signature: v1=<hex>`
   - `X-FuzzStar-Signature-Alg: HMAC-SHA256`
   - 通过环境变量 `FUZZSTAR_INTEGRITY_KEY` 配置密钥；留空时自动关闭签名（便于本地开发）。
-- 新增审计哈希链（V8 迁移）：`audit_logs` 增加 `trace_id`、`prev_hash`、`entry_hash`；每条审计记录包含前一条哈希并计算自身 SHA-256，写入时使用 PostgreSQL 事务级 advisory lock 串行化，防并发分叉。
+- 新增审计哈希链（V10 迁移）：`audit_logs` 增加 `trace_id`、`prev_hash`、`entry_hash`；每条审计记录包含前一条哈希并计算自身 SHA-256，写入时使用 PostgreSQL 事务级 advisory lock 串行化，防并发分叉。
 - `AuditService` 写入注册、密码/OTP 登录、登出、会话吊销、罚款/申诉/解封、内容发布、评论、举报处理、配置修改、注销申请/取消等事件；`ip_hash` 仅存哈希，不存明文 IP。
 - 新增管理员校验接口：`GET /api/v1/admin/audit/verify`（仅 ADMIN，重算整条链并返回 `valid/checked/firstBrokenId/lastHash`）；`GET /api/v1/admin/audit`（ADMIN/MODERATOR）。
 - 新增 `TraceIdFilter`：只接受 `[A-Za-z0-9._-]{8,64}` 的入站 `X-Trace-Id`，否则生成随机 ID，写入 MDC/响应头。
@@ -74,6 +74,6 @@
 ## 测试与验证
 
 - 新增单测：`EmailTemplateServiceTest`、`EmailOtpServiceTest`、`ResponseIntegrityFilterTest`、`TraceIdFilterTest`、`ClientIpResolverTest`、`AuditServiceTest`、`DynamicRateLimitInterceptorTest`、`AuthServiceTest`、`PerformanceBenchmarkTest`，扩充 `RefreshTokenServiceTest`、`PenaltyServiceTest`、`ImageSanitizerPipelineTest`。
-- CI（`.github/workflows/ci.yml`）：静态检查（`git diff --check` + 私钥扫描）→ `mvn clean test` → 连续 20 轮 `mvn -q test` 稳定性复测 → 打包 → 性能回归测试 job。
-- 本地可执行：`bash scripts/verify-20x.sh`（20 轮复测）与 `mvn -B -Dtest=PerformanceBenchmarkTest test`（性能基线）。
-- 影响面复查：仅修改 `FuzzStar_Backend`；未触碰 `FuzzStar_Web_Frontend`；数据库变更仅为 V8 对 `audit_logs` 增加列与索引，向后兼容旧数据（默认空字符串）；新配置均有默认值，未配置时签名关闭、XFF 忽略、SMTP 行为兼容。
+- CI（`.github/workflows/ci.yml`）：单元测试 job → PostgreSQL 17 + Redis 7 集成测试 job → 打包 → 单次性能回归 job（不做反复 20 轮复测）。
+- 本地验证：`mvn test`（单元测试单次验证）与 `mvn -B -Dtest=PerformanceBenchmarkTest test`（性能基线）；批量复测交由 GitHub Actions。
+- 影响面复查：仅修改 `FuzzStar_Backend`；未触碰 `FuzzStar_Web_Frontend`；数据库变更仅为 V10 对 `audit_logs` 增加列与索引，向后兼容旧数据（默认空字符串）；新配置均有默认值，未配置时签名关闭、XFF 忽略、SMTP 行为兼容。

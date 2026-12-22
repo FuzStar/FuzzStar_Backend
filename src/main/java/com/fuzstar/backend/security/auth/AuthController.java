@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -27,13 +28,16 @@ public class AuthController {
     private final AuthService authService;
     private final EmailOtpService emailOtpService;
     private final DynamicConfigService configService;
+    private final RefreshTokenService refreshTokenService;
 
     public AuthController(AuthService authService,
                           EmailOtpService emailOtpService,
-                          DynamicConfigService configService) {
+                          DynamicConfigService configService,
+                          RefreshTokenService refreshTokenService) {
         this.authService = authService;
         this.emailOtpService = emailOtpService;
         this.configService = configService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @PostMapping("/otp/send")
@@ -114,6 +118,12 @@ public class AuthController {
     @Operation(summary = "List active session families")
     public ApiResponse<List<String>> sessions(@AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(authService.listActiveSessions(principal.userId()));
+    }
+
+    @GetMapping("/sessions/details")
+    @Operation(summary = "List active online devices with device label and last active time")
+    public ApiResponse<List<Map<String, String>>> sessionDetails(@AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(refreshTokenService.listSessionDetails(principal.userId()));
     }
 
     @DeleteMapping("/sessions/{familyId}")

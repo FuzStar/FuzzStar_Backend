@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;

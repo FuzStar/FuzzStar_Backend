@@ -85,7 +85,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/fursonas/**", "/api/v1/fursuits/**",
                                 "/api/v1/artworks/**", "/api/v1/conventions/**",
-                                "/api/v1/users/*/profile").permitAll()
+                                "/api/v1/albums/**", "/api/v1/worlds/**",
+                                "/api/v1/prompts/**", "/api/v1/search/**",
+                                "/api/v1/users/*/profile", "/api/v1/users/*/card").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

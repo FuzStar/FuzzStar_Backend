@@ -1,7 +1,7 @@
 package com.fuzstar.backend.audit.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fuzstar.backend.audit.mapper.HashChainHashChainAuditLogMapper;
+import com.fuzstar.backend.audit.mapper.HashChainAuditLogMapper;
 import com.fuzstar.backend.audit.model.AuditLog;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.config.SecurityProperties;
