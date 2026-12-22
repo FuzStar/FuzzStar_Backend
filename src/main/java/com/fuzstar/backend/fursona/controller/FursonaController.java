@@ -26,6 +26,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,7 @@ public class FursonaController {
     private final FursuitMapper fursuitMapper;
     private final FursonaService fursonaService;
     private final AbacPolicyEngine abac;
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private final SensitiveWordSafetyAdapter safety;
 
     public FursonaController(FursonaMapper fursonaMapper,
@@ -72,12 +75,25 @@ public class FursonaController {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
         }
         String palette = req.colorPaletteJson() == null || req.colorPaletteJson().isBlank() ? "[]" : req.colorPaletteJson().trim();
-        if (!palette.startsWith("[") || !palette.endsWith("]")) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be a JSON array");
+        try {
+            JsonNode paletteNode = JSON_MAPPER.readTree(palette);
+            if (!paletteNode.isArray()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be a JSON array");
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be valid JSON");
         }
         if (req.designerCreditJson() != null && !req.designerCreditJson().isBlank()) {
-            String dc = req.designerCreditJson().trim();
-            if (!(dc.startsWith("{") || dc.startsWith("[")) || !(dc.endsWith("}") || dc.endsWith("]"))) {
+            try {
+                JsonNode dcNode = JSON_MAPPER.readTree(req.designerCreditJson().trim());
+                if (!dcNode.isObject() && !dcNode.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON object or array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON");
             }
         }

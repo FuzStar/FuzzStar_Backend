@@ -1,6 +1,6 @@
 package com.fuzstar.backend.security.auth;
 
-import com.fuzstar.backend.audit.service.AuditService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -33,7 +33,7 @@ public class AuthService {
     private final EmailOtpService emailOtpService;
     private final DynamicConfigService configService;
     private final AuthStateCache authStateCache;
-    private final AuditService auditService;
+    private final AuditLogService auditService;
     private final String dummyPasswordHash;
 
     public AuthService(UserMapper userMapper,
@@ -45,7 +45,7 @@ public class AuthService {
                        EmailOtpService emailOtpService,
                        DynamicConfigService configService,
                        AuthStateCache authStateCache,
-                       AuditService auditService) {
+                       AuditLogService auditService) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.inviteCodeMapper = inviteCodeMapper;

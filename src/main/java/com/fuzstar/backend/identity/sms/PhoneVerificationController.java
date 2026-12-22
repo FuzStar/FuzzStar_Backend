@@ -57,7 +57,7 @@ public class PhoneVerificationController {
                                      @AuthenticationPrincipal AuthPrincipal principal) {
         String provider = configService.getString("identity.sms.provider").trim().toUpperCase();
         SmsVerificationGateway gw = gateways.getOrDefault(provider, gateways.get("DISABLED"));
-        if (gw == null) {
+        if (gw == null || "DISABLED".equalsIgnoreCase(gw.providerName())) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "SMS provider is not configured");
         }
         String phoneHash = HashUtils.sha256Hex(req.phone());

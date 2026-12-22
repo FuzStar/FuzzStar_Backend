@@ -18,7 +18,7 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Redis-backed opaque Refresh Token with rotation, replay detection (Token Family),
+ * Redis-backed opaque Refresh Token with atomic Lua rotation, replay detection (Token Family),
  * online device metadata, and security alert notifications.
  */
 @Service
@@ -94,7 +94,6 @@ public class RefreshTokenService {
         return tok;
     }
 
-    @SuppressWarnings("unchecked")
     public RotationResult rotate(String rawRefreshToken, String deviceHash) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
@@ -126,11 +125,11 @@ public class RefreshTokenService {
         if (!"OK".equals(state)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
-        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
-        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
         if (storedDevice != null && !storedDevice.isBlank() && deviceHash != null && !storedDevice.equals(deviceHash)) {
             log.info("Device fingerprint changed during refresh for userId={} familyId={}", userId, familyId);
         }
+        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
+        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
         IssuedRefreshToken next = storeToken(userId, familyId, deviceHash);
         return new RotationResult(userId, next);
     }

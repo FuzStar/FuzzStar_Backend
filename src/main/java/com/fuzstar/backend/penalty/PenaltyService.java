@@ -54,7 +54,7 @@ public class PenaltyService {
     private static final Set<String> UNBAN_METHODS = Set.of(
             "VERIFICATION", "PASSWORD_RESET", "WAIT_EXPIRY", "APPEAL", "IRREVOCABLE", "PLEDGE");
     private static final Set<String> RESTRICTABLE_FEATURES = Set.of(
-            "UPLOAD_MEDIA", "CREATE_ARTWORK", "COMMENT", "CREATE_FURSONA", "CREATE_FURSUIT", "FOLLOW");
+            "UPLOAD_MEDIA", "CREATE_ARTWORK", "COMMENT", "CREATE_FURSONA", "CREATE_FURSUIT", "FOLLOW", "CONVENTION_CHECKIN");
 
     public PenaltyService(UserPenaltyMapper penaltyMapper,
                           PenaltyAppealMapper appealMapper,

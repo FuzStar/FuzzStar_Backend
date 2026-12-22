@@ -1,6 +1,5 @@
 package com.fuzstar.backend.identity;
 
-import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
@@ -23,14 +22,11 @@ public class AccountDeletionController {
 
     private final AccountDeletionService deletionService;
     private final ClientIpResolver clientIpResolver;
-    private final AuditService auditService;
 
     public AccountDeletionController(AccountDeletionService deletionService,
-                                     ClientIpResolver clientIpResolver,
-                                     AuditService auditService) {
+                                     ClientIpResolver clientIpResolver) {
         this.deletionService = deletionService;
         this.clientIpResolver = clientIpResolver;
-        this.auditService = auditService;
     }
 
     @GetMapping("/disclaimer")
@@ -47,8 +43,6 @@ public class AccountDeletionController {
         AccountDeletionRequest created = deletionService.requestDeletion(
                 principal.userId(), body.disclaimerVersion(), body.accepted(),
                 body.verifyMethod(), body.credential(), clientIpResolver.resolve(request));
-        auditService.record(principal.userId(), "ACCOUNT_DELETION_REQUESTED", "USER",
-                String.valueOf(principal.userId()), Map.of("requestId", String.valueOf(created.getId())));
         return ApiResponse.ok(created);
     }
 
@@ -57,8 +51,6 @@ public class AccountDeletionController {
     public ApiResponse<Void> cancel(@Valid @RequestBody CancelDeletionBody body,
                                     @AuthenticationPrincipal AuthPrincipal principal) {
         deletionService.cancelDeletion(principal.userId(), body.verifyMethod(), body.credential());
-        auditService.record(principal.userId(), "ACCOUNT_DELETION_CANCELLED", "USER",
-                String.valueOf(principal.userId()), Map.of());
         return ApiResponse.ok();
     }
 

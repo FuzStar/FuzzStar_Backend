@@ -1,6 +1,6 @@
 package com.fuzstar.backend.security.auth;
 
-import com.fuzstar.backend.audit.service.AuditService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -26,7 +26,7 @@ class AuthServiceTest {
     private PasswordEncoder passwordEncoder;
     private JwtTokenService jwtTokenService;
     private RefreshTokenService refreshTokenService;
-    private AuditService auditService;
+    private AuditLogService auditService;
     private AuthService service;
 
     @BeforeEach
@@ -35,7 +35,7 @@ class AuthServiceTest {
         passwordEncoder = mock(PasswordEncoder.class);
         jwtTokenService = mock(JwtTokenService.class);
         refreshTokenService = mock(RefreshTokenService.class);
-        auditService = mock(AuditService.class);
+        auditService = mock(AuditLogService.class);
         when(passwordEncoder.encode(anyString())).thenReturn("dummy-hash");
         service = new AuthService(userMapper, mock(UserPrivacySettingMapper.class), mock(InviteCodeMapper.class),
                 passwordEncoder, jwtTokenService, refreshTokenService, mock(EmailOtpService.class),
@@ -62,7 +62,7 @@ class AuthServiceTest {
         when(passwordEncoder.matches("secret", "real-hash")).thenReturn(true);
         when(jwtTokenService.issueAccessToken(user)).thenReturn(
                 new JwtTokenService.IssuedAccessToken("access", "jti", Instant.now().plusSeconds(60)));
-        when(refreshTokenService.issueNewFamily(eq(5L), anyString(), any())).thenReturn(
+        when(refreshTokenService.issueNewFamily(eq(5L), anyString(), isNull())).thenReturn(
                 new RefreshTokenService.IssuedRefreshToken("refresh", "fam", Instant.now().plusSeconds(600)));
 
         AuthService.TokenPairResponse pair = service.loginWithPassword("  FOX@Example.com ", "secret", null);

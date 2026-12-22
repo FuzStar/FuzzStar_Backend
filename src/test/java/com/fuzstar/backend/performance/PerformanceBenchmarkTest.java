@@ -1,6 +1,6 @@
 package com.fuzstar.backend.performance;
 
-import com.fuzstar.backend.audit.service.AuditService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.common.web.ResponseIntegrityFilter;
 import com.fuzstar.backend.config.SecurityProperties;
 import com.fuzstar.backend.security.auth.EmailTemplateService;
@@ -27,7 +27,7 @@ class PerformanceBenchmarkTest {
         // Warm up JIT
         for (int i = 0; i < 200; i++) {
             ResponseIntegrityFilter.sign("k", "GET\n/api/v1/fursonas\ntrace\n", body);
-            AuditService.computeEntryHash("GENESIS", 1L, "LOGIN", "USER", "1", "{}", "ip", "trace");
+            AuditLogService.computeEntryHash("GENESIS", 1L, "LOGIN", "USER", "1", "{}", "ip", "trace");
         }
 
         long t0 = System.nanoTime();
@@ -38,7 +38,7 @@ class PerformanceBenchmarkTest {
 
         long t1 = System.nanoTime();
         for (int i = 0; i < 5_000; i++) {
-            AuditService.computeEntryHash("prev", (long) i, "EVENT", "USER", "1", "{\"k\":\"v\"}", "ip", "trace" + i);
+            AuditLogService.computeEntryHash("prev", (long) i, "EVENT", "USER", "1", "{\"k\":\"v\"}", "ip", "trace" + i);
         }
         long auditHashMs = (System.nanoTime() - t1) / 1_000_000;
 

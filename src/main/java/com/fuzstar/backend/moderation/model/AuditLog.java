@@ -19,6 +19,9 @@ public class AuditLog {
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String details;
     private String ipHash;
+    private String traceId;
+    private String prevHash;
+    private String entryHash;
     private OffsetDateTime createdAt;
 
     public Long getId() { return id; }
@@ -35,6 +38,12 @@ public class AuditLog {
     public void setDetails(String details) { this.details = details; }
     public String getIpHash() { return ipHash; }
     public void setIpHash(String ipHash) { this.ipHash = ipHash; }
+    public String getTraceId() { return traceId; }
+    public void setTraceId(String traceId) { this.traceId = traceId; }
+    public String getPrevHash() { return prevHash; }
+    public void setPrevHash(String prevHash) { this.prevHash = prevHash; }
+    public String getEntryHash() { return entryHash; }
+    public void setEntryHash(String entryHash) { this.entryHash = entryHash; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

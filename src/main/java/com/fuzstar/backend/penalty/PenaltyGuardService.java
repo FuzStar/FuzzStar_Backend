@@ -47,6 +47,8 @@ public class PenaltyGuardService {
             if (p.getExpiresAt() != null && !p.getExpiresAt().isAfter(now)) {
                 if ("ACTIVE".equals(p.getStatus())) {
                     p.setStatus("EXPIRED");
+                    p.setLiftedByMethod("WAIT_EXPIRY");
+                    p.setLiftedAt(now);
                     p.setUpdatedAt(now);
                     penaltyMapper.updateById(p);
                 }

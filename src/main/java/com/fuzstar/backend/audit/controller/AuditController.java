@@ -1,10 +1,10 @@
 package com.fuzstar.backend.audit.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fuzstar.backend.audit.mapper.HashChainAuditLogMapper;
-import com.fuzstar.backend.audit.model.AuditLog;
-import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.moderation.mapper.AuditLogMapper;
+import com.fuzstar.backend.moderation.model.AuditLog;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,18 +17,18 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin/audit")
 public class AuditController {
-    private final AuditService auditService;
-    private final HashChainAuditLogMapper auditLogMapper;
+    private final AuditLogService auditLogService;
+    private final AuditLogMapper auditLogMapper;
 
-    public AuditController(AuditService auditService, HashChainAuditLogMapper auditLogMapper) {
-        this.auditService = auditService;
+    public AuditController(AuditLogService auditLogService, AuditLogMapper auditLogMapper) {
+        this.auditLogService = auditLogService;
         this.auditLogMapper = auditLogMapper;
     }
 
     @GetMapping("/verify")
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Map<String, Object>> verify() {
-        return ApiResponse.ok(auditService.verifyChain());
+        return ApiResponse.ok(auditLogService.verifyChain());
     }
 
     @GetMapping

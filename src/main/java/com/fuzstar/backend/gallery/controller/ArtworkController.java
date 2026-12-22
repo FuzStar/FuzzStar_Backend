@@ -38,6 +38,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -47,6 +49,8 @@ import java.util.Map;
 @RequestMapping("/api/v1/artworks")
 @Tag(name = "Gallery & @Fursona Claims")
 public class ArtworkController {
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private final ArtworkMapper artworkMapper;
     private final ArtworkFursonaTagMapper tagMapper;
@@ -122,9 +126,15 @@ public class ArtworkController {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tagged fursonas");
         }
         if (req.creatorCreditsJson() != null && !req.creatorCreditsJson().isBlank()) {
-            String cc = req.creatorCreditsJson().trim();
-            if (!cc.startsWith("[") || !cc.endsWith("]")) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+            try {
+                JsonNode ccNode = JSON_MAPPER.readTree(req.creatorCreditsJson().trim());
+                if (!ccNode.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be valid JSON");
             }
         }
         if (configService.getBoolean("moderation.require_human_created_declaration")

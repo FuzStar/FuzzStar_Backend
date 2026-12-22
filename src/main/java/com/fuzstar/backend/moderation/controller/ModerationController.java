@@ -77,7 +77,7 @@ public class ModerationController {
         if (!Set.of("ARTWORK", "COMMENT", "FURSONA", "FURSUIT", "USER", "MEDIA").contains(req.targetType())) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid report target type");
         }
-        if (!Set.of("NSFW_VIOLATION", "SUSPECTED_AI", "ART_THEFT", "DOXXING", "COMMERCIAL_OR_TICKET_SPAM", "OTHER").contains(req.reason())) {
+        if (!Set.of("NSFW_VIOLATION", "SUSPECTED_AI", "ART_THEFT", "DOXXING", "HARASSMENT", "COMMERCIAL_OR_TICKET_SPAM", "OTHER").contains(req.reason())) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid report reason");
         }
         if (req.description() != null && req.description().length() > 2000) {
