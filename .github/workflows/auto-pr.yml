@@ -1,0 +1,39 @@
+name: Auto Create PR
+
+on:
+  push:
+    branches: ["feat/pr3-pr8-perf-security"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure PR exists for branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "feat/pr3-pr8-perf-security" --base main --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            echo "PR already exists: #$existing"
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "feat/pr3-pr8-perf-security" \
+            --title "feat(security): PR3-PR8 性能、防篡改、SMTP 品牌邮件、漏洞修复与 OIDC 白名单" \
+            --body "## 变更内容
+- PR3/PR5：HTTP 压缩、Caffeine 公共内容/认证状态/本地配置缓存、读路径去 DB 写、Redis Lua 原子刷新令牌轮换
+- PR4：JSON 响应 HMAC-SHA256 签名、审计哈希链（V8）、TraceId、可信反代 IP 解析、CORS 通配符收紧
+- PR6：SMTP SSL/超时配置、Claude 风格品牌 OTP HTML+纯文本邮件模板
+- PR7：统一缓存/IP/邮件/审计公共实现
+- PR8：修复登录枚举、刷新竞态、参数校验、像素炸弹、注销/罚款缓存失效、异常映射等
+- OIDC 修复：AuthorizationServerFilterChain 放行 \`/.well-known/openid-configuration\`、\`/.well-known/oauth-authorization-server\`、\`/.well-known/jwks.json\`、\`/oauth2/jwks\` 等发现元数据，避免 302 到 /login
+
+## 验证
+- 30 个单元测试通过（含新增安全/邮件/审计/缓存/性能测试）
+- CI 配置：单次 clean test → 20 轮批量复测 → 性能回归门禁
+- 详见 docs/PR3-PR8.md"
