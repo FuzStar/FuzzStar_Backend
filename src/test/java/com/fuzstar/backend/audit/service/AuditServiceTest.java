@@ -86,4 +86,23 @@ class AuditServiceTest {
         assertThat(bad.get("valid")).isEqualTo(false);
         assertThat(bad.get("firstBrokenId")).isEqualTo(2L);
     }
+
+    @Test
+    void verifyChainSkipsLegacyRowsWithoutHash() {
+        AuditLog legacy = new AuditLog();
+        legacy.setId(1L); legacy.setAction("OLD"); legacy.setTargetType("T"); legacy.setTargetId("1");
+        legacy.setDetails("{}"); legacy.setEntryHash("");
+
+        AuditLog hashed = new AuditLog();
+        hashed.setId(2L); hashed.setActorId(1L); hashed.setAction("NEW"); hashed.setTargetType("T"); hashed.setTargetId("2");
+        hashed.setDetails("{}"); hashed.setIpHash(""); hashed.setTraceId("t1"); hashed.setPrevHash("GENESIS");
+        hashed.setEntryHash(AuditLogService.computeEntryHash("GENESIS", 1L, "NEW", "T", "2", "{}", "", "t1"));
+
+        AuditLogMapper mapper = mock(AuditLogMapper.class);
+        when(mapper.countAll()).thenReturn(2L);
+        when(mapper.selectBatchOrdered(0L, 500)).thenReturn(List.of(legacy, hashed));
+        Map<String, Object> result = service(mapper).verifyChain();
+        assertThat(result.get("valid")).isEqualTo(true);
+        assertThat(result.get("checked")).isEqualTo(1L);
+    }
 }

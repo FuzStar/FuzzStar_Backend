@@ -231,13 +231,15 @@ public class AuthService {
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(userId);
+        authStateCache.evictUser(userId);
     }
 
     @Transactional
     public void resetPasswordByOtp(String email, String otpCode, String newPassword) {
         validatePasswordLength(newPassword);
-        emailOtpService.verifyAndConsume(email, "PASSWORD_RESET", otpCode);
-        User user = userMapper.findByEmailActive(email);
+        String normalizedEmail = email == null ? "" : email.trim().toLowerCase();
+        emailOtpService.verifyAndConsume(normalizedEmail, "PASSWORD_RESET", otpCode);
+        User user = userMapper.findByEmailActive(normalizedEmail);
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Account not found");
         }
@@ -246,6 +248,7 @@ public class AuthService {
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(user.getId());
+        authStateCache.evictUser(user.getId());
     }
 
     private void validatePasswordLength(String password) {

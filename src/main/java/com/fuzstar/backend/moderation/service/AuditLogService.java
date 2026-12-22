@@ -159,6 +159,10 @@ public class AuditLogService {
             List<AuditLog> batch = auditLogMapper.selectBatchOrdered(offset, VERIFY_BATCH);
             if (batch == null || batch.isEmpty()) break;
             for (AuditLog e : batch) {
+                if (e.getEntryHash() == null || e.getEntryHash().isBlank()) {
+                    // Legacy rows created before the V10 hash-chain migration are not part of the chain.
+                    continue;
+                }
                 String canonicalDetails = canonicalizeJson(e.getDetails());
                 String recomputed = computeEntryHash(e.getPrevHash(), e.getActorId(), e.getAction(),
                         e.getTargetType(), e.getTargetId(), canonicalDetails, e.getIpHash(), e.getTraceId());

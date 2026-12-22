@@ -2,9 +2,9 @@ name: CI Test & Build
 
 on:
   push:
-    branches: ["main", "develop"]
+    branches: ["main", "develop", "release/dev"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "release/dev"]
 
 permissions:
   contents: read
@@ -121,3 +121,25 @@ jobs:
           cache: maven
       - name: Run hot-path performance benchmarks
         run: mvn -B -Dtest=PerformanceBenchmarkTest test
+
+  sync-check:
+    name: Branch Up To Date With Main
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ensure PR head contains latest base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch origin "$BASE_REF"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          if ! git merge-base --is-ancestor "origin/$BASE_REF" "$HEAD_SHA"; then
+            echo "::error::PR branch is behind origin/$BASE_REF. Run scripts/sync-main.sh $BASE_REF and push."
+            exit 1
+          fi
+          echo "OK: PR head $HEAD_SHA contains latest $BASE_REF $(git rev-parse --short "origin/$BASE_REF")"
