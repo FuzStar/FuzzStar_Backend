@@ -229,7 +229,7 @@ public class AuthService {
     private TokenPairResponse issuePair(User user, String userAgent) {
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
-        RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issueNewFamily(user.getId(), deviceHash);
+        RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issueNewFamily(user.getId(), deviceHash, userAgent);
         return new TokenPairResponse(
                 access.token(),
                 access.expiresAt(),

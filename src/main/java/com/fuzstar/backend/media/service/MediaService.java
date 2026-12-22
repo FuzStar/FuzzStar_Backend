@@ -7,7 +7,10 @@ import com.fuzstar.backend.media.mapper.MediaAssetMapper;
 import com.fuzstar.backend.media.model.MediaAsset;
 import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
 import com.fuzstar.backend.media.storage.S3StorageService;
+import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
+import com.fuzstar.backend.moderation.service.ImageSafetyRouter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,26 +29,54 @@ public class MediaService {
     private final MediaAssetMapper mediaRepo;
     private final DynamicConfigService configService;
     private final AbacPolicyEngine abac;
+    private final ImageSafetyRouter imageSafetyRouter;
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
                         MediaAssetMapper mediaRepo,
                         DynamicConfigService configService,
                         AbacPolicyEngine abac) {
+        this(sanitizer, storage, mediaRepo, configService, abac, null);
+    }
+
+    @Autowired
+    public MediaService(ImageSanitizerPipeline sanitizer,
+                        S3StorageService storage,
+                        MediaAssetMapper mediaRepo,
+                        DynamicConfigService configService,
+                        AbacPolicyEngine abac,
+                        ImageSafetyRouter imageSafetyRouter) {
         this.sanitizer = sanitizer;
         this.storage = storage;
         this.mediaRepo = mediaRepo;
         this.configService = configService;
         this.abac = abac;
+        this.imageSafetyRouter = imageSafetyRouter;
     }
 
     @Transactional
     public MediaAsset uploadImage(Long ownerUserId, MultipartFile file, Boolean requestWatermark, String label) {
+        long dailyLimit = configService.getLong("media.quota.daily_upload_limit");
+        if (mediaRepo.countUploadedSince(ownerUserId, OffsetDateTime.now().minusHours(24)) >= dailyLimit) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED, "Daily upload quota reached: " + dailyLimit);
+        }
+        long totalLimit = configService.getLong("media.quota.total_bytes_limit");
+        if (mediaRepo.sumTotalBytes(ownerUserId) + file.getSize() > totalLimit) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Total storage quota exceeded");
+        }
+
         byte[] raw;
         try {
             raw = file.getBytes();
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Failed to read uploaded file");
+        }
+
+        if (imageSafetyRouter != null) {
+            ContentSafetyGateway.SafetyCheckResult imgCheck = imageSafetyRouter.checkImage(raw, file.getContentType());
+            if (imgCheck.decision() == ContentSafetyGateway.Decision.BLOCK) {
+                throw new BusinessException(ErrorCode.CONTENT_BLOCKED, imgCheck.reason());
+            }
         }
 
         long maxSize = configService.getLong("media.max_file_size_bytes");

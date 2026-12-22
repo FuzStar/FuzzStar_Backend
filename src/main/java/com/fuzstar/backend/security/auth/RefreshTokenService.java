@@ -4,8 +4,11 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.social.service.NotificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -14,27 +17,55 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Redis-backed opaque Refresh Token with rotation & replay detection (Token Family).
- * Only SHA-256 hashes of refresh tokens are persisted in Redis.
+ * Redis-backed opaque Refresh Token with rotation, replay detection (Token Family),
+ * online device metadata, and security alert notifications.
  */
 @Service
 public class RefreshTokenService {
     private static final Logger log = LoggerFactory.getLogger(RefreshTokenService.class);
     private static final String TOKEN_PREFIX = "fs:rt:tok:";
     private static final String FAMILY_PREFIX = "fs:rt:fam:";
+    private static final String FAMILY_META_PREFIX = "fs:rt:fammeta:";
     private static final String USER_FAMS_PREFIX = "fs:rt:ufams:";
 
     private final StringRedisTemplate redis;
     private final DynamicConfigService configService;
+    private final NotificationService notificationService;
+    private final AuditLogService auditLogService;
 
     public RefreshTokenService(StringRedisTemplate redis, DynamicConfigService configService) {
+        this(redis, configService, null, null);
+    }
+
+    @Autowired
+    public RefreshTokenService(StringRedisTemplate redis,
+                               DynamicConfigService configService,
+                               NotificationService notificationService,
+                               AuditLogService auditLogService) {
         this.redis = redis;
         this.configService = configService;
+        this.notificationService = notificationService;
+        this.auditLogService = auditLogService;
     }
 
     public IssuedRefreshToken issueNewFamily(Long userId, String deviceHash) {
+        return issueNewFamily(userId, deviceHash, null);
+    }
+
+    public IssuedRefreshToken issueNewFamily(Long userId, String deviceHash, String deviceLabel) {
         String familyId = UUID.randomUUID().toString().replace("-", "");
-        return storeToken(userId, familyId, deviceHash);
+        IssuedRefreshToken tok = storeToken(userId, familyId, deviceHash);
+        long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
+        String now = Instant.now().toString();
+        String metaKey = FAMILY_META_PREFIX + familyId;
+        redis.opsForHash().putAll(metaKey, Map.of(
+                "familyId", familyId,
+                "deviceLabel", deviceLabel == null ? "Unknown device" : truncate(deviceLabel, 120),
+                "createdAt", now,
+                "lastUsedAt", now
+        ));
+        redis.expire(metaKey, Duration.ofSeconds(ttl));
+        return tok;
     }
 
     public RotationResult rotate(String rawRefreshToken, String deviceHash) {
@@ -50,21 +81,29 @@ public class RefreshTokenService {
         String storedDevice = String.valueOf(entries.get("deviceHash"));
 
         if (!"ACTIVE".equals(status)) {
-            // Replay attack detected! Revoke entire family immediately.
+            // Replay attack detected! Revoke entire family immediately and alert user.
             log.warn("Refresh token replay detected for userId={} familyId={}", userId, familyId);
             revokeFamily(userId, familyId);
+            if (auditLogService != null) {
+                auditLogService.record(userId, "REFRESH_TOKEN_REPLAY", "SESSION_FAMILY", familyId, Map.of(), null);
+            }
+            if (notificationService != null) {
+                notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
+                        Map.of("event", "REFRESH_TOKEN_REPLAY", "familyId", familyId));
+            }
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
         }
 
-        // Check family is still alive
         if (!Boolean.TRUE.equals(redis.hasKey(FAMILY_PREFIX + familyId))) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked");
         }
 
-        // Mark old token as ROTATED so reuse triggers family revocation
         redis.opsForHash().put(tokenKey, "status", "ROTATED");
         long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
         redis.expire(tokenKey, Duration.ofSeconds(ttl));
+
+        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
+        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
 
         if (storedDevice != null && !storedDevice.isBlank() && deviceHash != null && !storedDevice.equals(deviceHash)) {
             log.info("Device fingerprint changed during refresh for userId={} familyId={}", userId, familyId);
@@ -83,6 +122,7 @@ public class RefreshTokenService {
             }
         }
         redis.delete(famKey);
+        redis.delete(FAMILY_META_PREFIX + familyId);
         if (userId != null) {
             redis.opsForSet().remove(USER_FAMS_PREFIX + userId, familyId);
         }
@@ -102,6 +142,20 @@ public class RefreshTokenService {
     public List<String> listActiveFamilies(Long userId) {
         Set<String> fams = redis.opsForSet().members(USER_FAMS_PREFIX + userId);
         return fams == null ? List.of() : new ArrayList<>(fams);
+    }
+
+    public List<Map<String, String>> listSessionDetails(Long userId) {
+        List<Map<String, String>> result = new ArrayList<>();
+        for (String famId : listActiveFamilies(userId)) {
+            Map<Object, Object> meta = redis.opsForHash().entries(FAMILY_META_PREFIX + famId);
+            Map<String, String> row = new LinkedHashMap<>();
+            row.put("familyId", famId);
+            row.put("deviceLabel", String.valueOf(meta.getOrDefault("deviceLabel", "Unknown device")));
+            row.put("createdAt", String.valueOf(meta.getOrDefault("createdAt", "")));
+            row.put("lastUsedAt", String.valueOf(meta.getOrDefault("lastUsedAt", "")));
+            result.add(row);
+        }
+        return result;
     }
 
     private IssuedRefreshToken storeToken(Long userId, String familyId, String deviceHash) {
@@ -130,6 +184,10 @@ public class RefreshTokenService {
         redis.expire(ufKey, ttl);
 
         return new IssuedRefreshToken(raw, familyId, Instant.now().plusSeconds(ttlSeconds));
+    }
+
+    private String truncate(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     public record IssuedRefreshToken(String token, String familyId, Instant expiresAt) {}
