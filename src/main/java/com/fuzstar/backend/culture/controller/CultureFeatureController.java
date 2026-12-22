@@ -17,6 +17,7 @@ import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.gallery.model.ArtworkFursuitTag;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.service.NotificationService;
@@ -45,6 +46,8 @@ public class CultureFeatureController {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final AbacPolicyEngine abac;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public CultureFeatureController(ArtworkMapper artworkMapper,
                                     ArtworkFursuitTagMapper fursuitTagMapper,
@@ -167,6 +170,9 @@ public class CultureFeatureController {
         if (req.colorHex() != null && !req.colorHex().isBlank()
                 && !req.colorHex().trim().matches("^#[0-9A-Fa-f]{6}$")) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorHex must be #RRGGBB");
+        }
+        if (req.mediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.mediaId());
         }
         FursonaRefHotspot h = new FursonaRefHotspot();
         h.setFursonaId(fursonaId);

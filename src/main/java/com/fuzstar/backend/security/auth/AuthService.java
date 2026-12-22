@@ -1,6 +1,9 @@
 package com.fuzstar.backend.security.auth;
 
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.security.mfa.MfaService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -35,8 +38,14 @@ public class AuthService {
     private final AuthStateCache authStateCache;
     private final AuditLogService auditService;
     private final String dummyPasswordHash;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private NewDeviceAlertService newDeviceAlertService;
+    @Autowired(required = false)
+    private AccountLockoutService accountLockoutService;
+    @Autowired(required = false)
+    private MfaService mfaService;
+    @Autowired(required = false)
+    private StringRedisTemplate redis;
 
     public AuthService(UserMapper userMapper,
                        UserPrivacySettingMapper privacyMapper,
@@ -133,20 +142,61 @@ public class AuthService {
 
     public TokenPairResponse loginWithPassword(String identifier, String password, String userAgent) {
         String normalizedIdentifier = identifier == null ? "" : identifier.trim();
+        if (accountLockoutService != null) {
+            accountLockoutService.assertNotLocked(normalizedIdentifier);
+        }
         User user = normalizedIdentifier.contains("@")
                 ? userMapper.findByEmailActive(normalizedIdentifier.toLowerCase())
                 : userMapper.findByUsernameActive(normalizedIdentifier);
         String hashToCheck = (user != null && user.getPasswordHash() != null) ? user.getPasswordHash() : dummyPasswordHash;
         boolean passwordMatches = passwordEncoder.matches(password == null ? "" : password, hashToCheck);
         if (user == null || user.getPasswordHash() == null || !passwordMatches) {
+            if (accountLockoutService != null) {
+                accountLockoutService.recordFailure(normalizedIdentifier);
+            }
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if (accountLockoutService != null) {
+            accountLockoutService.clearFailures(normalizedIdentifier);
+        }
+        if (mfaService != null && redis != null && mfaService.isTotpEnabled(user.getId())) {
+            int chalTtl = configService.getInt("auth.mfa.challenge_ttl_seconds");
+            if (chalTtl <= 0) chalTtl = 300;
+            String rawChallenge = HashUtils.randomToken(32);
+            redis.opsForValue().set("fs:mfa:chal:" + HashUtils.sha256Hex(rawChallenge),
+                    String.valueOf(user.getId()), Duration.ofSeconds(chalTtl));
+            return TokenPairResponse.mfaChallenge(rawChallenge, user);
+        }
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
         auditService.record(user.getId(), "LOGIN_PASSWORD", "USER", String.valueOf(user.getId()), Map.of());
+        return issuePair(user, userAgent);
+    }
+
+    public TokenPairResponse completeMfaLogin(String challengeToken, String code, String userAgent) {
+        if (redis == null || mfaService == null || challengeToken == null || challengeToken.isBlank()) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid MFA challenge");
+        }
+        String key = "fs:mfa:chal:" + HashUtils.sha256Hex(challengeToken.trim());
+        String uidStr = redis.opsForValue().get(key);
+        if (uidStr == null || uidStr.isBlank()) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "MFA challenge expired or invalid");
+        }
+        Long userId = Long.parseLong(uidStr);
+        if (!mfaService.verifyLoginCode(userId, code)) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Invalid TOTP or recovery code");
+        }
+        redis.delete(key);
+        User user = userMapper.selectById(userId);
+        if (user == null || "DELETED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        user.setLastLoginAt(OffsetDateTime.now());
+        userMapper.updateById(user);
+        auditService.record(user.getId(), "LOGIN_MFA", "USER", String.valueOf(user.getId()), Map.of());
         return issuePair(user, userAgent);
     }
 
@@ -289,6 +339,21 @@ public class AuthService {
             Long userId,
             String username,
             String role,
-            String accountStatus
-    ) {}
+            String accountStatus,
+            boolean mfaRequired,
+            String mfaChallengeToken
+    ) {
+        public TokenPairResponse(String accessToken, Instant accessTokenExpiresAt,
+                                 String refreshToken, Instant refreshTokenExpiresAt,
+                                 String sessionFamilyId, Long userId, String username,
+                                 String role, String accountStatus) {
+            this(accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt,
+                    sessionFamilyId, userId, username, role, accountStatus, false, null);
+        }
+
+        public static TokenPairResponse mfaChallenge(String challengeToken, User user) {
+            return new TokenPairResponse(null, null, null, null, null,
+                    user.getId(), user.getUsername(), user.getRole(), user.getStatus(), true, challengeToken);
+        }
+    }
 }

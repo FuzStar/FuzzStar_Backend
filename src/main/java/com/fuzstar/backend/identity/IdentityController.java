@@ -18,6 +18,7 @@ import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import com.fuzstar.backend.identity.model.UserNotificationPreference;
 import com.fuzstar.backend.identity.service.NotificationPreferenceService;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -56,6 +57,8 @@ public class IdentityController {
     private AuthStateCache authStateCache;
     @Autowired(required = false)
     private NotificationPreferenceService notificationPreferenceService;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public IdentityController(UserMapper userMapper,
                               UserPrivacySettingMapper privacyMapper,
@@ -166,9 +169,11 @@ public class IdentityController {
             u.setBio(sanitize(req.bio()));
         }
         if (req.avatarMediaId() != null) {
+            if (mediaOwnershipGuard != null) mediaOwnershipGuard.assertOwned(principal.userId(), req.avatarMediaId());
             u.setAvatarMediaId(req.avatarMediaId());
         }
         if (req.bannerMediaId() != null) {
+            if (mediaOwnershipGuard != null) mediaOwnershipGuard.assertOwned(principal.userId(), req.bannerMediaId());
             u.setBannerMediaId(req.bannerMediaId());
         }
         if (req.pronouns() != null) {

@@ -29,6 +29,12 @@ public class Artwork {
     private Integer likeCount;
     private Integer bookmarkCount;
     private Integer commentCount;
+    private String publishStatus; // DRAFT, SCHEDULED, PUBLISHED
+    private OffsetDateTime scheduledPublishAt;
+    private String licenseCode;
+    private Boolean noAiTraining;
+    private Boolean commentsDisabled;
+    private Long pinnedCommentId;
     private OffsetDateTime publishedAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -62,6 +68,18 @@ public class Artwork {
     public void setBookmarkCount(Integer bookmarkCount) { this.bookmarkCount = bookmarkCount; }
     public Integer getCommentCount() { return commentCount; }
     public void setCommentCount(Integer commentCount) { this.commentCount = commentCount; }
+    public String getPublishStatus() { return publishStatus; }
+    public void setPublishStatus(String publishStatus) { this.publishStatus = publishStatus; }
+    public OffsetDateTime getScheduledPublishAt() { return scheduledPublishAt; }
+    public void setScheduledPublishAt(OffsetDateTime scheduledPublishAt) { this.scheduledPublishAt = scheduledPublishAt; }
+    public String getLicenseCode() { return licenseCode; }
+    public void setLicenseCode(String licenseCode) { this.licenseCode = licenseCode; }
+    public Boolean getNoAiTraining() { return noAiTraining; }
+    public void setNoAiTraining(Boolean noAiTraining) { this.noAiTraining = noAiTraining; }
+    public Boolean getCommentsDisabled() { return commentsDisabled; }
+    public void setCommentsDisabled(Boolean commentsDisabled) { this.commentsDisabled = commentsDisabled; }
+    public Long getPinnedCommentId() { return pinnedCommentId; }
+    public void setPinnedCommentId(Long pinnedCommentId) { this.pinnedCommentId = pinnedCommentId; }
     public OffsetDateTime getPublishedAt() { return publishedAt; }
     public void setPublishedAt(OffsetDateTime publishedAt) { this.publishedAt = publishedAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

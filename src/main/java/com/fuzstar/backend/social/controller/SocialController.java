@@ -165,6 +165,9 @@ public class SocialController {
         if (a == null || a.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
+        if (Boolean.TRUE.equals(a.getCommentsDisabled())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Comments are disabled for this artwork");
+        }
         abac.assertNotBlocked(principal.userId(), a.getAuthorUserId());
         String clean = safety.sanitizePlainText(req.content());
         ContentSafetyGateway.SafetyCheckResult check = safety.checkText(clean);

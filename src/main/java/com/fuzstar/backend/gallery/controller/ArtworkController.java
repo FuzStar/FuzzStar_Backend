@@ -20,6 +20,7 @@ import com.fuzstar.backend.gallery.ranking.FeedRankingRouter;
 import com.fuzstar.backend.identity.mapper.UserBlockMapper;
 import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.mapper.ModerationTaskMapper;
 import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
@@ -65,6 +66,8 @@ public class ArtworkController {
     private final DynamicConfigService configService;
     private final UserMutedFilterMapper mutedFilterMapper;
     private final FeedRankingRouter rankingRouter;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public ArtworkController(ArtworkMapper artworkMapper,
                              ArtworkFursonaTagMapper tagMapper,
@@ -162,17 +165,34 @@ public class ArtworkController {
         a.setTags(req.tags() == null ? List.of() : req.tags());
         a.setVisibility(visibility);
         a.setModerationStatus(status);
+        String pubStatus = req.publishStatus() == null ? "PUBLISHED" : req.publishStatus().trim().toUpperCase();
+        if (!List.of("DRAFT", "SCHEDULED", "PUBLISHED").contains(pubStatus)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid publishStatus");
+        }
+        if ("SCHEDULED".equals(pubStatus) && req.scheduledPublishAt() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "scheduledPublishAt is required for SCHEDULED status");
+        }
+        String license = req.licenseCode() == null || req.licenseCode().isBlank()
+                ? "ALL_RIGHTS_RESERVED" : req.licenseCode().trim().toUpperCase();
+        a.setPublishStatus(pubStatus);
+        a.setScheduledPublishAt(req.scheduledPublishAt());
+        a.setLicenseCode(license);
+        a.setNoAiTraining(req.noAiTraining() == null || req.noAiTraining());
+        a.setCommentsDisabled(false);
         a.setLikeCount(0);
         a.setBookmarkCount(0);
         a.setCommentCount(0);
         OffsetDateTime now = OffsetDateTime.now();
-        a.setPublishedAt(now);
+        a.setPublishedAt("PUBLISHED".equals(pubStatus) ? now : null);
         a.setCreatedAt(now);
         a.setUpdatedAt(now);
         artworkMapper.insert(a);
 
         if (mediaMapper != null && req.mediaIds() != null) {
             for (int i = 0; i < req.mediaIds().size(); i++) {
+                if (mediaOwnershipGuard != null) {
+                    mediaOwnershipGuard.assertOwned(principal.userId(), req.mediaIds().get(i));
+                }
                 ArtworkMedia am = new ArtworkMedia();
                 am.setArtworkId(a.getId());
                 am.setMediaId(req.mediaIds().get(i));
@@ -298,6 +318,7 @@ public class ArtworkController {
         LambdaQueryWrapper<Artwork> q = new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
+                .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .eq(conventionId != null, Artwork::getConventionId, conventionId)
                 .eq(kind != null && !kind.isBlank(), Artwork::getKind, kind)
@@ -383,6 +404,54 @@ public class ArtworkController {
         return "PENDING";
     }
 
+    @GetMapping("/drafts")
+    @Operation(summary = "List current user's draft and scheduled artworks")
+    public ApiResponse<List<Artwork>> listDrafts(@AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
+                .eq(Artwork::getAuthorUserId, principal.userId())
+                .in(Artwork::getPublishStatus, List.of("DRAFT", "SCHEDULED"))
+                .isNull(Artwork::getDeletedAt)
+                .orderByDesc(Artwork::getUpdatedAt)));
+    }
+
+    @PostMapping("/{id}/publish")
+    @Operation(summary = "Publish a draft or scheduled artwork immediately")
+    public ApiResponse<Artwork> publishNow(@PathVariable Long id, @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(id);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        if (!a.getAuthorUserId().equals(principal.userId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this artwork");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        a.setPublishStatus("PUBLISHED");
+        a.setScheduledPublishAt(null);
+        a.setPublishedAt(now);
+        a.setUpdatedAt(now);
+        artworkMapper.updateById(a);
+        return ApiResponse.ok(a);
+    }
+
+    @PutMapping("/{id}/comments-settings")
+    @Operation(summary = "Toggle comments on/off or pin a comment on an artwork")
+    public ApiResponse<Artwork> updateCommentSettings(@PathVariable Long id,
+                                                      @RequestBody CommentSettingsRequest req,
+                                                      @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(id);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        if (!a.getAuthorUserId().equals(principal.userId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this artwork");
+        }
+        if (req.commentsDisabled() != null) a.setCommentsDisabled(req.commentsDisabled());
+        if (req.pinnedCommentId() != null) a.setPinnedCommentId(req.pinnedCommentId() <= 0 ? null : req.pinnedCommentId());
+        a.setUpdatedAt(OffsetDateTime.now());
+        artworkMapper.updateById(a);
+        return ApiResponse.ok(a);
+    }
+
     public record CreateArtworkRequest(
             String kind,
             @NotBlank String title,
@@ -393,8 +462,21 @@ public class ArtworkController {
             List<String> tags,
             String visibility,
             List<Long> taggedFursonaIds,
-            List<Long> mediaIds
-    ) {}
+            List<Long> mediaIds,
+            String publishStatus,
+            OffsetDateTime scheduledPublishAt,
+            String licenseCode,
+            Boolean noAiTraining
+    ) {
+        public CreateArtworkRequest(String kind, String title, String description, String creatorCreditsJson,
+                                    Boolean humanCreatedDeclared, Long conventionId, List<String> tags,
+                                    String visibility, List<Long> taggedFursonaIds, List<Long> mediaIds) {
+            this(kind, title, description, creatorCreditsJson, humanCreatedDeclared, conventionId,
+                    tags, visibility, taggedFursonaIds, mediaIds, null, null, null, null);
+        }
+    }
+
+    public record CommentSettingsRequest(Boolean commentsDisabled, Long pinnedCommentId) {}
 
     public record UpdateArtworkRequest(
             String title,

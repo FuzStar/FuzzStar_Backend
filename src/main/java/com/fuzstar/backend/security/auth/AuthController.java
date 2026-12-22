@@ -74,6 +74,20 @@ public class AuthController {
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
             HttpServletResponse response) {
         AuthService.TokenPairResponse pair = authService.loginWithPassword(req.identifier(), req.password(), userAgent);
+        if (!pair.mfaRequired()) {
+            maybeWriteRefreshCookie(response, pair.refreshToken());
+        }
+        return ApiResponse.ok(pair);
+    }
+
+    @PostMapping("/login/mfa")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Complete login with TOTP code or 25-character emergency recovery code")
+    public ApiResponse<AuthService.TokenPairResponse> loginMfa(
+            @Valid @RequestBody MfaLoginRequest req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            HttpServletResponse response) {
+        AuthService.TokenPairResponse pair = authService.completeMfaLogin(req.challengeToken(), req.code(), userAgent);
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
     }
@@ -232,6 +246,7 @@ public class AuthController {
     ) {}
 
     public record PasswordLoginRequest(@NotBlank String identifier, @NotBlank String password) {}
+    public record MfaLoginRequest(@NotBlank String challengeToken, @NotBlank String code) {}
     public record OtpLoginRequest(@NotBlank @Email String email, @NotBlank String otpCode) {}
     public record RefreshRequest(String refreshToken) {}
     public record LogoutRequest(String refreshToken, Boolean allDevices) {}

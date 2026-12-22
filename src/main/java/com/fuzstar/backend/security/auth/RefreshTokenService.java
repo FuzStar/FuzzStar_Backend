@@ -1,25 +1,34 @@
 package com.fuzstar.backend.security.auth;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.security.auth.mapper.UserRefreshTokenMapper;
+import com.fuzstar.backend.security.auth.mapper.UserSessionFamilyMapper;
+import com.fuzstar.backend.security.auth.model.UserRefreshToken;
+import com.fuzstar.backend.security.auth.model.UserSessionFamily;
 import com.fuzstar.backend.social.service.NotificationService;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.*;
 
 /**
- * Redis-backed opaque Refresh Token with atomic Lua rotation, replay detection (Token Family),
- * online device metadata, and security alert notifications.
+ * Persistent Refresh Token service backed by Redis (fast atomic Lua rotation)
+ * with PostgreSQL write-through & miss-fallback so backend or Redis restarts
+ * never log users out.
  */
 @Service
 public class RefreshTokenService {
@@ -29,11 +38,6 @@ public class RefreshTokenService {
     private static final String FAMILY_META_PREFIX = "fs:rt:fammeta:";
     private static final String USER_FAMS_PREFIX = "fs:rt:ufams:";
 
-    /**
-     * Atomic check-and-rotate script. Eliminates the concurrent-rotation race where two
-     * requests both observe ACTIVE before either marks the token ROTATED.
-     * Returns {state, userId, familyId, deviceHash} where state is OK / MISSING / FAMILY_REVOKED / REPLAY.
-     */
     private static final DefaultRedisScript<List> ROTATE_SCRIPT = new DefaultRedisScript<>("""
             local key = KEYS[1]
             local status = redis.call('HGET', key, 'status')
@@ -59,6 +63,11 @@ public class RefreshTokenService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
 
+    @Autowired(required = false)
+    private UserSessionFamilyMapper familyMapper;
+    @Autowired(required = false)
+    private UserRefreshTokenMapper tokenMapper;
+
     public RefreshTokenService(StringRedisTemplate redis, DynamicConfigService configService) {
         this(redis, configService, null, null);
     }
@@ -80,13 +89,29 @@ public class RefreshTokenService {
 
     public IssuedRefreshToken issueNewFamily(Long userId, String deviceHash, String deviceLabel) {
         String familyId = UUID.randomUUID().toString().replace("-", "");
-        IssuedRefreshToken tok = storeToken(userId, familyId, deviceHash);
         long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
+        String label = deviceLabel == null ? "Unknown device" : truncate(deviceLabel, 120);
+        OffsetDateTime nowOdt = OffsetDateTime.now();
+
+        if (familyMapper != null) {
+            UserSessionFamily fam = new UserSessionFamily();
+            fam.setFamilyId(familyId);
+            fam.setUserId(userId);
+            fam.setDeviceHash(deviceHash == null ? "" : deviceHash);
+            fam.setDeviceLabel(label);
+            fam.setRevoked(false);
+            fam.setCreatedAt(nowOdt);
+            fam.setLastUsedAt(nowOdt);
+            fam.setExpiresAt(nowOdt.plusSeconds(ttl));
+            familyMapper.insert(fam);
+        }
+
+        IssuedRefreshToken tok = storeToken(userId, familyId, deviceHash);
         String now = Instant.now().toString();
         String metaKey = FAMILY_META_PREFIX + familyId;
         redis.opsForHash().putAll(metaKey, Map.of(
                 "familyId", familyId,
-                "deviceLabel", deviceLabel == null ? "Unknown device" : truncate(deviceLabel, 120),
+                "deviceLabel", label,
                 "createdAt", now,
                 "lastUsedAt", now
         ));
@@ -103,39 +128,100 @@ public class RefreshTokenService {
         long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
         List<?> result = redis.execute(ROTATE_SCRIPT, List.of(tokenKey), String.valueOf(ttl));
         String state = (result == null || result.isEmpty()) ? "MISSING" : String.valueOf(result.get(0));
-        if ("MISSING".equals(state) || "FAMILY_REVOKED".equals(state)) {
-            throw new BusinessException(ErrorCode.TOKEN_INVALID,
-                    "FAMILY_REVOKED".equals(state) ? "Session family revoked" : "Invalid or expired refresh token");
+
+        if ("MISSING".equals(state)) {
+            return rotateFromPostgresFallback(hash, deviceHash, ttl);
+        }
+        if ("FAMILY_REVOKED".equals(state)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked");
         }
         Long userId = Long.parseLong(String.valueOf(result.get(1)));
         String familyId = String.valueOf(result.get(2));
         String storedDevice = result.size() > 3 ? String.valueOf(result.get(3)) : "";
         if ("REPLAY".equals(state)) {
-            log.warn("Refresh token replay detected for userId={} familyId={}", userId, familyId);
-            revokeFamily(userId, familyId);
-            if (auditLogService != null) {
-                auditLogService.record(userId, "REFRESH_TOKEN_REPLAY", "SESSION_FAMILY", familyId, Map.of(), null);
-            }
-            if (notificationService != null) {
-                try {
-                    notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
-                            Map.of("event", "REFRESH_TOKEN_REPLAY", "familyId", familyId));
-                } catch (Exception e) {
-                    log.warn("Failed to send replay alert notification for userId={}: {}", userId, e.getMessage());
-                }
-            }
+            handleReplay(userId, familyId);
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
         }
         if (!"OK".equals(state)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
+        if (tokenMapper != null) {
+            tokenMapper.markRotatedIfActive(hash);
+        }
+        touchFamily(familyId, ttl);
         if (storedDevice != null && !storedDevice.isBlank() && deviceHash != null && !storedDevice.equals(deviceHash)) {
             log.info("Device fingerprint changed during refresh for userId={} familyId={}", userId, familyId);
         }
-        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", Instant.now().toString());
-        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
         IssuedRefreshToken next = storeToken(userId, familyId, deviceHash);
         return new RotationResult(userId, next);
+    }
+
+    private RotationResult rotateFromPostgresFallback(String tokenHash, String deviceHash, long ttl) {
+        if (tokenMapper == null || familyMapper == null) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
+        }
+        UserRefreshToken row = tokenMapper.selectById(tokenHash);
+        if (row == null) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if (row.getExpiresAt() == null || !row.getExpiresAt().isAfter(now)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Refresh token expired");
+        }
+        UserSessionFamily fam = familyMapper.selectById(row.getFamilyId());
+        if (fam == null || Boolean.TRUE.equals(fam.getRevoked())
+                || fam.getExpiresAt() == null || !fam.getExpiresAt().isAfter(now)) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked or expired");
+        }
+        if (!"ACTIVE".equals(row.getStatus())) {
+            handleReplay(row.getUserId(), row.getFamilyId());
+            throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
+        }
+        if (tokenMapper.markRotatedIfActive(tokenHash) != 1) {
+            handleReplay(row.getUserId(), row.getFamilyId());
+            throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
+        }
+        // Re-warm Redis family metadata so subsequent calls hit fast path
+        String metaKey = FAMILY_META_PREFIX + fam.getFamilyId();
+        redis.opsForHash().putAll(metaKey, Map.of(
+                "familyId", fam.getFamilyId(),
+                "deviceLabel", fam.getDeviceLabel() == null ? "Unknown device" : fam.getDeviceLabel(),
+                "createdAt", fam.getCreatedAt() == null ? "" : fam.getCreatedAt().toInstant().toString(),
+                "lastUsedAt", Instant.now().toString()
+        ));
+        redis.expire(metaKey, Duration.ofSeconds(ttl));
+        touchFamily(fam.getFamilyId(), ttl);
+        IssuedRefreshToken next = storeToken(row.getUserId(), row.getFamilyId(), deviceHash);
+        return new RotationResult(row.getUserId(), next);
+    }
+
+    private void handleReplay(Long userId, String familyId) {
+        log.warn("Refresh token replay detected for userId={} familyId={}", userId, familyId);
+        revokeFamily(userId, familyId);
+        if (auditLogService != null) {
+            auditLogService.record(userId, "REFRESH_TOKEN_REPLAY", "SESSION_FAMILY", familyId, Map.of(), null);
+        }
+        if (notificationService != null) {
+            try {
+                notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
+                        Map.of("event", "REFRESH_TOKEN_REPLAY", "familyId", familyId));
+            } catch (Exception e) {
+                log.warn("Failed to send replay alert notification for userId={}: {}", userId, e.getMessage());
+            }
+        }
+    }
+
+    private void touchFamily(String familyId, long ttl) {
+        String nowStr = Instant.now().toString();
+        redis.opsForHash().put(FAMILY_META_PREFIX + familyId, "lastUsedAt", nowStr);
+        redis.expire(FAMILY_META_PREFIX + familyId, Duration.ofSeconds(ttl));
+        if (familyMapper != null) {
+            UserSessionFamily update = new UserSessionFamily();
+            update.setFamilyId(familyId);
+            update.setLastUsedAt(OffsetDateTime.now());
+            update.setExpiresAt(OffsetDateTime.now().plusSeconds(ttl));
+            familyMapper.updateById(update);
+        }
     }
 
     public void revokeFamily(Long userId, String familyId) {
@@ -151,6 +237,12 @@ public class RefreshTokenService {
         if (userId != null) {
             redis.opsForSet().remove(USER_FAMS_PREFIX + userId, familyId);
         }
+        if (familyMapper != null) {
+            familyMapper.markRevoked(familyId);
+        }
+        if (tokenMapper != null) {
+            tokenMapper.revokeByFamily(familyId);
+        }
     }
 
     public void revokeAllForUser(Long userId) {
@@ -161,26 +253,69 @@ public class RefreshTokenService {
                 revokeFamily(userId, famId);
             }
         }
+        if (familyMapper != null) {
+            List<UserSessionFamily> dbFams = familyMapper.selectList(new LambdaQueryWrapper<UserSessionFamily>()
+                    .eq(UserSessionFamily::getUserId, userId)
+                    .eq(UserSessionFamily::getRevoked, false));
+            for (UserSessionFamily f : dbFams) {
+                if (tokenMapper != null) {
+                    tokenMapper.revokeByFamily(f.getFamilyId());
+                }
+                redis.delete(FAMILY_PREFIX + f.getFamilyId());
+                redis.delete(FAMILY_META_PREFIX + f.getFamilyId());
+            }
+            familyMapper.markAllRevokedForUser(userId);
+        }
         redis.delete(ufKey);
     }
 
     public List<String> listActiveFamilies(Long userId) {
         Set<String> fams = redis.opsForSet().members(USER_FAMS_PREFIX + userId);
-        return fams == null ? List.of() : new ArrayList<>(fams);
+        if (fams != null && !fams.isEmpty()) {
+            return new ArrayList<>(fams);
+        }
+        if (familyMapper != null) {
+            return familyMapper.selectList(new LambdaQueryWrapper<UserSessionFamily>()
+                            .eq(UserSessionFamily::getUserId, userId)
+                            .eq(UserSessionFamily::getRevoked, false)
+                            .gt(UserSessionFamily::getExpiresAt, OffsetDateTime.now()))
+                    .stream().map(UserSessionFamily::getFamilyId).toList();
+        }
+        return List.of();
     }
 
     public List<Map<String, String>> listSessionDetails(Long userId) {
+        List<String> famIds = listActiveFamilies(userId);
         List<Map<String, String>> result = new ArrayList<>();
-        for (String famId : listActiveFamilies(userId)) {
+        for (String famId : famIds) {
             Map<Object, Object> meta = redis.opsForHash().entries(FAMILY_META_PREFIX + famId);
+            if ((meta == null || meta.isEmpty()) && familyMapper != null) {
+                UserSessionFamily f = familyMapper.selectById(famId);
+                if (f != null && !Boolean.TRUE.equals(f.getRevoked())) {
+                    Map<String, String> row = new LinkedHashMap<>();
+                    row.put("familyId", famId);
+                    row.put("deviceLabel", f.getDeviceLabel() == null ? "Unknown device" : f.getDeviceLabel());
+                    row.put("createdAt", f.getCreatedAt() == null ? "" : f.getCreatedAt().toInstant().toString());
+                    row.put("lastUsedAt", f.getLastUsedAt() == null ? "" : f.getLastUsedAt().toInstant().toString());
+                    result.add(row);
+                    continue;
+                }
+            }
             Map<String, String> row = new LinkedHashMap<>();
             row.put("familyId", famId);
-            row.put("deviceLabel", String.valueOf(meta.getOrDefault("deviceLabel", "Unknown device")));
-            row.put("createdAt", String.valueOf(meta.getOrDefault("createdAt", "")));
-            row.put("lastUsedAt", String.valueOf(meta.getOrDefault("lastUsedAt", "")));
+            row.put("deviceLabel", String.valueOf(meta == null ? "Unknown device" : meta.getOrDefault("deviceLabel", "Unknown device")));
+            row.put("createdAt", String.valueOf(meta == null ? "" : meta.getOrDefault("createdAt", "")));
+            row.put("lastUsedAt", String.valueOf(meta == null ? "" : meta.getOrDefault("lastUsedAt", "")));
             result.add(row);
         }
         return result;
+    }
+
+    @Scheduled(cron = "0 30 3 * * *")
+    @SchedulerLock(name = "cleanupExpiredSessionsJob", lockAtMostFor = "PT5M")
+    public void cleanupExpiredSessions() {
+        if (tokenMapper != null) tokenMapper.deleteExpired();
+        if (familyMapper != null) familyMapper.deleteExpiredOrRevoked();
     }
 
     private IssuedRefreshToken storeToken(Long userId, String familyId, String deviceHash) {
@@ -188,6 +323,19 @@ public class RefreshTokenService {
         String hash = HashUtils.sha256Hex(raw);
         long ttlSeconds = configService.getLong("auth.jwt.refresh_ttl_seconds");
         Duration ttl = Duration.ofSeconds(ttlSeconds);
+        OffsetDateTime nowOdt = OffsetDateTime.now();
+
+        if (tokenMapper != null && familyMapper != null) {
+            UserRefreshToken row = new UserRefreshToken();
+            row.setTokenHash(hash);
+            row.setFamilyId(familyId);
+            row.setUserId(userId);
+            row.setStatus("ACTIVE");
+            row.setDeviceHash(deviceHash == null ? "" : deviceHash);
+            row.setIssuedAt(nowOdt);
+            row.setExpiresAt(nowOdt.plusSeconds(ttlSeconds));
+            tokenMapper.insert(row);
+        }
 
         String tokenKey = TOKEN_PREFIX + hash;
         Map<String, String> data = Map.of(

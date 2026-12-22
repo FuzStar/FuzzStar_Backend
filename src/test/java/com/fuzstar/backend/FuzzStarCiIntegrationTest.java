@@ -82,6 +82,9 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private NotificationPreferenceService notificationPreferenceService;
 
+    @Autowired
+    private org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -354,5 +357,62 @@ class FuzzStarCiIntegrationTest {
         assertThat(notificationPreferenceService.shouldDeliverInApp(userId, "NEW_DEVICE_LOGIN")).isFalse();
         assertThat(notificationPreferenceService.shouldDeliverEmail(userId, "NEW_DEVICE_LOGIN")).isFalse();
         assertThat(notificationPreferenceService.shouldDeliverInApp(userId, "PENALTY")).isTrue();
+    }
+
+    @Test
+    void v12PersistentSessionSurvivesRedisFlushOnPostgres() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_ps_" + suffix);
+        u.setNickname("CI Persistent User");
+        u.setEmail("ci_ps_" + suffix + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio("");
+        u.setPronouns("");
+        u.setRegion("");
+        u.setCreatorRoles(List.of());
+        u.setInterestTags(List.of());
+        u.setShowBirthday(false);
+        u.setExternalLinks("[]");
+        u.setStatus("ACTIVE");
+        u.setSecurityVersion(1);
+        u.setRole("USER");
+        OffsetDateTime now = OffsetDateTime.now();
+        u.setLastLoginAt(now);
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        RefreshTokenService.IssuedRefreshToken issued =
+                refreshTokenService.issueNewFamily(u.getId(), "dev-ps-1", "CI-Persist/1.0");
+        // Simulate Redis restart / flush for this token & family
+        stringRedisTemplate.getConnectionFactory().getConnection().serverCommands().flushDb();
+
+        assertThat(refreshTokenService.listActiveFamilies(u.getId())).contains(issued.familyId());
+        RefreshTokenService.RotationResult rotated =
+                refreshTokenService.rotate(issued.token(), "dev-ps-1");
+        assertThat(rotated.userId()).isEqualTo(u.getId());
+        assertThat(rotated.refreshToken().familyId()).isEqualTo(issued.familyId());
+
+        assertThatThrownBy(() -> refreshTokenService.rotate(issued.token(), "dev-ps-1"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.TOKEN_REUSE_DETECTED);
+    }
+
+    @Test
+    void v12SecurityHeadersRssGuidelinesAndConfigsShouldWork() throws Exception {
+        assertThat(configService.getBoolean("auth.lockout.enabled")).isTrue();
+        assertThat(configService.getBoolean("security.idempotency.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.rss.enabled")).isTrue();
+
+        mockMvc.perform(get("/api/v1/rss/artworks"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Robots-Tag", "noai, noimageai"));
+
+        mockMvc.perform(get("/api/v1/guidelines/current"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
     }
 }

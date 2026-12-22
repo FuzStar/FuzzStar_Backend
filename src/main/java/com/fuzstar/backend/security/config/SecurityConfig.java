@@ -76,6 +76,7 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/otp",
+                                "/api/v1/auth/login/mfa",
                                 "/api/v1/auth/otp/send", "/api/v1/auth/refresh", "/api/v1/auth/password/reset",
                                 "/api/v1/configs/public",
                                 "/api/v1/account/deletion/disclaimer",
@@ -89,6 +90,7 @@ public class SecurityConfig {
                                 "/api/v1/prompts/**", "/api/v1/search/**",
                                 "/api/v1/creators/**", "/api/v1/taxonomy/**",
                                 "/api/v1/badges/**", "/api/v1/announcements/**",
+                                "/api/v1/rss/**", "/api/v1/guidelines/**",
                                 "/api/v1/users/*/profile", "/api/v1/users/*/card").permitAll()
                         .anyRequest().authenticated()
                 )

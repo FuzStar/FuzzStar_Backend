@@ -3,12 +3,17 @@ package com.fuzstar.backend.security.mfa;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,6 +26,12 @@ public class MfaController {
 
     private final MfaService mfaService;
     private final RecoveryCodeService recoveryCodeService;
+    @Autowired(required = false)
+    private UserMapper userMapper;
+    @Autowired(required = false)
+    private PasswordEncoder passwordEncoder;
+    @Autowired(required = false)
+    private DynamicConfigService configService;
 
     public MfaController(MfaService mfaService, RecoveryCodeService recoveryCodeService) {
         this.mfaService = mfaService;
@@ -54,8 +65,25 @@ public class MfaController {
     }
 
     @PostMapping("/recovery-codes/regenerate")
-    @Operation(summary = "Generate a fresh batch of 25-character emergency recovery codes (invalidates previous codes)")
-    public ApiResponse<List<String>> regenerateRecoveryCodes(@AuthenticationPrincipal AuthPrincipal principal) {
+    @Operation(summary = "Generate a fresh batch of 25-character emergency recovery codes (supports step-up verification)")
+    public ApiResponse<List<String>> regenerateRecoveryCodes(
+            @RequestBody(required = false) StepUpRequest req,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        boolean stepUp = configService != null && configService.getBoolean("auth.step_up.enabled");
+        if (stepUp && userMapper != null && passwordEncoder != null) {
+            boolean verified = false;
+            if (req != null && req.totpCode() != null && !req.totpCode().isBlank()) {
+                verified = mfaService.verifyLoginCode(principal.userId(), req.totpCode());
+            } else if (req != null && req.password() != null && !req.password().isBlank()) {
+                User u = userMapper.selectById(principal.userId());
+                verified = u != null && u.getPasswordHash() != null
+                        && passwordEncoder.matches(req.password(), u.getPasswordHash());
+            }
+            if (!verified) {
+                throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
+                        "Step-up verification required (password or TOTP code)");
+            }
+        }
         return ApiResponse.ok(recoveryCodeService.regenerateBatch(principal.userId()));
     }
 
@@ -77,4 +105,5 @@ public class MfaController {
     }
 
     public record CodeRequest(@NotBlank String code) {}
+    public record StepUpRequest(String password, String totpCode) {}
 }
