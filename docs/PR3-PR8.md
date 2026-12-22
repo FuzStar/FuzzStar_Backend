@@ -74,6 +74,14 @@
 ## 测试与验证
 
 - 新增单测：`EmailTemplateServiceTest`、`EmailOtpServiceTest`、`ResponseIntegrityFilterTest`、`TraceIdFilterTest`、`ClientIpResolverTest`、`AuditServiceTest`、`DynamicRateLimitInterceptorTest`、`AuthServiceTest`、`PerformanceBenchmarkTest`，扩充 `RefreshTokenServiceTest`、`PenaltyServiceTest`、`ImageSanitizerPipelineTest`。
-- CI（`.github/workflows/ci.yml`）：静态检查（`git diff --check` + 私钥扫描）→ `mvn clean test` → 连续 20 轮 `mvn -q test` 稳定性复测 → 打包 → 性能回归测试 job。
-- 本地可执行：`bash scripts/verify-20x.sh`（20 轮复测）与 `mvn -B -Dtest=PerformanceBenchmarkTest test`（性能基线）。
+- CI（`.github/workflows/ci.yml`）：单元测试 job → PostgreSQL 17 + Redis 7 集成测试 job → 打包 → 单次性能回归 job（不做反复 20 轮复测）。
+- 本地验证：`mvn test`（单元测试单次验证）与 `mvn -B -Dtest=PerformanceBenchmarkTest test`（性能基线）；批量复测交由 GitHub Actions。
 - 影响面复查：仅修改 `FuzzStar_Backend`；未触碰 `FuzzStar_Web_Frontend`；数据库变更仅为 V10 对 `audit_logs` 增加列与索引，向后兼容旧数据（默认空字符串）；新配置均有默认值，未配置时签名关闭、XFF 忽略、SMTP 行为兼容。
+
+## 安全追加修复与同步守卫
+
+- Refresh Token Cookie 使用 AES-256-GCM 应用层加密（`v1.<base64url(iv||ciphertext||tag)>`），动态配置 Cookie 名，`SameSite=None` 强制 `Secure`，登出解密读取并撤销对应会话。
+- 改密/OTP 重置密码后立即驱逐 `AuthStateCache`；短信绑定增加原子冷却、失败次数上限与常量时间校验。
+- 审计哈希链兼容 V10 迁移前的旧 `audit_logs` 行，不会因旧数据误报断链。
+- 每次修改前运行 `bash scripts/sync-main.sh` 同步最新 `origin/main`；CI `Branch Up To Date With Main` job 校验 PR 分支包含最新主分支。
+- 环境变量新增 `FUZZSTAR_COOKIE_ENCRYPTION_KEY`（未配置时从 `JWK_MASTER_KEY` 域分离派生）。

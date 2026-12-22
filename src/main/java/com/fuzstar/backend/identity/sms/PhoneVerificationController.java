@@ -17,6 +17,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -30,6 +32,8 @@ import java.util.stream.Collectors;
 public class PhoneVerificationController {
 
     private static final String PREFIX = "fs:sms:otp:";
+    private static final String COOLDOWN_PREFIX = "fs:sms:cd:";
+    private static final String ATTEMPT_PREFIX = "fs:sms:att:";
 
     private final DynamicConfigService configService;
     private final Map<String, SmsVerificationGateway> gateways;
@@ -53,10 +57,27 @@ public class PhoneVerificationController {
                                      @AuthenticationPrincipal AuthPrincipal principal) {
         String provider = configService.getString("identity.sms.provider").trim().toUpperCase();
         SmsVerificationGateway gw = gateways.getOrDefault(provider, gateways.get("DISABLED"));
+        if (gw == null || "DISABLED".equalsIgnoreCase(gw.providerName())) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "SMS provider is not configured");
+        }
+        String phoneHash = HashUtils.sha256Hex(req.phone());
+        String cdKey = COOLDOWN_PREFIX + principal.userId() + ":" + phoneHash;
+        Boolean acquired = redis.opsForValue().setIfAbsent(cdKey, "1",
+                Duration.ofSeconds(configService.getInt("auth.otp.cooldown_seconds")));
+        if (!Boolean.TRUE.equals(acquired)) {
+            throw new BusinessException(ErrorCode.OTP_COOLDOWN);
+        }
         String code = HashUtils.randomNumericCode(6);
-        gw.sendCode(req.phone(), code);
-        redis.opsForValue().set(PREFIX + principal.userId() + ":" + HashUtils.sha256Hex(req.phone()),
-                HashUtils.sha256Hex(code), Duration.ofSeconds(configService.getInt("auth.otp.ttl_seconds")));
+        try {
+            gw.sendCode(req.phone(), code);
+            redis.opsForValue().set(PREFIX + principal.userId() + ":" + phoneHash,
+                    HashUtils.sha256Hex(code), Duration.ofSeconds(configService.getInt("auth.otp.ttl_seconds")));
+            redis.delete(ATTEMPT_PREFIX + principal.userId() + ":" + phoneHash);
+        } catch (RuntimeException e) {
+            redis.delete(cdKey);
+            redis.delete(PREFIX + principal.userId() + ":" + phoneHash);
+            throw e;
+        }
         return ApiResponse.ok();
     }
 
@@ -66,15 +87,33 @@ public class PhoneVerificationController {
                                   @AuthenticationPrincipal AuthPrincipal principal) {
         String phoneHash = HashUtils.sha256Hex(req.phone());
         String key = PREFIX + principal.userId() + ":" + phoneHash;
+        String attKey = ATTEMPT_PREFIX + principal.userId() + ":" + phoneHash;
+        Long attempts = redis.opsForValue().increment(attKey);
+        if (attempts != null && attempts == 1L) {
+            redis.expire(attKey, Duration.ofSeconds(configService.getInt("auth.otp.ttl_seconds")));
+        }
+        if (attempts != null && attempts > configService.getInt("auth.otp.max_attempts")) {
+            redis.delete(key);
+            redis.delete(attKey);
+            throw new BusinessException(ErrorCode.OTP_INVALID, "Too many failed verification attempts");
+        }
         String expected = redis.opsForValue().get(key);
-        if (expected == null || !expected.equals(HashUtils.sha256Hex(req.otpCode()))) {
+        String supplied = req.otpCode() == null ? "" : req.otpCode().trim();
+        boolean matches = expected != null && supplied.length() <= 16
+                && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                HashUtils.sha256Hex(supplied).getBytes(StandardCharsets.UTF_8));
+        if (!matches) {
             throw new BusinessException(ErrorCode.OTP_INVALID);
         }
         User u = userMapper.selectById(principal.userId());
+        if (u == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
+        }
         u.setPhoneHash(phoneHash);
         u.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(u);
         redis.delete(key);
+        redis.delete(attKey);
         return ApiResponse.ok();
     }
 
