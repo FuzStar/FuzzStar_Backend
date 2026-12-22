@@ -20,6 +20,7 @@ public class MediaAsset {
     private Integer height;
     private Long sizeBytes;
     private String sha256;
+    private String dhash;
     private Boolean exifStripped;
     private Boolean watermarkApplied;
     private String watermarkText;
@@ -49,6 +50,8 @@ public class MediaAsset {
     public void setSizeBytes(Long sizeBytes) { this.sizeBytes = sizeBytes; }
     public String getSha256() { return sha256; }
     public void setSha256(String sha256) { this.sha256 = sha256; }
+    public String getDhash() { return dhash; }
+    public void setDhash(String dhash) { this.dhash = dhash; }
     public Boolean getExifStripped() { return exifStripped; }
     public void setExifStripped(Boolean exifStripped) { this.exifStripped = exifStripped; }
     public Boolean getWatermarkApplied() { return watermarkApplied; }

@@ -16,6 +16,8 @@ import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.InviteCode;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
+import com.fuzstar.backend.identity.model.UserNotificationPreference;
+import com.fuzstar.backend.identity.service.NotificationPreferenceService;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -52,6 +54,8 @@ public class IdentityController {
     private final SensitiveWordSafetyAdapter safety;
     @Autowired(required = false)
     private AuthStateCache authStateCache;
+    @Autowired(required = false)
+    private NotificationPreferenceService notificationPreferenceService;
 
     public IdentityController(UserMapper userMapper,
                               UserPrivacySettingMapper privacyMapper,
@@ -101,6 +105,8 @@ public class IdentityController {
         data.put("pronouns", u.getPronouns() == null ? "" : u.getPronouns());
         data.put("region", u.getRegion() == null ? "" : u.getRegion());
         data.put("creatorRoles", u.getCreatorRoles() == null ? List.of() : u.getCreatorRoles());
+        data.put("creatorStatusBadge", u.getCreatorStatusBadge() == null ? "NONE" : u.getCreatorStatusBadge());
+        data.put("creatorDirectoryListed", Boolean.TRUE.equals(u.getCreatorDirectoryListed()));
         data.put("interestTags", u.getInterestTags() == null ? List.of() : u.getInterestTags());
         data.put("primaryFursonaId", u.getPrimaryFursonaId());
         data.put("birthday", u.getBirthday());
@@ -137,6 +143,7 @@ public class IdentityController {
         data.put("pronouns", target.getPronouns() == null ? "" : target.getPronouns());
         data.put("region", target.getRegion() == null ? "" : target.getRegion());
         data.put("creatorRoles", target.getCreatorRoles() == null ? List.of() : target.getCreatorRoles());
+        data.put("creatorStatusBadge", target.getCreatorStatusBadge() == null ? "NONE" : target.getCreatorStatusBadge());
         data.put("interestTags", target.getInterestTags() == null ? List.of() : target.getInterestTags());
         data.put("primaryFursonaId", target.getPrimaryFursonaId());
         if (Boolean.TRUE.equals(target.getShowBirthday()) && target.getBirthday() != null) {
@@ -184,6 +191,18 @@ public class IdentityController {
                 }
             }
             u.setCreatorRoles(normalized);
+        }
+        if (req.creatorStatusBadge() != null) {
+            String badge = req.creatorStatusBadge().trim().toUpperCase(Locale.ROOT);
+            List<String> allowedBadges = configService.getCsvList("identity.allowed_creator_status_badges").stream()
+                    .map(b -> b.toUpperCase(Locale.ROOT)).toList();
+            if (!allowedBadges.contains(badge)) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Disallowed creator status badge: " + badge);
+            }
+            u.setCreatorStatusBadge(badge);
+        }
+        if (req.creatorDirectoryListed() != null) {
+            u.setCreatorDirectoryListed(req.creatorDirectoryListed());
         }
         if (req.interestTags() != null) {
             int maxTags = configService.getInt("identity.max_interest_tags");
@@ -250,6 +269,30 @@ public class IdentityController {
                         "External domain is not in non-commercial whitelist: " + host);
             }
         }
+    }
+
+    @GetMapping("/api/v1/users/me/notification-preferences")
+    @Operation(summary = "Get current user's customizable notification preferences")
+    public ApiResponse<UserNotificationPreference> getNotificationPreferences(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        if (notificationPreferenceService == null) {
+            return ApiResponse.ok(UserNotificationPreference.defaults(principal.userId()));
+        }
+        return ApiResponse.ok(notificationPreferenceService.getOrDefault(principal.userId()));
+    }
+
+    @PutMapping("/api/v1/users/me/notification-preferences")
+    @Operation(summary = "Update current user's customizable notification preferences")
+    public ApiResponse<UserNotificationPreference> updateNotificationPreferences(
+            @RequestBody UserNotificationPreference body,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        if (body == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Request body required");
+        }
+        if (notificationPreferenceService == null) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Notification preference service unavailable");
+        }
+        return ApiResponse.ok(notificationPreferenceService.update(principal.userId(), body));
     }
 
     @GetMapping("/api/v1/users/me/privacy")
@@ -330,11 +373,21 @@ public class IdentityController {
             @Size(max = 32) String pronouns,
             @Size(max = 64) String region,
             List<String> creatorRoles,
+            String creatorStatusBadge,
+            Boolean creatorDirectoryListed,
             List<String> interestTags,
             Long primaryFursonaId,
             LocalDate birthday,
             Boolean showBirthday,
             @Valid @Size(max = 10) List<ExternalLink> externalLinks
-    ) {}
+    ) {
+        public UpdateProfileRequest(String nickname, String bio, Long avatarMediaId, Long bannerMediaId,
+                                    String pronouns, String region, List<String> creatorRoles,
+                                    List<String> interestTags, Long primaryFursonaId,
+                                    LocalDate birthday, Boolean showBirthday, List<ExternalLink> externalLinks) {
+            this(nickname, bio, avatarMediaId, bannerMediaId, pronouns, region, creatorRoles,
+                    null, null, interestTags, primaryFursonaId, birthday, showBirthday, externalLinks);
+        }
+    }
     public record CreateInviteRequest(@Min(1) @Max(1000) int maxUses, OffsetDateTime expiresAt) {}
 }

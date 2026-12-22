@@ -105,6 +105,7 @@ public class ImageSanitizerPipeline {
 
         BufferedImage thumbImage = resizeIfNeeded(cleanOriginal, thumbMaxWidth);
         byte[] thumbJpeg = encodeJpeg(thumbImage, thumbImage.getWidth(), 0.80);
+        String dhash = computeDHash(cleanOriginal);
 
         return new SanitizedImage(
                 "image/jpeg",
@@ -114,8 +115,40 @@ public class ImageSanitizerPipeline {
                 originalJpeg,
                 displayJpeg,
                 thumbJpeg,
-                applyWatermark && watermarkText != null && !watermarkText.isBlank()
+                applyWatermark && watermarkText != null && !watermarkText.isBlank(),
+                dhash
         );
+    }
+
+    /**
+     * Computes a 64-bit difference hash (dHash) encoded as 16 lowercase hex characters.
+     */
+    public static String computeDHash(BufferedImage image) {
+        int w = 9;
+        int h = 8;
+        BufferedImage gray = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D g = gray.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(image, 0, 0, w, h, null);
+        g.dispose();
+
+        long hash = 0L;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < 8; x++) {
+                int left = gray.getRaster().getSample(x, y, 0);
+                int right = gray.getRaster().getSample(x + 1, y, 0);
+                hash = (hash << 1) | (left > right ? 1L : 0L);
+            }
+        }
+        return String.format("%016x", hash);
+    }
+
+    public static int hammingDistance(String a, String b) {
+        if (a == null || b == null || a.length() != 16 || b.length() != 16) {
+            return 64;
+        }
+        long x = Long.parseUnsignedLong(a, 16) ^ Long.parseUnsignedLong(b, 16);
+        return Long.bitCount(x);
     }
 
     private BufferedImage resizeIfNeeded(BufferedImage img, int maxWidth) {
@@ -198,6 +231,13 @@ public class ImageSanitizerPipeline {
             byte[] originalBytes,
             byte[] displayBytes,
             byte[] thumbBytes,
-            boolean watermarkApplied
-    ) {}
+            boolean watermarkApplied,
+            String dhash
+    ) {
+        public SanitizedImage(String mimeType, int width, int height, String sha256,
+                              byte[] originalBytes, byte[] displayBytes, byte[] thumbBytes,
+                              boolean watermarkApplied) {
+            this(mimeType, width, height, sha256, originalBytes, displayBytes, thumbBytes, watermarkApplied, "");
+        }
+    }
 }

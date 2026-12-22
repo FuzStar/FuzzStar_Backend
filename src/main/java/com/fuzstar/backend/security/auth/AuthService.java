@@ -35,6 +35,8 @@ public class AuthService {
     private final AuthStateCache authStateCache;
     private final AuditLogService auditService;
     private final String dummyPasswordHash;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NewDeviceAlertService newDeviceAlertService;
 
     public AuthService(UserMapper userMapper,
                        UserPrivacySettingMapper privacyMapper,
@@ -101,6 +103,8 @@ public class AuthService {
         user.setPronouns("");
         user.setRegion("");
         user.setCreatorRoles(List.of());
+        user.setCreatorStatusBadge("NONE");
+        user.setCreatorDirectoryListed(false);
         user.setInterestTags(List.of());
         user.setShowBirthday(false);
         user.setExternalLinks("[]");
@@ -260,6 +264,9 @@ public class AuthService {
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
         RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issueNewFamily(user.getId(), deviceHash, userAgent);
+        if (newDeviceAlertService != null) {
+            newDeviceAlertService.checkAndAlert(user, deviceHash, userAgent);
+        }
         return new TokenPairResponse(
                 access.token(),
                 access.expiresAt(),

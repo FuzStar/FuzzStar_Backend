@@ -3,8 +3,10 @@ package com.fuzstar.backend.social.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.identity.service.NotificationPreferenceService;
 import com.fuzstar.backend.social.mapper.NotificationMapper;
 import com.fuzstar.backend.social.model.Notification;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,6 +19,8 @@ public class NotificationService {
 
     private final NotificationMapper notificationMapper;
     private final JsonMapper jsonMapper;
+    @Autowired(required = false)
+    private NotificationPreferenceService preferenceService;
 
     public NotificationService(NotificationMapper notificationMapper, JsonMapper jsonMapper) {
         this.notificationMapper = notificationMapper;
@@ -25,6 +29,9 @@ public class NotificationService {
 
     public void notifyUser(Long userId, Long actorId, String type, String targetType, Long targetId, Map<String, Object> payload) {
         if (userId == null || (actorId != null && actorId.equals(userId) && !"PENALTY".equals(type) && !"MODERATION".equals(type))) {
+            return;
+        }
+        if (preferenceService != null && !preferenceService.shouldDeliverInApp(userId, type)) {
             return;
         }
         Notification n = new Notification();
