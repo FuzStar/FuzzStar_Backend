@@ -1,6 +1,6 @@
 package com.fuzstar.backend.security.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -27,16 +27,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenService jwtTokenService;
     private final UserMapper userMapper;
     private final PenaltyGuardService penaltyGuardService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
     public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
                                    UserMapper userMapper,
                                    PenaltyGuardService penaltyGuardService,
-                                   ObjectMapper objectMapper) {
+                                   JsonMapper jsonMapper) {
         this.jwtTokenService = jwtTokenService;
         this.userMapper = userMapper;
         this.penaltyGuardService = penaltyGuardService;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
@@ -95,6 +95,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         response.setStatus(code.getStatus().value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        objectMapper.writeValue(response.getWriter(), ApiResponse.error(code, msg));
+        jsonMapper.writeValue(response.getWriter(), ApiResponse.error(code, msg));
     }
 }
