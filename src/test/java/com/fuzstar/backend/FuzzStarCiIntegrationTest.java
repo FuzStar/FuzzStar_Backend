@@ -1,6 +1,8 @@
 package com.fuzstar.backend;
 
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
@@ -21,7 +23,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Duration;
-import java.util.Map;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +56,9 @@ class FuzzStarCiIntegrationTest {
 
     @Autowired
     private ProxyManager<String> rateLimitProxyManager;
+
+    @Autowired
+    private UserMapper userMapper;
 
     private MockMvc mockMvc;
 
@@ -145,5 +152,45 @@ class FuzzStarCiIntegrationTest {
         assertThat(bucket.tryConsume(1)).isTrue();
         assertThat(bucket.tryConsume(1)).isTrue();
         assertThat(bucket.tryConsume(1)).isFalse();
+    }
+
+    @Test
+    void extendedUserProfileFieldsAndV8ConfigsShouldPersistInPostgres() {
+        assertThat(configService.getCsvList("identity.allowed_creator_roles"))
+                .contains("FURRY", "FURSUITER", "ARTIST", "PHOTOGRAPHER", "FURSUIT_MAKER");
+        assertThat(configService.getInt("identity.max_interest_tags")).isGreaterThan(0);
+
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_fox_" + suffix);
+        u.setNickname("CI Fox");
+        u.setEmail("ci_fox_" + suffix + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio("bio");
+        u.setPronouns("he/him");
+        u.setRegion("Shanghai");
+        u.setCreatorRoles(List.of("FURSUITER", "PHOTOGRAPHER"));
+        u.setInterestTags(List.of("fox", "conventions"));
+        u.setBirthday(LocalDate.of(2000, 1, 2));
+        u.setShowBirthday(true);
+        u.setExternalLinks("[]");
+        u.setStatus("ACTIVE");
+        u.setSecurityVersion(1);
+        u.setRole("USER");
+        OffsetDateTime now = OffsetDateTime.now();
+        u.setLastLoginAt(now);
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        User loaded = userMapper.selectById(u.getId());
+        assertThat(loaded).isNotNull();
+        assertThat(loaded.getPronouns()).isEqualTo("he/him");
+        assertThat(loaded.getRegion()).isEqualTo("Shanghai");
+        assertThat(loaded.getCreatorRoles()).containsExactlyInAnyOrder("FURSUITER", "PHOTOGRAPHER");
+        assertThat(loaded.getInterestTags()).containsExactlyInAnyOrder("fox", "conventions");
+        assertThat(loaded.getBirthday()).isEqualTo(LocalDate.of(2000, 1, 2));
+        assertThat(loaded.getShowBirthday()).isTrue();
+        assertThat(loaded.getLastLoginAt()).isNotNull();
     }
 }

@@ -84,12 +84,19 @@ public class AuthService {
         user.setEmailVerified(true);
         user.setPasswordHash(passwordEncoder.encode(password));
         user.setBio("");
+        user.setPronouns("");
+        user.setRegion("");
+        user.setCreatorRoles(List.of());
+        user.setInterestTags(List.of());
+        user.setShowBirthday(false);
         user.setExternalLinks("[]");
         user.setStatus("ACTIVE");
         user.setSecurityVersion(1);
         user.setRole("USER");
-        user.setCreatedAt(OffsetDateTime.now());
-        user.setUpdatedAt(OffsetDateTime.now());
+        OffsetDateTime now = OffsetDateTime.now();
+        user.setLastLoginAt(now);
+        user.setCreatedAt(now);
+        user.setUpdatedAt(now);
         userMapper.insert(user);
 
         UserPrivacySetting privacy = new UserPrivacySetting();
@@ -114,6 +121,8 @@ public class AuthService {
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        user.setLastLoginAt(OffsetDateTime.now());
+        userMapper.updateById(user);
         return issuePair(user, userAgent);
     }
 
@@ -126,6 +135,8 @@ public class AuthService {
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        user.setLastLoginAt(OffsetDateTime.now());
+        userMapper.updateById(user);
         return issuePair(user, userAgent);
     }
 
