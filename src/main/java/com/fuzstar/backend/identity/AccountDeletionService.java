@@ -10,9 +10,11 @@ import com.fuzstar.backend.identity.mapper.AccountDeletionRequestMapper;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.auth.EmailOtpService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,22 +33,34 @@ public class AccountDeletionService {
     private final PasswordEncoder passwordEncoder;
     private final EmailOtpService emailOtpService;
     private final RefreshTokenService refreshTokenService;
-    private final AuthStateCache authStateCache;
+    private final AuditLogService auditLogService;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
 
     public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
                                   UserMapper userMapper,
                                   DynamicConfigService configService,
                                   PasswordEncoder passwordEncoder,
                                   EmailOtpService emailOtpService,
+                                  RefreshTokenService refreshTokenService) {
+        this(deletionMapper, userMapper, configService, passwordEncoder, emailOtpService, refreshTokenService, null);
+    }
+
+    @Autowired
+    public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
+                                  UserMapper userMapper,
+                                  DynamicConfigService configService,
+                                  PasswordEncoder passwordEncoder,
+                                  EmailOtpService emailOtpService,
                                   RefreshTokenService refreshTokenService,
-                                  AuthStateCache authStateCache) {
+                                  AuditLogService auditLogService) {
         this.deletionMapper = deletionMapper;
         this.userMapper = userMapper;
         this.configService = configService;
         this.passwordEncoder = passwordEncoder;
         this.emailOtpService = emailOtpService;
         this.refreshTokenService = refreshTokenService;
-        this.authStateCache = authStateCache;
+        this.auditLogService = auditLogService;
     }
 
     public Map<String, Object> getDisclaimer() {
@@ -91,8 +105,12 @@ public class AccountDeletionService {
         user.setSecurityVersion(user.getSecurityVersion() + 1);
         user.setUpdatedAt(now);
         userMapper.updateById(user);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
         refreshTokenService.revokeAllForUser(userId);
-        authStateCache.evictUser(userId);
+        if (auditLogService != null) {
+            auditLogService.record(userId, "ACCOUNT_DELETION_REQUESTED", "USER", userId,
+                    Map.of("disclaimerVersion", currentVersion, "verifiedBy", verifyMethod), req.getRequestIpHash());
+        }
         return req;
     }
 
@@ -116,7 +134,7 @@ public class AccountDeletionService {
         user.setStatus("ACTIVE");
         user.setUpdatedAt(now);
         userMapper.updateById(user);
-        authStateCache.evictUser(userId);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
     }
 
     @Scheduled(fixedDelay = 300_000L)
@@ -143,8 +161,8 @@ public class AccountDeletionService {
                 user.setDeletedAt(now);
                 user.setUpdatedAt(now);
                 userMapper.updateById(user);
+        if (authStateCache != null) authStateCache.evictUser(user.getId());
                 refreshTokenService.revokeAllForUser(user.getId());
-                authStateCache.evictUser(user.getId());
             }
             req.setStatus("COMPLETED");
             req.setCompletedAt(now);

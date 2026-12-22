@@ -204,6 +204,44 @@ public class AuthService {
         auditService.record(userId, "SESSION_REVOKED", "SESSION", familyId, Map.of());
     }
 
+    @Transactional
+    public void changePassword(Long userId, String currentPassword, String newPassword) {
+        User user = userMapper.selectById(userId);
+        if (user == null || user.getPasswordHash() == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect");
+        }
+        validatePasswordLength(newPassword);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setSecurityVersion(user.getSecurityVersion() + 1);
+        user.setUpdatedAt(OffsetDateTime.now());
+        userMapper.updateById(user);
+        refreshTokenService.revokeAllForUser(userId);
+    }
+
+    @Transactional
+    public void resetPasswordByOtp(String email, String otpCode, String newPassword) {
+        validatePasswordLength(newPassword);
+        emailOtpService.verifyAndConsume(email, "PASSWORD_RESET", otpCode);
+        User user = userMapper.findByEmailActive(email);
+        if (user == null || "DELETED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Account not found");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setSecurityVersion(user.getSecurityVersion() + 1);
+        user.setUpdatedAt(OffsetDateTime.now());
+        userMapper.updateById(user);
+        refreshTokenService.revokeAllForUser(user.getId());
+    }
+
+    private void validatePasswordLength(String password) {
+        int minLen = configService.getInt("auth.password.min_length");
+        int maxLen = configService.getInt("auth.password.max_length");
+        if (password.length() < minLen || password.length() > maxLen) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    "Password length must be between " + minLen + " and " + maxLen);
+        }
+    }
+
     private TokenPairResponse issuePair(User user, String userAgent) {
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);

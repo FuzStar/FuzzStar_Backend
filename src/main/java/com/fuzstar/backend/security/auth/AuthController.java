@@ -124,6 +124,22 @@ public class AuthController {
         return ApiResponse.ok();
     }
 
+    @PostMapping("/password/change")
+    @Operation(summary = "Change password (invalidates all active sessions)")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest req,
+                                            @AuthenticationPrincipal AuthPrincipal principal) {
+        authService.changePassword(principal.userId(), req.currentPassword(), req.newPassword());
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/password/reset")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
+    @Operation(summary = "Reset forgotten password via Email OTP (invalidates all sessions)")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
+        authService.resetPasswordByOtp(req.email(), req.otpCode(), req.newPassword());
+        return ApiResponse.ok();
+    }
+
     private void maybeWriteRefreshCookie(HttpServletResponse response, String refreshToken) {
         if (!"COOKIE_AND_BODY".equalsIgnoreCase(configService.getString("auth.refresh.transport_mode"))) {
             return;
@@ -174,4 +190,6 @@ public class AuthController {
     public record OtpLoginRequest(@NotBlank @Email String email, @NotBlank String otpCode) {}
     public record RefreshRequest(String refreshToken) {}
     public record LogoutRequest(String refreshToken, Boolean allDevices) {}
+    public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank String newPassword) {}
+    public record ResetPasswordRequest(@NotBlank @Email String email, @NotBlank String otpCode, @NotBlank String newPassword) {}
 }

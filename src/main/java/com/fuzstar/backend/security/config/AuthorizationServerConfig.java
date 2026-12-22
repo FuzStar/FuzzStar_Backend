@@ -1,7 +1,6 @@
 package com.fuzstar.backend.security.config;
 
 import com.fuzstar.backend.config.BootstrapProperties;
-import com.fuzstar.backend.security.idp.JwkKeyManager;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.context.annotation.Bean;
@@ -41,11 +40,8 @@ public class AuthorizationServerConfig {
         http
                 .securityMatcher(authorizationServerConfigurer.getEndpointsMatcher())
                 .authorizeHttpRequests(auth -> auth
-                        // OIDC/OAuth 发现元数据必须匿名可读，否则客户端发现阶段会被 302 到 /login
                         .requestMatchers(
-                                "/.well-known/openid-configuration",
-                                "/.well-known/oauth-authorization-server",
-                                "/.well-known/jwks.json",
+                                "/.well-known/**",
                                 "/oauth2/jwks",
                                 "/oauth2/device_authorization",
                                 "/oauth2/par"
@@ -75,11 +71,6 @@ public class AuthorizationServerConfig {
     public OAuth2AuthorizationConsentService authorizationConsentService(JdbcTemplate jdbcTemplate,
                                                                            RegisteredClientRepository clientRepository) {
         return new JdbcOAuth2AuthorizationConsentService(jdbcTemplate, clientRepository);
-    }
-
-    @Bean
-    public JWKSource<SecurityContext> jwkSource(JwkKeyManager keyManager) {
-        return keyManager;
     }
 
     @Bean

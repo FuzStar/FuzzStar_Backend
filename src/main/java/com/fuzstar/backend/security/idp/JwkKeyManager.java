@@ -14,6 +14,8 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,6 +103,37 @@ public class JwkKeyManager implements JWKSource<SecurityContext> {
 
         reload();
         return newKey;
+    }
+
+    @Scheduled(cron = "0 0 3 * * *")
+    @SchedulerLock(name = "jwkAutoRotationJob", lockAtMostFor = "PT5M")
+    @Transactional
+    public synchronized void autoRotateAndRetireKeys() {
+        int rotationDays = configService.getInt("auth.jwk.rotation_days");
+        int graceDays = configService.getInt("auth.jwk.grace_days");
+        OffsetDateTime now = OffsetDateTime.now();
+
+        IdpJwkKey active = jwkMapper.selectOne(new LambdaQueryWrapper<IdpJwkKey>()
+                .eq(IdpJwkKey::getStatus, "ACTIVE")
+                .orderByDesc(IdpJwkKey::getCreatedAt)
+                .last("LIMIT 1"));
+        if (active == null || active.getCreatedAt().plusDays(rotationDays).isBefore(now)) {
+            rotateKey();
+        }
+
+        List<IdpJwkKey> graces = jwkMapper.selectList(new LambdaQueryWrapper<IdpJwkKey>()
+                .eq(IdpJwkKey::getStatus, "GRACE"));
+        boolean changed = false;
+        for (IdpJwkKey g : graces) {
+            if (g.getRotatedAt() != null && g.getRotatedAt().plusDays(graceDays).isBefore(now)) {
+                g.setStatus("RETIRED");
+                jwkMapper.updateById(g);
+                changed = true;
+            }
+        }
+        if (changed) {
+            reload();
+        }
     }
 
     public synchronized void reload() {

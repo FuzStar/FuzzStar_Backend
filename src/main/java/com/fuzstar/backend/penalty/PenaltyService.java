@@ -1,7 +1,6 @@
 package com.fuzstar.backend.penalty;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fuzstar.backend.audit.service.AuditService;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -9,6 +8,7 @@ import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.penalty.mapper.PenaltyAppealMapper;
 import com.fuzstar.backend.penalty.mapper.PenaltyPledgeMapper;
 import com.fuzstar.backend.penalty.mapper.UserPenaltyMapper;
@@ -17,7 +17,9 @@ import com.fuzstar.backend.penalty.model.PenaltyPledge;
 import com.fuzstar.backend.penalty.model.UserPenalty;
 import com.fuzstar.backend.security.auth.EmailOtpService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
+import com.fuzstar.backend.social.service.NotificationService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -44,9 +46,10 @@ public class PenaltyService {
     private final EmailOtpService emailOtpService;
     private final PasswordEncoder passwordEncoder;
     private final DynamicConfigService configService;
-    private final AuthStateCache authStateCache;
-    private final AuditService auditService;
-
+    private final AuditLogService auditLogService;
+    private final NotificationService notificationService;
+    @Autowired(required = false)
+    private AuthStateCache authStateCache;
     private static final Set<String> PENALTY_TYPES = Set.of("BAN", "MUTE", "FORCE_OFFLINE", "FEATURE_RESTRICTION");
     private static final Set<String> UNBAN_METHODS = Set.of(
             "VERIFICATION", "PASSWORD_RESET", "WAIT_EXPIRY", "APPEAL", "IRREVOCABLE", "PLEDGE");
@@ -60,9 +63,22 @@ public class PenaltyService {
                           RefreshTokenService refreshTokenService,
                           EmailOtpService emailOtpService,
                           PasswordEncoder passwordEncoder,
+                          DynamicConfigService configService) {
+        this(penaltyMapper, appealMapper, pledgeMapper, userMapper, refreshTokenService,
+                emailOtpService, passwordEncoder, configService, null, null);
+    }
+
+    @Autowired
+    public PenaltyService(UserPenaltyMapper penaltyMapper,
+                          PenaltyAppealMapper appealMapper,
+                          PenaltyPledgeMapper pledgeMapper,
+                          UserMapper userMapper,
+                          RefreshTokenService refreshTokenService,
+                          EmailOtpService emailOtpService,
+                          PasswordEncoder passwordEncoder,
                           DynamicConfigService configService,
-                          AuthStateCache authStateCache,
-                          AuditService auditService) {
+                          AuditLogService auditLogService,
+                          NotificationService notificationService) {
         this.penaltyMapper = penaltyMapper;
         this.appealMapper = appealMapper;
         this.pledgeMapper = pledgeMapper;
@@ -71,8 +87,8 @@ public class PenaltyService {
         this.emailOtpService = emailOtpService;
         this.passwordEncoder = passwordEncoder;
         this.configService = configService;
-        this.authStateCache = authStateCache;
-        this.auditService = auditService;
+        this.auditLogService = auditLogService;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -110,14 +126,20 @@ public class PenaltyService {
         penalty.setUpdatedAt(OffsetDateTime.now());
         penaltyMapper.insert(penalty);
 
-        authStateCache.evictPenalties(targetUserId);
+        if (authStateCache != null) authStateCache.evictPenalties(targetUserId);
         if ("FORCE_OFFLINE".equals(penaltyType) || "BAN".equals(penaltyType)) {
             userMapper.incrementSecurityVersion(targetUserId);
             refreshTokenService.revokeAllForUser(targetUserId);
-            authStateCache.evictUser(targetUserId);
+            if (authStateCache != null) authStateCache.evictUser(targetUserId);
         }
-        auditService.record(operatorId, "PENALTY_ISSUED", "USER", String.valueOf(targetUserId),
-                Map.of("penaltyId", String.valueOf(penalty.getId()), "penaltyType", penaltyType));
+        if (auditLogService != null) {
+            auditLogService.record(operatorId, "PENALTY_ISSUED", "USER_PENALTY", penalty.getId(),
+                    Map.of("targetUserId", targetUserId, "penaltyType", penaltyType, "reason", reason), null);
+        }
+        if (notificationService != null) {
+            notificationService.notifyUser(targetUserId, operatorId, "PENALTY", "USER_PENALTY", penalty.getId(),
+                    Map.of("penaltyType", penaltyType, "reason", reason));
+        }
         return penalty;
     }
 
@@ -160,7 +182,6 @@ public class PenaltyService {
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(userId);
-        authStateCache.evictUser(userId);
         return lift(p, "PASSWORD_RESET", null);
     }
 
@@ -198,8 +219,6 @@ public class PenaltyService {
         appeal.setStatus("PENDING");
         appeal.setCreatedAt(OffsetDateTime.now());
         appealMapper.insert(appeal);
-        auditService.record(userId, "PENALTY_APPEAL_SUBMITTED", "PENALTY", String.valueOf(penaltyId),
-                Map.of("appealId", String.valueOf(appeal.getId())));
         return appeal;
     }
 
@@ -215,8 +234,6 @@ public class PenaltyService {
         appeal.setReviewedAt(OffsetDateTime.now());
         appealMapper.updateById(appeal);
 
-        auditService.record(reviewerId, approve ? "PENALTY_APPEAL_APPROVED" : "PENALTY_APPEAL_REJECTED",
-                "APPEAL", String.valueOf(appealId), Map.of());
         if (approve) {
             UserPenalty p = penaltyMapper.selectById(appeal.getPenaltyId());
             if (p != null && "ACTIVE".equals(p.getStatus())) {
@@ -239,7 +256,7 @@ public class PenaltyService {
     @SchedulerLock(name = "expirePenaltiesJob", lockAtMostFor = "PT2M")
     public void expirePenaltiesJob() {
         penaltyMapper.markExpiredPenalties();
-        authStateCache.evictAllPenalties();
+        if (authStateCache != null) authStateCache.evictAllPenalties();
     }
 
     private UserPenalty loadActiveOwnedPenalty(Long penaltyId, Long userId) {
@@ -271,10 +288,7 @@ public class PenaltyService {
         p.setLiftedAt(now);
         p.setUpdatedAt(now);
         penaltyMapper.updateById(p);
-        authStateCache.evictPenalties(p.getUserId());
-        auditService.record(operatorId != null ? operatorId : p.getUserId(), "PENALTY_LIFTED",
-                "USER", String.valueOf(p.getUserId()),
-                Map.of("penaltyId", String.valueOf(p.getId()), "method", method));
+        if (authStateCache != null) authStateCache.evictPenalties(p.getUserId());
         return p;
     }
 }

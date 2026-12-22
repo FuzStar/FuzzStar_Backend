@@ -7,8 +7,12 @@ import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.BucketConfiguration;
+import io.github.bucket4j.distributed.proxy.ProxyManager;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -23,11 +27,21 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DynamicRateLimitInterceptor implements HandlerInterceptor {
 
     private final DynamicConfigService configService;
+    private final ProxyManager<String> proxyManager;
     private final ClientIpResolver clientIpResolver;
-    private final Map<String, BucketEntry> buckets = new ConcurrentHashMap<>();
+    private final Map<String, BucketEntry> localFallbackBuckets = new ConcurrentHashMap<>();
 
-    public DynamicRateLimitInterceptor(DynamicConfigService configService, ClientIpResolver clientIpResolver) {
+    public DynamicRateLimitInterceptor(DynamicConfigService configService,
+                                       ClientIpResolver clientIpResolver) {
+        this(configService, null, clientIpResolver);
+    }
+
+    @Autowired
+    public DynamicRateLimitInterceptor(DynamicConfigService configService,
+                                       ObjectProvider<ProxyManager<String>> proxyManagerProvider,
+                                       ClientIpResolver clientIpResolver) {
         this.configService = configService;
+        this.proxyManager = proxyManagerProvider == null ? null : proxyManagerProvider.getIfAvailable();
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -45,9 +59,26 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
         }
         int limitPerMinute = Math.max(1, configService.getInt(rl.configKey()));
         String subject = resolveSubject(request, rl.scope());
-        String key = rl.configKey() + ":" + subject + ":" + request.getRequestURI();
+        String key = "fs:rl:" + rl.configKey() + ":" + subject + ":" + request.getRequestURI();
 
-        BucketEntry entry = buckets.compute(key, (k, existing) -> {
+        Bucket bucket = resolveBucket(key, limitPerMinute);
+        if (!bucket.tryConsume(1)) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED, ErrorCode.RATE_LIMITED.getDefaultMessage());
+        }
+        return true;
+    }
+
+    private Bucket resolveBucket(String key, int limitPerMinute) {
+        if (proxyManager != null) {
+            BucketConfiguration config = BucketConfiguration.builder()
+                    .addLimit(Bandwidth.builder()
+                            .capacity(limitPerMinute)
+                            .refillGreedy(limitPerMinute, Duration.ofMinutes(1))
+                            .build())
+                    .build();
+            return proxyManager.builder().build(key, () -> config);
+        }
+        BucketEntry entry = localFallbackBuckets.compute(key, (k, existing) -> {
             if (existing == null || existing.limit != limitPerMinute) {
                 Bandwidth bandwidth = Bandwidth.builder()
                         .capacity(limitPerMinute)
@@ -57,11 +88,7 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
             }
             return existing;
         });
-
-        if (!entry.bucket.tryConsume(1)) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED, ErrorCode.RATE_LIMITED.getDefaultMessage());
-        }
-        return true;
+        return entry.bucket;
     }
 
     private String resolveSubject(HttpServletRequest request, RateLimit.Scope scope) {
@@ -71,7 +98,8 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
                 return "u:" + p.userId();
             }
         }
-        return "ip:" + clientIpResolver.resolve(request);
+        String ip = clientIpResolver != null ? clientIpResolver.resolve(request) : request.getRemoteAddr();
+        return "ip:" + ip;
     }
 
     private record BucketEntry(int limit, Bucket bucket) {}

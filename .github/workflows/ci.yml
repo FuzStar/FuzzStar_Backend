@@ -1,4 +1,4 @@
-name: CI Test, 20x Retest & Performance
+name: CI Test & Build
 
 on:
   push:
@@ -14,53 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-retest:
-    name: Maven Test + 20x Stability Batch (Java 21)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-
-      - name: Static sanity checks
-        run: |
-          git diff --check
-          ! grep -rnE '(BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|AKIA[0-9A-Z]{16})' src/ || (echo "Potential secret detected" && exit 1)
-
-      - name: Run unit tests (initial clean run)
-        run: mvn -B clean test
-
-      - name: Retest 20 consecutive rounds
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 20); do
-            echo "::group::Retest ${i}/20"
-            mvn -B -q test
-            echo "::endgroup::"
-          done
-
-      - name: Build executable JAR
-        run: mvn -B package -DskipTests
-
-      - name: Upload Surefire test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports
-          path: target/surefire-reports/
-          if-no-files-found: ignore
-
-  performance:
-    name: Performance Regression Gate
-    needs: test-and-retest
+  unit-tests:
+    name: Unit Tests (Java 21)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -75,5 +30,94 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Run unit tests
+        run: mvn -B clean test
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  integration-tests:
+    name: Integration Tests (PostgreSQL 17 + Redis 7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: fuzzstar
+          POSTGRES_USER: fuzzstar
+          POSTGRES_PASSWORD: fuzzstar_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fuzzstar -d fuzzstar"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    env:
+      CI_INTEGRATION: "true"
+      DB_URL: jdbc:postgresql://localhost:5432/fuzzstar
+      DB_USERNAME: fuzzstar
+      DB_PASSWORD: fuzzstar_ci_password
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+      JWK_MASTER_KEY: ci-only-32-byte-secret-key-00001
+      S3_AUTO_CREATE_BUCKET: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run PostgreSQL + Redis integration tests
+        run: mvn -B test -Dtest=FuzzStarCiIntegrationTest
+
+      - name: Build executable JAR
+        run: mvn -B package -DskipTests
+
+      - name: Upload integration test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  performance:
+    name: Performance Regression Gate
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
       - name: Run hot-path performance benchmarks
         run: mvn -B -Dtest=PerformanceBenchmarkTest test

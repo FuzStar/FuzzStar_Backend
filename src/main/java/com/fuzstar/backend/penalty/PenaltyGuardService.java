@@ -6,6 +6,7 @@ import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.penalty.mapper.UserPenaltyMapper;
 import com.fuzstar.backend.penalty.model.UserPenalty;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -17,6 +18,11 @@ public class PenaltyGuardService {
     private final UserPenaltyMapper penaltyMapper;
     private final AuthStateCache authStateCache;
 
+    public PenaltyGuardService(UserPenaltyMapper penaltyMapper) {
+        this(penaltyMapper, null);
+    }
+
+    @Autowired
     public PenaltyGuardService(UserPenaltyMapper penaltyMapper, AuthStateCache authStateCache) {
         this.penaltyMapper = penaltyMapper;
         this.authStateCache = authStateCache;
@@ -29,13 +35,26 @@ public class PenaltyGuardService {
      */
     public List<UserPenalty> listActive(Long userId) {
         OffsetDateTime now = OffsetDateTime.now();
-        List<UserPenalty> rows = authStateCache.getPenalties(userId, () -> penaltyMapper.selectList(
+        java.util.function.Supplier<List<UserPenalty>> loader = () -> penaltyMapper.selectList(
                 new LambdaQueryWrapper<UserPenalty>()
                         .eq(UserPenalty::getUserId, userId)
-                        .eq(UserPenalty::getStatus, "ACTIVE")));
-        return rows.stream()
-                .filter(p -> p.getExpiresAt() == null || p.getExpiresAt().isAfter(now))
-                .toList();
+                        .eq(UserPenalty::getStatus, "ACTIVE"));
+        List<UserPenalty> rows = authStateCache != null
+                ? authStateCache.getPenalties(userId, loader)
+                : loader.get();
+        java.util.List<UserPenalty> active = new java.util.ArrayList<>();
+        for (UserPenalty p : rows) {
+            if (p.getExpiresAt() != null && !p.getExpiresAt().isAfter(now)) {
+                if ("ACTIVE".equals(p.getStatus())) {
+                    p.setStatus("EXPIRED");
+                    p.setUpdatedAt(now);
+                    penaltyMapper.updateById(p);
+                }
+                continue;
+            }
+            active.add(p);
+        }
+        return active;
     }
 
     public boolean isBanned(Long userId) {
