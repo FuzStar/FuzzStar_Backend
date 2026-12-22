@@ -173,7 +173,15 @@ public class CommunityEngagementController {
     }
 
     @GetMapping("/api/v1/artworks/{artworkId}/coauthors")
-    public ApiResponse<List<ArtworkCoauthor>> listCoauthors(@PathVariable Long artworkId) {
+    public ApiResponse<List<ArtworkCoauthor>> listCoauthors(@PathVariable Long artworkId,
+                                                            @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork artwork = artworkMapper.selectById(artworkId);
+        if (artwork == null || artwork.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        Long viewerId = principal == null ? null : principal.userId();
+        String role = principal == null ? null : principal.role();
+        abac.assertCanView(viewerId, role, artwork.getAuthorUserId(), artwork.getVisibility(), artwork.getModerationStatus());
         return ApiResponse.ok(coauthorMapper.selectList(new LambdaQueryWrapper<ArtworkCoauthor>()
                 .eq(ArtworkCoauthor::getArtworkId, artworkId)
                 .eq(ArtworkCoauthor::getStatus, "APPROVED")

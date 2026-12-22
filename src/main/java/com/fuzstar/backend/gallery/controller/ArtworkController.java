@@ -281,10 +281,36 @@ public class ArtworkController {
         if (!a.getAuthorUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this artwork");
         }
+        if (req.visibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(req.visibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork visibility");
+        }
+        if (req.creatorCreditsJson() != null && !req.creatorCreditsJson().isBlank()) {
+            try {
+                JsonNode credits = JSON_MAPPER.readTree(req.creatorCreditsJson().trim());
+                if (!credits.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be valid JSON");
+            }
+        }
         if (req.title() != null && !req.title().isBlank()) a.setTitle(safety.sanitizePlainText(req.title()));
         if (req.description() != null) a.setDescription(safety.sanitizeMarkdownText(req.description()));
         if (req.creatorCreditsJson() != null) a.setCreatorCredits(req.creatorCreditsJson());
-        if (req.tags() != null) a.setTags(req.tags());
+        if (req.tags() != null) {
+            List<String> normalizedTags = req.tags().stream()
+                    .filter(t -> t != null && !t.isBlank())
+                    .map(String::trim)
+                    .distinct()
+                    .limit(20)
+                    .toList();
+            if (normalizedTags.stream().anyMatch(t -> t.length() > 32)) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
+            }
+            a.setTags(normalizedTags);
+        }
         if (req.visibility() != null) a.setVisibility(req.visibility());
         a.setUpdatedAt(OffsetDateTime.now());
         artworkMapper.updateById(a);

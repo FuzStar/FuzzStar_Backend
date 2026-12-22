@@ -228,7 +228,13 @@ public class SocialController {
     }
 
     @GetMapping("/artworks/{artworkId}/comments")
-    public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId) {
+    public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId,
+                                                   @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(artworkId);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        abac.assertCanView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
         return ApiResponse.ok(commentMapper.selectList(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getArtworkId, artworkId)
                 .eq(Comment::getModerationStatus, "APPROVED")

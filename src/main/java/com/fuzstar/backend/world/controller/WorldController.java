@@ -7,6 +7,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,6 +40,8 @@ public class WorldController {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public WorldController(WorldMapper worldMapper,
                            WorldFursonaMapper worldFursonaMapper,
@@ -58,6 +62,13 @@ public class WorldController {
     @Operation(summary = "Create a lore world / universe")
     public ApiResponse<World> create(@Valid @RequestBody CreateWorldRequest req,
                                      @AuthenticationPrincipal AuthPrincipal principal) {
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid world visibility");
+        }
+        if (req.coverMediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.coverMediaId());
+        }
         World w = new World();
         w.setOwnerUserId(principal.userId());
         w.setSlug(req.slug().trim().toLowerCase());
@@ -66,7 +77,7 @@ public class WorldController {
         w.setLoreMarkdown(safety.sanitizeMarkdownText(req.loreMarkdown()));
         w.setRulesMarkdown(safety.sanitizeMarkdownText(req.rulesMarkdown()));
         w.setCoverMediaId(req.coverMediaId());
-        w.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        w.setVisibility(visibility);
         OffsetDateTime now = OffsetDateTime.now();
         w.setCreatedAt(now);
         w.setUpdatedAt(now);

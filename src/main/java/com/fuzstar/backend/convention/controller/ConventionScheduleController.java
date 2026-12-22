@@ -2,6 +2,8 @@ package com.fuzstar.backend.convention.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.convention.mapper.ConventionCheckinMapper;
 import com.fuzstar.backend.convention.mapper.ConventionScheduleBookmarkMapper;
 import com.fuzstar.backend.convention.mapper.ConventionScheduleMapper;
@@ -63,6 +65,9 @@ public class ConventionScheduleController {
     public ApiResponse<ConventionSchedule> createSchedule(@PathVariable Long conventionId,
                                                           @Valid @RequestBody CreateScheduleRequest req,
                                                           @AuthenticationPrincipal AuthPrincipal principal) {
+        if (req.endAt() != null && !req.endAt().isAfter(req.startAt())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Schedule endAt must be after startAt");
+        }
         ConventionSchedule s = new ConventionSchedule();
         s.setConventionId(conventionId);
         s.setTitle(req.title().trim());
@@ -78,6 +83,9 @@ public class ConventionScheduleController {
 
     @PostMapping("/api/v1/conventions/schedules/{scheduleId}/bookmark")
     public ApiResponse<Void> bookmark(@PathVariable Long scheduleId, @AuthenticationPrincipal AuthPrincipal principal) {
+        if (scheduleMapper.selectById(scheduleId) == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Schedule not found");
+        }
         ConventionScheduleBookmark existing = bookmarkMapper.selectOne(new LambdaQueryWrapper<ConventionScheduleBookmark>()
                 .eq(ConventionScheduleBookmark::getScheduleId, scheduleId)
                 .eq(ConventionScheduleBookmark::getUserId, principal.userId()));

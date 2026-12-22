@@ -120,6 +120,9 @@ public class ContentAppealController {
         if (appeal == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Appeal not found");
         }
+        if (!"PENDING".equals(appeal.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Appeal already reviewed");
+        }
         OffsetDateTime now = OffsetDateTime.now();
         String status = req.approve() ? "APPROVED" : "REJECTED";
         appeal.setStatus(status);

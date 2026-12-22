@@ -14,6 +14,7 @@ import com.fuzstar.backend.fursona.model.FursonaRelation;
 import com.fuzstar.backend.fursona.model.FursonaRevision;
 import com.fuzstar.backend.fursona.model.Fursuit;
 import com.fuzstar.backend.fursona.service.FursonaService;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -22,6 +23,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,6 +44,8 @@ public class FursonaController {
     private final AbacPolicyEngine abac;
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private final SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public FursonaController(FursonaMapper fursonaMapper,
                              FursuitMapper fursuitMapper,
@@ -227,6 +231,9 @@ public class FursonaController {
     public ApiResponse<FursonaImage> addImage(@PathVariable Long id,
                                               @Valid @RequestBody AddFursonaImageRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
+        if (mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.mediaId());
+        }
         return ApiResponse.ok(fursonaService.addImage(id, principal.userId(), req.mediaId(), req.imageRole(), req.caption(), req.sortOrder()));
     }
 
@@ -274,6 +281,21 @@ public class FursonaController {
         }
         if (!s.getOwnerUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this fursuit");
+        }
+        if (req.fursonaId() != null) {
+            Fursona linked = fursonaMapper.selectById(req.fursonaId());
+            if (linked == null || linked.getDeletedAt() != null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Linked fursona not found");
+            }
+            if (!principal.userId().equals(linked.getOwnerUserId())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Cannot link another user's fursona");
+            }
+        }
+        if (req.suitType() != null && !List.of("HEAD_ONLY", "PARTIAL", "FULLSUIT", "KIGURUMI").contains(req.suitType())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid suit type");
+        }
+        if (req.visibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(req.visibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursuit visibility");
         }
         if (req.name() != null && !req.name().isBlank()) s.setName(safety.sanitizePlainText(req.name()));
         if (req.fursonaId() != null) s.setFursonaId(req.fursonaId());

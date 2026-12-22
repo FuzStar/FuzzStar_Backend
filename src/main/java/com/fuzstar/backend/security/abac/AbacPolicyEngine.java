@@ -30,13 +30,17 @@ public class AbacPolicyEngine {
         if (viewerId != null && blockMapper.isBlockedEitherWay(viewerId, ownerId)) {
             return false;
         }
+        if ("PUBLIC".equals(visibility)) {
+            return true;
+        }
         if ("PRIVATE".equals(visibility)) {
             return false;
         }
         if ("FOLLOWERS_ONLY".equals(visibility)) {
             return viewerId != null && followMapper.isFollowing(viewerId, ownerId);
         }
-        return true;
+        // Unknown or malformed visibility values must fail closed.
+        return false;
     }
 
     public void assertCanView(Long viewerId, String viewerRole, Long ownerId, String visibility, String moderationStatus) {

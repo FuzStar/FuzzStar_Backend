@@ -475,8 +475,13 @@ class FuzzStarCiIntegrationTest {
 
         Map<String, Object> loginOpts = webAuthnService.createLoginOptions(u.getUsername());
         String loginChal = String.valueOf(loginOpts.get("challenge"));
-        byte[] clientData = ("{\"challenge\":\"" + loginChal + "\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        byte[] authData = new byte[]{9, 8, 7, 6};
+        byte[] clientData = ("{\"type\":\"webauthn.get\",\"challenge\":\"" + loginChal
+                + "\",\"origin\":\"http://localhost:3000\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] authData = new byte[37];
+        System.arraycopy(java.security.MessageDigest.getInstance("SHA-256").digest(
+                "localhost".getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, authData, 0, 32);
+        authData[32] = 0x01;
+        authData[36] = 1;
         byte[] clientHash = java.security.MessageDigest.getInstance("SHA-256").digest(clientData);
         byte[] payload = new byte[authData.length + clientHash.length];
         System.arraycopy(authData, 0, payload, 0, authData.length);
@@ -488,7 +493,7 @@ class FuzzStarCiIntegrationTest {
         String cdB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(clientData);
         String adB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(authData);
 
-        var pair = webAuthnService.verifyLoginAssertion(credId, cdB64, adB64, sigB64, 1L, "CI-Passkey-Agent");
+        var pair = webAuthnService.verifyLoginAssertion(credId, cdB64, adB64, sigB64, "CI-Passkey-Agent");
         assertThat(pair.userId()).isEqualTo(u.getId());
         assertThat(pair.accessToken()).isNotBlank();
     }

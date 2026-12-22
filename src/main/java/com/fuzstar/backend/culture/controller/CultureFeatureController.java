@@ -190,7 +190,15 @@ public class CultureFeatureController {
 
     @GetMapping("/api/v1/fursonas/{fursonaId}/hotspots")
     public ApiResponse<List<FursonaRefHotspot>> listHotspots(@PathVariable Long fursonaId,
-                                                             @RequestParam(required = false) Long mediaId) {
+                                                             @RequestParam(required = false) Long mediaId,
+                                                             @AuthenticationPrincipal AuthPrincipal principal) {
+        Fursona f = fursonaMapper.selectById(fursonaId);
+        if (f == null || f.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+        }
+        Long viewerId = principal == null ? null : principal.userId();
+        String role = principal == null ? null : principal.role();
+        abac.assertCanView(viewerId, role, f.getOwnerUserId(), f.getVisibility(), "APPROVED");
         return ApiResponse.ok(hotspotMapper.selectList(new LambdaQueryWrapper<FursonaRefHotspot>()
                 .eq(FursonaRefHotspot::getFursonaId, fursonaId)
                 .eq(mediaId != null, FursonaRefHotspot::getMediaId, mediaId)

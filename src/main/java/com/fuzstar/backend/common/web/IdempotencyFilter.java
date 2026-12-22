@@ -9,6 +9,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -61,8 +63,11 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String actor = (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName()))
+                ? auth.getName() : "anon";
         String redisKey = PREFIX + HashUtils.sha256Hex(
-                request.getMethod() + ":" + request.getRequestURI() + ":" + idemKey.trim());
+                actor + ":" + request.getMethod() + ":" + request.getRequestURI() + ":" + idemKey.trim());
         Boolean acquired = redis.opsForValue().setIfAbsent(redisKey, "1", Duration.ofSeconds(ttlSec));
         if (!Boolean.TRUE.equals(acquired)) {
             response.setStatus(HttpServletResponse.SC_CONFLICT);
@@ -71,5 +76,9 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+        int status = response.getStatus();
+        if (status >= 400 && status < 500) {
+            redis.delete(redisKey);
+        }
     }
 }

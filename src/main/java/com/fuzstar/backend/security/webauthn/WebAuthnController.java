@@ -1,6 +1,7 @@
 package com.fuzstar.backend.security.webauthn;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.security.auth.AuthService;
 import com.fuzstar.backend.security.webauthn.model.UserWebauthnCredential;
@@ -52,19 +53,21 @@ public class WebAuthnController {
     }
 
     @PostMapping("/login/options")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
     @Operation(summary = "Issue WebAuthn passwordless login challenge")
     public ApiResponse<Map<String, Object>> loginOptions(@RequestBody(required = false) LoginOptionsRequest req) {
         return ApiResponse.ok(webAuthnService.createLoginOptions(req == null ? null : req.identifier()));
     }
 
     @PostMapping("/login/verify")
+    @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
     @Operation(summary = "Verify signed WebAuthn assertion and issue session tokens")
     public ApiResponse<AuthService.TokenPairResponse> loginVerify(
             @Valid @RequestBody LoginVerifyRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent) {
         return ApiResponse.ok(webAuthnService.verifyLoginAssertion(
                 req.credentialId(), req.clientDataJsonB64(), req.authenticatorDataB64(),
-                req.signatureB64(), req.signCount(), userAgent));
+                req.signatureB64(), userAgent));
     }
 
     public record RegisterVerifyRequest(
