@@ -233,7 +233,29 @@ class FuzzStarCiIntegrationTest {
 
     @Test
     void refreshTokenAtomicLuaRotationAndSessionDetailsShouldWorkOnRedis() {
-        Long userId = 900001L;
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_rt_" + suffix);
+        u.setNickname("CI RT User");
+        u.setEmail("ci_rt_" + suffix + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio("");
+        u.setPronouns("");
+        u.setRegion("");
+        u.setCreatorRoles(List.of());
+        u.setInterestTags(List.of());
+        u.setShowBirthday(false);
+        u.setExternalLinks("[]");
+        u.setStatus("ACTIVE");
+        u.setSecurityVersion(1);
+        u.setRole("USER");
+        OffsetDateTime now = OffsetDateTime.now();
+        u.setLastLoginAt(now);
+        u.setCreatedAt(now);
+        u.setUpdatedAt(now);
+        userMapper.insert(u);
+        Long userId = u.getId();
+
         refreshTokenService.revokeAllForUser(userId);
         RefreshTokenService.IssuedRefreshToken issued =
                 refreshTokenService.issueNewFamily(userId, "dev-hash-1", "CI-Browser/1.0");

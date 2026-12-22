@@ -117,8 +117,12 @@ public class RefreshTokenService {
                 auditLogService.record(userId, "REFRESH_TOKEN_REPLAY", "SESSION_FAMILY", familyId, Map.of(), null);
             }
             if (notificationService != null) {
-                notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
-                        Map.of("event", "REFRESH_TOKEN_REPLAY", "familyId", familyId));
+                try {
+                    notificationService.notifyUser(userId, null, "SECURITY_ALERT", "SESSION_FAMILY", null,
+                            Map.of("event", "REFRESH_TOKEN_REPLAY", "familyId", familyId));
+                } catch (Exception e) {
+                    log.warn("Failed to send replay alert notification for userId={}: {}", userId, e.getMessage());
+                }
             }
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
         }
