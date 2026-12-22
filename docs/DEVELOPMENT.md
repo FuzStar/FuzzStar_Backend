@@ -1,9 +1,10 @@
 # Development Guardrails
 
-## 每次修改前必须先同步 main
-- 在仓库根目录执行 `bash scripts/sync-main.sh`，它会在修改前拉取 `origin/main` 并合并到当前分支，防止覆盖别人已合并的提交。
-- CI 的 `Branch Up To Date With Main` job 会检查 PR head 是否包含最新 `origin/main`；未同步会直接失败。
-- PR 必须从个人 Fork 分支提交，不直接在主仓库创建特性分支。
+## 分支模型与每次修改前同步
+- `main` 只保留稳定可发布代码；日常功能 PR 统一合入 `release/dev` 预发布分支，稳定后由 `release/dev` 合并回 `main`。
+- 每次修改前执行 `bash scripts/sync-main.sh release/dev`（默认就是 `release/dev`；同步 main 用 `bash scripts/sync-main.sh main`），先拉取并合并最新上游目标分支，防止覆盖别人提交。
+- CI 的 `Branch Up To Date With Main` job 会按 PR 实际目标分支检查 head 是否包含最新上游基线；未同步直接失败。
+- PR 必须从个人 Fork 的独立 feature 分支提交，不直接在主仓库创建特性分支。
 
 ## Refresh Cookie 加密
 - `AuthController` 在 `COOKIE_AND_BODY` 模式下写入的 `fs_refresh_token` 使用 AES-256-GCM 应用层加密，格式为 `v1.<base64url(iv||ciphertext||tag)>`。
