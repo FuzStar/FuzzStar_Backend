@@ -1,0 +1,90 @@
+package com.fuzstar.backend.platform.controller;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
+import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
+import com.fuzstar.backend.platform.model.FursonaAltForm;
+import com.fuzstar.backend.platform.model.UserProfileShowcase;
+import com.fuzstar.backend.security.auth.AuthPrincipal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/profile-showcase")
+@Tag(name = "Profile Showcase & Fursona Alternate Forms")
+public class ProfileAndFormsController {
+
+    private final FursonaAltFormMapper formMapper;
+    private final UserProfileShowcaseMapper showcaseMapper;
+
+    public ProfileAndFormsController(FursonaAltFormMapper formMapper,
+                                     UserProfileShowcaseMapper showcaseMapper) {
+        this.formMapper = formMapper;
+        this.showcaseMapper = showcaseMapper;
+    }
+
+    @PostMapping("/fursonas/{fursonaId}/forms")
+    @Operation(summary = "Add an alternate form / outfit tab to a fursona")
+    public ApiResponse<FursonaAltForm> addForm(@PathVariable Long fursonaId, @Valid @RequestBody FormRequest req) {
+        FursonaAltForm form = new FursonaAltForm();
+        form.setFursonaId(fursonaId);
+        form.setFormName(req.formName().trim());
+        form.setDescription(req.description() == null ? "" : req.description().trim());
+        form.setRefMediaId(req.refMediaId());
+        form.setSortOrder(req.sortOrder());
+        form.setCreatedAt(OffsetDateTime.now());
+        formMapper.insert(form);
+        return ApiResponse.ok(form);
+    }
+
+    @GetMapping("/fursonas/{fursonaId}/forms")
+    public ApiResponse<List<FursonaAltForm>> listForms(@PathVariable Long fursonaId) {
+        return ApiResponse.ok(formMapper.selectList(new LambdaQueryWrapper<FursonaAltForm>()
+                .eq(FursonaAltForm::getFursonaId, fursonaId)
+                .orderByAsc(FursonaAltForm::getSortOrder)));
+    }
+
+    @PutMapping("/me")
+    @Operation(summary = "Update current user's profile showcase (pinned artworks, badges, accent color)")
+    public ApiResponse<UserProfileShowcase> updateMyShowcase(@AuthenticationPrincipal AuthPrincipal principal,
+                                                             @RequestBody ShowcaseRequest req) {
+        String accent = req.themeAccentHex() == null || req.themeAccentHex().isBlank() ? "#5B8DEF" : req.themeAccentHex().trim();
+        if (!accent.matches("^#[0-9A-Fa-f]{6}$")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "themeAccentHex must be a #RRGGBB color");
+        }
+        List<Long> pinned = req.pinnedArtworkIds() == null ? List.of() : req.pinnedArtworkIds();
+        if (pinned.size() > 6) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 6 pinned artworks allowed");
+        }
+        UserProfileShowcase existing = showcaseMapper.selectById(principal.userId());
+        UserProfileShowcase row = existing == null ? new UserProfileShowcase() : existing;
+        row.setUserId(principal.userId());
+        row.setFeaturedFursonaId(req.featuredFursonaId());
+        row.setPinnedArtworkIds(pinned);
+        row.setPinnedBadgeCodes(req.pinnedBadgeCodes() == null ? List.of() : req.pinnedBadgeCodes());
+        row.setBannerMediaId(req.bannerMediaId());
+        row.setThemeAccentHex(accent.toUpperCase());
+        row.setUpdatedAt(OffsetDateTime.now());
+        if (existing == null) showcaseMapper.insert(row); else showcaseMapper.updateById(row);
+        return ApiResponse.ok(row);
+    }
+
+    @GetMapping("/users/{userId}")
+    public ApiResponse<UserProfileShowcase> getShowcase(@PathVariable Long userId) {
+        return ApiResponse.ok(showcaseMapper.selectById(userId));
+    }
+
+    public record FormRequest(@NotBlank String formName, String description, Long refMediaId, int sortOrder) {}
+    public record ShowcaseRequest(Long featuredFursonaId, List<Long> pinnedArtworkIds,
+                                  List<String> pinnedBadgeCodes, Long bannerMediaId, String themeAccentHex) {}
+}

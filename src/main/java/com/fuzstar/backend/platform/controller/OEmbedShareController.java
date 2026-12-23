@@ -1,0 +1,91 @@
+package com.fuzstar.backend.platform.controller;
+
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.engagement.service.CommunityCurationService;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1")
+@Tag(name = "Share Cards - oEmbed & OpenGraph")
+public class OEmbedShareController {
+
+    private final ArtworkMapper artworkMapper;
+    private final FursonaMapper fursonaMapper;
+    private final DynamicConfigService configService;
+
+    @Autowired(required = false)
+    private CommunityCurationService curationService;
+
+    public OEmbedShareController(ArtworkMapper artworkMapper,
+                                 FursonaMapper fursonaMapper,
+                                 DynamicConfigService configService) {
+        this.artworkMapper = artworkMapper;
+        this.fursonaMapper = fursonaMapper;
+        this.configService = configService;
+    }
+
+    @GetMapping("/oembed")
+    @Operation(summary = "Return oEmbed metadata for QQ/Discord/Telegram/Bluesky link previews")
+    public Map<String, Object> oembed(@RequestParam String type, @RequestParam Long id) {
+        if (!configService.getBoolean("share.oembed.enabled")) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "oEmbed sharing is disabled");
+        }
+        Map<String, Object> og = buildOg(type, id);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("version", "1.0");
+        out.put("type", "link");
+        out.put("provider_name", "FuzzStar");
+        out.put("title", og.get("title"));
+        out.put("description", og.get("description"));
+        out.put("cw_masked", og.get("cwMasked"));
+        return out;
+    }
+
+    @GetMapping("/share/og/{type}/{id}")
+    public ApiResponse<Map<String, Object>> og(@PathVariable String type, @PathVariable Long id) {
+        return ApiResponse.ok(buildOg(type, id));
+    }
+
+    private Map<String, Object> buildOg(String type, Long id) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if ("artwork".equalsIgnoreCase(type)) {
+            Artwork a = artworkMapper.selectById(id);
+            if (a == null || !"PUBLIC".equalsIgnoreCase(a.getVisibility())) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Public artwork not found");
+            }
+            List<String> cws = curationService == null ? List.of() : curationService.getArtworkWarnings(id);
+            boolean masked = !cws.isEmpty();
+            out.put("title", masked ? "[Content Warning] " + a.getTitle() : a.getTitle());
+            out.put("description", masked ? "Contains content warnings: " + String.join(", ", cws) : (a.getDescription() == null ? "" : a.getDescription()));
+            out.put("cwMasked", masked);
+            out.put("type", "artwork");
+            return out;
+        }
+        if ("fursona".equalsIgnoreCase(type)) {
+            Fursona f = fursonaMapper.selectById(id);
+            if (f == null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+            }
+            out.put("title", f.getName());
+            out.put("description", f.getSpecies() == null ? "" : f.getSpecies());
+            out.put("cwMasked", false);
+            out.put("type", "fursona");
+            return out;
+        }
+        throw new BusinessException(ErrorCode.BAD_REQUEST, "Unsupported share type: " + type);
+    }
+}

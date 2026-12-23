@@ -1,16 +1,14 @@
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: fuzzstar-postgres
-    restart: unless-stopped
     environment:
       POSTGRES_DB: fuzzstar
       POSTGRES_USER: fuzzstar
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fuzzstar_dev_password}
+      POSTGRES_PASSWORD: fuzzstar_dev_password
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "5432:5432"
     volumes:
-      - fuzzstar_pg_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fuzzstar -d fuzzstar"]
       interval: 5s
@@ -19,49 +17,39 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: fuzzstar-redis
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - fuzzstar_redis_data:/data
+      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  rustfs:
-    image: rustfs/rustfs:latest
-    container_name: fuzzstar-rustfs
-    restart: unless-stopped
-    ports:
-      - "${RUSTFS_API_PORT:-9000}:9000"
-      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - fuzzstar_rustfs_data:/data
-    environment:
-      - RUSTFS_ACCESS_KEY=${S3_ACCESS_KEY:-fuzzstar_access_key}
-      - RUSTFS_SECRET_KEY=${S3_SECRET_KEY:-fuzzstar_secret_key}
-      - RUSTFS_ADDRESS=:9000
-      - RUSTFS_CONSOLE_ADDRESS=:9001
-      - RUSTFS_CONSOLE_ENABLE=true
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   mailpit:
     image: axllent/mailpit:latest
-    container_name: fuzzstar-mailpit
-    restart: unless-stopped
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
-      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "1025:1025"
+      - "8025:8025"
+
+  backend:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/fuzzstar
+      DB_USERNAME: fuzzstar
+      DB_PASSWORD: fuzzstar_dev_password
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      S3_AUTO_CREATE_BUCKET: "false"
+      SPRING_PROFILES_ACTIVE: dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
-  fuzzstar_pg_data:
-  fuzzstar_redis_data:
-  fuzzstar_rustfs_data:
+  pgdata:

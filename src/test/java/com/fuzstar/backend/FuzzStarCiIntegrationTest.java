@@ -542,4 +542,23 @@ class FuzzStarCiIntegrationTest {
         mockMvc.perform(get("/api/v1/ecosystem/clubs/art-exchange/events")).andExpect(status().isOk());
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     }
+
+    @Test
+    void v17DeveloperPortalOpenApiOEmbedAndConfigsShouldWorkOnPostgres() throws Exception {
+        assertThat(configService.getBoolean("developer.portal.enabled")).isTrue();
+        assertThat(configService.getBoolean("media.orphan_gc.enabled")).isTrue();
+        assertThat(configService.getBoolean("media.clip.enabled")).isTrue();
+        assertThat(configService.getBoolean("share.oembed.enabled")).isTrue();
+
+        mockMvc.perform(get("/api/v1/developer/oauth2/guide"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pkceRequired").value(true));
+
+        mockMvc.perform(get("/api/open/v1/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("UP"));
+
+        mockMvc.perform(get("/api/v1/search/trending-tags"))
+                .andExpect(status().isOk());
+    }
 }
