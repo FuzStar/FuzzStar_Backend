@@ -5,10 +5,13 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.config.BootstrapProperties;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.mail.service.DynamicMailService;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -39,6 +42,9 @@ public class EmailOtpService {
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final BootstrapProperties props;
     private final EmailTemplateService templateService;
+    @Autowired(required = false)
+    @Lazy
+    private DynamicMailService dynamicMailService;
 
     public EmailOtpService(StringRedisTemplate redis,
                            DynamicConfigService configService,
@@ -69,7 +75,9 @@ public class EmailOtpService {
             redis.opsForValue().set(otpKey, HashUtils.sha256Hex(code), Duration.ofSeconds(ttlSeconds));
             redis.delete(ATTEMPT_PREFIX + normalizedPurpose + ":" + normalized);
 
-            JavaMailSender sender = mailSenderProvider.getIfAvailable();
+            JavaMailSender sender = dynamicMailService != null
+                    ? dynamicMailService.resolveMailSender()
+                    : mailSenderProvider.getIfAvailable();
             if (sender == null) {
                 log.info("OTP generated [purpose={}, email={}] (mail sender unavailable)", normalizedPurpose, normalized);
                 return;
@@ -77,7 +85,8 @@ public class EmailOtpService {
             EmailTemplateService.RenderedEmail rendered = templateService.renderOtp(normalizedPurpose, code, ttlSeconds);
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(props.getMailFrom());
+            String from = dynamicMailService != null ? dynamicMailService.resolveFromAddress() : props.getMailFrom();
+            helper.setFrom(from);
             helper.setTo(normalized);
             helper.setSubject(rendered.subject());
             helper.setText(rendered.plainText(), rendered.html());

@@ -128,6 +128,12 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private com.fuzstar.backend.growth.service.ConventionCommunityService conventionCommunityService;
 
+    @Autowired
+    private com.fuzstar.backend.mail.service.DynamicMailService dynamicMailService;
+
+    @Autowired
+    private com.fuzstar.backend.security.auth.EmailTemplateService emailTemplateService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -758,5 +764,22 @@ class FuzzStarCiIntegrationTest {
                 "https://con.example", "https://bilibili.com/opus/99", "Pure info wiki");
         assertThat(conventionCommunityService.reviewSubmission(sub.getId(), u.getId(), true, "approved").getStatus())
                 .isEqualTo("APPROVED");
+    }
+
+    @Test
+    void v20DynamicMailConfigCustomTemplatesAndLevelDeleteShouldWorkOnPostgres() {
+        assertThat(configService.getBoolean("mail.dynamic.enabled")).isFalse();
+        assertThat(dynamicMailService.listTemplates()).isNotEmpty();
+
+        dynamicMailService.upsertTemplate("OTP_REGISTER", "Custom Reg",
+                "CUSTOM {{code}}", "<p>Code: {{code}} {{site}}</p>", "Code: {{code}}", "code,site", true, null);
+        var rendered = emailTemplateService.renderOtp("REGISTER", "654321", 300);
+        assertThat(rendered.subject()).isEqualTo("CUSTOM 654321");
+        assertThat(rendered.html()).contains("654321");
+
+        growthAndPointsService.upsertLevel(99, "Temp Level", 999999L, "", "{}");
+        assertThat(growthAndPointsService.listLevels()).anyMatch(l -> l.getLevelNo() == 99);
+        growthAndPointsService.deleteLevel(99);
+        assertThat(growthAndPointsService.listLevels()).noneMatch(l -> l.getLevelNo() == 99);
     }
 }

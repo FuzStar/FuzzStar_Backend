@@ -1,7 +1,12 @@
 package com.fuzstar.backend.security.auth;
 
 import com.fuzstar.backend.config.SecurityProperties;
+import com.fuzstar.backend.mail.service.DynamicMailService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+
+import java.util.Map;
 
 
 /**
@@ -12,6 +17,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class EmailTemplateService {
     private final SecurityProperties securityProperties;
+    @Autowired(required = false)
+    @Lazy
+    private DynamicMailService dynamicMailService;
 
     public EmailTemplateService(SecurityProperties securityProperties) {
         this.securityProperties = securityProperties;
@@ -19,6 +27,20 @@ public class EmailTemplateService {
 
     public RenderedEmail renderOtp(String purpose, String code, int ttlSeconds) {
         String normalizedPurpose = purpose == null ? "" : purpose.trim().toUpperCase();
+        String minutes = String.valueOf(Math.max(1, (ttlSeconds + 59) / 60));
+        if (dynamicMailService != null) {
+            RenderedEmail custom = dynamicMailService.renderFromDbIfEnabled(
+                    "OTP_" + normalizedPurpose,
+                    Map.of(
+                            "code", code == null ? "" : code,
+                            "minutes", minutes,
+                            "site", securityProperties.getPublicUrl() == null ? "" : securityProperties.getPublicUrl(),
+                            "purpose", normalizedPurpose
+                    ));
+            if (custom != null) {
+                return custom;
+            }
+        }
         Copy copy = switch (normalizedPurpose) {
             case "REGISTER" -> new Copy("欢迎加入星绒社区", "完成验证即可创建你的星绒社区账号。", "注册账号");
             case "LOGIN" -> new Copy("登录星绒社区", "使用下方验证码完成免密码登录。", "登录账号");
@@ -28,7 +50,6 @@ public class EmailTemplateService {
             default -> new Copy("你的星绒社区验证码", "请在页面中输入下方验证码以继续操作。", "打开星绒社区");
         };
         String safeCode = escape(code);
-        String minutes = String.valueOf(Math.max(1, (ttlSeconds + 59) / 60));
         String site = escape(securityProperties.getPublicUrl());
         String subject = "星绒社区 · " + copy.title();
         String html = """

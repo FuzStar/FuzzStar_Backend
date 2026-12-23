@@ -161,6 +161,14 @@ public class GrowthAndPointsService {
         return row;
     }
 
+    @Transactional
+    public void deleteLevel(int levelNo) {
+        if (levelNo <= 1) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Base level 1 cannot be deleted");
+        }
+        levelMapper.deleteById(levelNo);
+    }
+
     public List<UserGrowthAccount> leaderboard(int limit) {
         if (!configService.getBoolean("growth.leaderboard.enabled")) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Growth leaderboard is disabled");

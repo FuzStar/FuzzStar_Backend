@@ -67,6 +67,14 @@ public class GrowthController {
         return ApiResponse.ok(service.upsertLevel(levelNo, req.title(), req.minXp(), req.badgeCode(), req.perksJson()));
     }
 
+    @DeleteMapping("/admin/levels/{levelNo}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Delete a custom growth level configuration (level 1 cannot be deleted)")
+    public ApiResponse<Void> deleteLevel(@PathVariable int levelNo) {
+        service.deleteLevel(levelNo);
+        return ApiResponse.ok();
+    }
+
     public record LevelConfigRequest(@NotBlank @Size(max = 64) String title,
                                      @Min(0) long minXp,
                                      @Size(max = 48) String badgeCode,
