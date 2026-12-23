@@ -45,6 +45,8 @@ public class AuthService {
     @Autowired(required = false)
     private MfaService mfaService;
     @Autowired(required = false)
+    private PasswordPolicyService passwordPolicyService;
+    @Autowired(required = false)
     private StringRedisTemplate redis;
 
     public AuthService(UserMapper userMapper,
@@ -92,6 +94,9 @@ public class AuthService {
             }
         }
         String normalizedEmail = email.trim().toLowerCase();
+        if (passwordPolicyService != null) {
+            passwordPolicyService.validateNewPassword(null, username.trim(), normalizedEmail, password);
+        }
         emailOtpService.verifyAndConsume(normalizedEmail, "REGISTER", otpCode);
 
         if (userMapper.findByEmailActive(normalizedEmail) != null) {
@@ -125,6 +130,9 @@ public class AuthService {
         user.setCreatedAt(now);
         user.setUpdatedAt(now);
         userMapper.insert(user);
+        if (passwordPolicyService != null) {
+            passwordPolicyService.recordPasswordHash(user.getId(), user.getPasswordHash());
+        }
 
         UserPrivacySetting privacy = new UserPrivacySetting();
         privacy.setUserId(user.getId());
@@ -276,10 +284,17 @@ public class AuthService {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Current password is incorrect");
         }
         validatePasswordLength(newPassword);
-        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        if (passwordPolicyService != null) {
+            passwordPolicyService.validateNewPassword(userId, user.getUsername(), user.getEmail(), newPassword);
+        }
+        String newHash = passwordEncoder.encode(newPassword);
+        user.setPasswordHash(newHash);
         user.setSecurityVersion(user.getSecurityVersion() + 1);
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);
+        if (passwordPolicyService != null) {
+            passwordPolicyService.recordPasswordHash(userId, newHash);
+        }
         refreshTokenService.revokeAllForUser(userId);
         authStateCache.evictUser(userId);
     }
@@ -293,10 +308,17 @@ public class AuthService {
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Account not found");
         }
-        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        if (passwordPolicyService != null) {
+            passwordPolicyService.validateNewPassword(user.getId(), user.getUsername(), user.getEmail(), newPassword);
+        }
+        String newHash = passwordEncoder.encode(newPassword);
+        user.setPasswordHash(newHash);
         user.setSecurityVersion(user.getSecurityVersion() + 1);
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);
+        if (passwordPolicyService != null) {
+            passwordPolicyService.recordPasswordHash(user.getId(), newHash);
+        }
         refreshTokenService.revokeAllForUser(user.getId());
         authStateCache.evictUser(user.getId());
     }

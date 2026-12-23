@@ -154,6 +154,14 @@ public class AuthController {
         return ApiResponse.ok();
     }
 
+    @DeleteMapping("/sessions/others")
+    @Operation(summary = "Revoke all active sessions except the specified current session family")
+    public ApiResponse<Map<String, Object>> revokeOtherSessions(@AuthenticationPrincipal AuthPrincipal principal,
+                                                                @RequestParam String keepFamilyId) {
+        int revoked = refreshTokenService.revokeOtherFamilies(principal.userId(), keepFamilyId);
+        return ApiResponse.ok(Map.of("revokedCount", revoked, "keptFamilyId", keepFamilyId));
+    }
+
     @PostMapping("/password/change")
     @Operation(summary = "Change password (invalidates all active sessions)")
     public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest req,

@@ -81,9 +81,12 @@ public class SecurityConfig {
                                 "/api/v1/configs/public", "/api/v1/bootstrap",
                                 "/api/v1/account/deletion/disclaimer",
                                 "/api/v1/penalties/pledge-template",
+                                "/robots.txt",
                                 "/.well-known/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET,
+                                "/api/v1/compliance/legal/active",
+                                "/api/v1/compliance/transparency-report",
                                 "/api/v1/fursonas/**", "/api/v1/fursuits/**",
                                 "/api/v1/artworks/**", "/api/v1/conventions/**",
                                 "/api/v1/albums/**", "/api/v1/worlds/**",

@@ -492,4 +492,26 @@ class FuzzStarCiIntegrationTest {
         assertThat(pair.userId()).isEqualTo(u.getId());
         assertThat(pair.accessToken()).isNotBlank();
     }
+
+    @Test
+    void v14SecurityAndComplianceSuiteShouldWorkOnPostgresAndRedis() throws Exception {
+        assertThat(configService.getBoolean("security.readonly_mode.enabled")).isFalse();
+        assertThat(configService.getBoolean("security.step_up.enabled")).isTrue();
+        assertThat(configService.getBoolean("compliance.copyright.enabled")).isTrue();
+        assertThat(configService.getInt("compliance.minor.min_age_years")).isEqualTo(14);
+        assertThat(configService.getBoolean("compliance.robots.disallow_ai_bots")).isTrue();
+
+        mockMvc.perform(get("/robots.txt"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("GPTBot")));
+
+        mockMvc.perform(get("/api/v1/compliance/legal/active"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").isArray());
+
+        mockMvc.perform(get("/api/v1/compliance/transparency-report"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.auditChainValid").value(true));
+    }
 }

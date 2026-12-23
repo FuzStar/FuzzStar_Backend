@@ -296,6 +296,18 @@ public class RefreshTokenService {
         redis.delete(ufKey);
     }
 
+    public int revokeOtherFamilies(Long userId, String keepFamilyId) {
+        int revoked = 0;
+        for (String famId : listActiveFamilies(userId)) {
+            if (keepFamilyId != null && keepFamilyId.equals(famId)) {
+                continue;
+            }
+            revokeFamily(userId, famId);
+            revoked++;
+        }
+        return revoked;
+    }
+
     public List<String> listActiveFamilies(Long userId) {
         Set<String> fams = redis.opsForSet().members(USER_FAMS_PREFIX + userId);
         if (fams != null && !fams.isEmpty()) {
