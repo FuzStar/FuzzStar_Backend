@@ -5,6 +5,7 @@ server:
   tomcat:
     max-http-form-post-size: 2MB
     max-parameter-count: 200
+    max-part-count: 20
     max-swallow-size: 25MB
   compression:
     enabled: true
@@ -52,7 +53,6 @@ spring:
     multipart:
       max-file-size: ${MULTIPART_MAX_FILE_SIZE:20MB}
       max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:25MB}
-      max-file-count: 20
 
 mybatis-plus:
   configuration:
