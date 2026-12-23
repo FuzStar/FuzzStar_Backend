@@ -514,4 +514,19 @@ class FuzzStarCiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditChainValid").value(true));
     }
+
+    @Test
+    void v15CommunityCultureCurationAndInteractionsShouldWorkOnPostgres() throws Exception {
+        assertThat(configService.getBoolean("feature.fursona_relationships.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.gift_art.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.guestbook.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.curated_collections.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.social_cards.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.polls.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.sse_notifications.enabled")).isTrue();
+
+        mockMvc.perform(get("/api/v1/engagement/culture/makers")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/engagement/curation/collections")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/engagement/curation/social-cards")).andExpect(status().isOk());
+    }
 }

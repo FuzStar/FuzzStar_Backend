@@ -21,6 +21,8 @@ public class NotificationService {
     private final JsonMapper jsonMapper;
     @Autowired(required = false)
     private NotificationPreferenceService preferenceService;
+    @Autowired(required = false)
+    private NotificationSseHub sseHub;
 
     public NotificationService(NotificationMapper notificationMapper, JsonMapper jsonMapper) {
         this.notificationMapper = notificationMapper;
@@ -48,6 +50,9 @@ public class NotificationService {
         n.setIsRead(false);
         n.setCreatedAt(OffsetDateTime.now());
         notificationMapper.insert(n);
+        if (sseHub != null) {
+            sseHub.push(userId, n);
+        }
     }
 
     public List<Notification> listForUser(Long userId, boolean unreadOnly, int limit) {

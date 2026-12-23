@@ -4,10 +4,14 @@ import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.model.Notification;
 import com.fuzstar.backend.social.service.NotificationService;
+import com.fuzstar.backend.social.service.NotificationSseHub;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.Map;
@@ -18,9 +22,17 @@ import java.util.Map;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private NotificationSseHub sseHub;
 
     public NotificationController(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Subscribe to real-time notification SSE stream")
+    public SseEmitter stream(@AuthenticationPrincipal AuthPrincipal principal) {
+        return sseHub.subscribe(principal.userId());
     }
 
     @GetMapping

@@ -1,0 +1,63 @@
+package com.fuzstar.backend.social.service;
+
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.social.model.Notification;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Lightweight in-process Server-Sent Events (SSE) hub for real-time notification delivery.
+ */
+@Component
+public class NotificationSseHub {
+    private final Map<Long, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
+    private final DynamicConfigService configService;
+
+    public NotificationSseHub(DynamicConfigService configService) {
+        this.configService = configService;
+    }
+
+    public SseEmitter subscribe(Long userId) {
+        long timeoutMs = Math.max(30_000L, configService.getLong("engagement.sse.timeout_ms"));
+        SseEmitter emitter = new SseEmitter(timeoutMs);
+        CopyOnWriteArrayList<SseEmitter> list = emitters.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
+        list.add(emitter);
+        Runnable cleanup = () -> {
+            list.remove(emitter);
+            if (list.isEmpty()) {
+                emitters.remove(userId, list);
+            }
+        };
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(cleanup);
+        emitter.onError(e -> cleanup.run());
+        return emitter;
+    }
+
+    public void push(Long userId, Notification notification) {
+        List<SseEmitter> list = emitters.get(userId);
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        for (SseEmitter emitter : list) {
+            try {
+                emitter.send(SseEmitter.event()
+                        .name("notification")
+                        .data(notification));
+            } catch (IOException | IllegalStateException e) {
+                list.remove(emitter);
+            }
+        }
+    }
+
+    public int activeSubscriberCount(Long userId) {
+        List<SseEmitter> list = emitters.get(userId);
+        return list == null ? 0 : list.size();
+    }
+}

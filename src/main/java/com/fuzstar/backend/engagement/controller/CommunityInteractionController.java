@@ -1,0 +1,98 @@
+package com.fuzstar.backend.engagement.controller;
+
+import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.engagement.model.ConventionMeetup;
+import com.fuzstar.backend.engagement.model.ConventionPhotoSpot;
+import com.fuzstar.backend.engagement.service.CommunityInteractionService;
+import com.fuzstar.backend.security.auth.AuthPrincipal;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1/engagement/interactions")
+@Tag(name = "Engagement - Polls, Photo Spots, Meetups & Reactions")
+public class CommunityInteractionController {
+
+    private final CommunityInteractionService service;
+
+    public CommunityInteractionController(CommunityInteractionService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/polls")
+    @Operation(summary = "Create a community interest poll")
+    public ApiResponse<Map<String, Object>> createPoll(@AuthenticationPrincipal AuthPrincipal principal,
+                                                       @Valid @RequestBody PollRequest req) {
+        return ApiResponse.ok(service.createPoll(
+                principal.userId(), req.title(), req.scopeType(), req.scopeId(), req.options(),
+                req.durationHours() == null ? 72 : req.durationHours()));
+    }
+
+    @PostMapping("/polls/{pollId}/vote")
+    public ApiResponse<Void> vote(@AuthenticationPrincipal AuthPrincipal principal,
+                                  @PathVariable Long pollId,
+                                  @RequestParam Long optionId) {
+        service.vote(pollId, optionId, principal.userId());
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/polls/{pollId}")
+    public ApiResponse<Map<String, Object>> getPoll(@PathVariable Long pollId) {
+        return ApiResponse.ok(service.getPoll(pollId));
+    }
+
+    @PostMapping("/conventions/{conventionId}/photo-spots")
+    public ApiResponse<ConventionPhotoSpot> addPhotoSpot(@AuthenticationPrincipal AuthPrincipal principal,
+                                                         @PathVariable Long conventionId,
+                                                         @Valid @RequestBody PhotoSpotRequest req) {
+        return ApiResponse.ok(service.addPhotoSpot(
+                conventionId, req.title(), req.locationHint(), req.lightingNote(), principal.userId()));
+    }
+
+    @GetMapping("/conventions/{conventionId}/photo-spots")
+    public ApiResponse<List<ConventionPhotoSpot>> listPhotoSpots(@PathVariable Long conventionId) {
+        return ApiResponse.ok(service.listPhotoSpots(conventionId));
+    }
+
+    @PostMapping("/conventions/{conventionId}/meetups")
+    public ApiResponse<ConventionMeetup> createMeetup(@AuthenticationPrincipal AuthPrincipal principal,
+                                                      @PathVariable Long conventionId,
+                                                      @Valid @RequestBody MeetupRequest req) {
+        return ApiResponse.ok(service.createMeetup(
+                conventionId, req.title(), req.location(), req.themeNote(), req.meetAt(), principal.userId()));
+    }
+
+    @GetMapping("/conventions/{conventionId}/meetups")
+    public ApiResponse<List<ConventionMeetup>> listMeetups(@PathVariable Long conventionId) {
+        return ApiResponse.ok(service.listMeetups(conventionId));
+    }
+
+    @PostMapping("/reactions/toggle")
+    @Operation(summary = "Toggle a community reaction (PAW, SPARKLE, CAMERA, HUG, HEART, FIRE)")
+    public ApiResponse<Map<String, Object>> toggleReaction(@AuthenticationPrincipal AuthPrincipal principal,
+                                                           @Valid @RequestBody ReactionRequest req) {
+        return ApiResponse.ok(service.toggleReaction(
+                req.targetType(), req.targetId(), principal.userId(), req.reactionCode()));
+    }
+
+    @GetMapping("/reactions")
+    public ApiResponse<Map<String, Long>> summarizeReactions(@RequestParam String targetType, @RequestParam Long targetId) {
+        return ApiResponse.ok(service.summarizeReactions(targetType, targetId));
+    }
+
+    public record PollRequest(@NotBlank String title, String scopeType, Long scopeId,
+                              @NotNull List<String> options, Integer durationHours) {}
+    public record PhotoSpotRequest(@NotBlank String title, String locationHint, String lightingNote) {}
+    public record MeetupRequest(@NotBlank String title, @NotBlank String location, String themeNote,
+                                @NotNull OffsetDateTime meetAt) {}
+    public record ReactionRequest(@NotBlank String targetType, @NotNull Long targetId, @NotBlank String reactionCode) {}
+}
