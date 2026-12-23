@@ -95,6 +95,27 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private org.springframework.data.redis.core.StringRedisTemplate redisForWebAuthn;
 
+    @Autowired
+    private com.fuzstar.backend.developer.service.DeveloperPortalService developerPortalService;
+
+    @Autowired
+    private com.fuzstar.backend.compliance.legal.service.LegalConsentService legalConsentService;
+
+    @Autowired
+    private com.fuzstar.backend.compliance.approval.service.FourEyesApprovalService fourEyesApprovalService;
+
+    @Autowired
+    private com.fuzstar.backend.compliance.age.service.MinorProtectionService minorProtectionService;
+
+    @Autowired
+    private com.fuzstar.backend.compliance.copyright.service.CopyrightTakedownService copyrightTakedownService;
+
+    @Autowired
+    private com.fuzstar.backend.security.stepup.StepUpAuthService stepUpAuthService;
+
+    @Autowired
+    private com.fuzstar.backend.ecosystem.service.ProvenanceAndI18nService provenanceAndI18nService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -565,5 +586,92 @@ class FuzzStarCiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/search/trending-tags"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void v18FullFeatureMatrixAndDeveloperPlatformShouldWorkOnPostgresAndRedis() throws Exception {
+        assertThat(configService.getBoolean("developer.webhook.enabled")).isTrue();
+        assertThat(configService.getInt("developer.webhook.max_retries")).isEqualTo(3);
+
+        // Helper users
+        OffsetDateTime now = OffsetDateTime.now();
+        String s1 = UUID.randomUUID().toString().substring(0, 8);
+        User u1 = new User();
+        u1.setUsername("ci_v18a_" + s1);
+        u1.setNickname("V18 A");
+        u1.setEmail("ci_v18a_" + s1 + "@example.com");
+        u1.setEmailVerified(true);
+        u1.setBio(""); u1.setPronouns(""); u1.setRegion("");
+        u1.setCreatorRoles(List.of()); u1.setInterestTags(List.of());
+        u1.setShowBirthday(false); u1.setExternalLinks("[]");
+        u1.setStatus("ACTIVE"); u1.setSecurityVersion(1); u1.setRole("ADMIN");
+        u1.setPasswordHash(context.getBean(org.springframework.security.crypto.password.PasswordEncoder.class).encode("Strong#2026"));
+        u1.setLastLoginAt(now); u1.setCreatedAt(now); u1.setUpdatedAt(now);
+        userMapper.insert(u1);
+
+        User u2 = new User();
+        u2.setUsername("ci_v18b_" + s1);
+        u2.setNickname("V18 B");
+        u2.setEmail("ci_v18b_" + s1 + "@example.com");
+        u2.setEmailVerified(true);
+        u2.setBio(""); u2.setPronouns(""); u2.setRegion("");
+        u2.setCreatorRoles(List.of()); u2.setInterestTags(List.of());
+        u2.setShowBirthday(false); u2.setExternalLinks("[]");
+        u2.setStatus("ACTIVE"); u2.setSecurityVersion(1); u2.setRole("ADMIN");
+        u2.setLastLoginAt(now); u2.setCreatedAt(now); u2.setUpdatedAt(now);
+        userMapper.insert(u2);
+
+        // Developer app + OAuth2 client + API key + Open API rate limit headers
+        Map<String, Object> appRes = developerPortalService.createApp(
+                u1.getId(), "CI App", "desc", "https://ci.example",
+                List.of("https://ci.example/callback"), List.of("openid", "profile"),
+                "PUBLIC_SPA", "");
+        var app = (com.fuzstar.backend.developer.model.DeveloperApp) appRes.get("app");
+        assertThat(registeredClientRepository.findByClientId(app.getOauthClientId())).isNotNull();
+
+        Map<String, Object> keyRes = developerPortalService.issueApiKey(
+                app.getId(), u1.getId(), "ci-key", List.of("read:artworks", "read:fursonas"), 7);
+        String rawKey = String.valueOf(keyRes.get("apiKeyOnce"));
+
+        mockMvc.perform(get("/api/open/v1/artworks").header("X-API-Key", rawKey))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("X-RateLimit-Limit"))
+                .andExpect(header().exists("X-RateLimit-Remaining"));
+
+        // Legal consent ledger
+        var consent = legalConsentService.acceptDocument(u1.getId(), "TOS", "1.0", "127.0.0.1", "CI");
+        assertThat(consent.getIpMasked()).isEqualTo("127.0.0.*");
+
+        // Four-eyes approval (self-approval blocked, second admin succeeds)
+        var req = fourEyesApprovalService.submit(u1.getId(), "BAN_PERMANENT", "USER", "999", "{}", "test");
+        assertThatThrownBy(() -> fourEyesApprovalService.approve(req.getId(), u1.getId(), "self"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        assertThat(fourEyesApprovalService.approve(req.getId(), u2.getId(), "ok").getStatus()).isEqualTo("APPROVED");
+
+        // Minor protection & teen mode
+        var profile = minorProtectionService.declareBirthYearMonth(u1.getId(), java.time.YearMonth.now().getYear() - 16, 1, null);
+        assertThat(profile.getAgeTier()).isEqualTo("MINOR");
+        minorProtectionService.enableTeenMode(u1.getId(), "2468");
+        assertThat(minorProtectionService.disableTeenMode(u1.getId(), "2468").getTeenModeEnabled()).isFalse();
+
+        // Copyright takedown & counter-notice
+        var claim = copyrightTakedownService.submitClaim(
+                u1.getId(), "CI Author", "ci@example.com", "ARTWORK", 123456L, "https://orig.example", List.of(), "mine");
+        assertThat(copyrightTakedownService.reviewClaim(claim.getId(), u2.getId(), true, "confirmed").getStatus())
+                .isEqualTo("TAKEDOWN_APPLIED");
+        assertThat(copyrightTakedownService.submitCounterNotice(claim.getId(), u1.getId(), "licensed").getStatus())
+                .isEqualTo("COUNTER_NOTICE_FILED");
+        assertThat(copyrightTakedownService.restoreContent(claim.getId(), u2.getId(), "ok").getStatus())
+                .isEqualTo("RESTORED");
+
+        // Step-up authentication grant
+        Map<String, Object> stepUp = stepUpAuthService.verifyAndGrant(u1.getId(), "Strong#2026", null);
+        assertThat(stepUp.get("granted")).isEqualTo(true);
+        stepUpAuthService.requireStepUp(u1.getId());
+
+        // i18n translation persistence
+        var tr = provenanceAndI18nService.upsertTranslation("CONVENTION", 1L, "en-US", "CI Con", "Desc", u1.getId());
+        assertThat(tr.getLocale()).isEqualTo("en-US");
     }
 }

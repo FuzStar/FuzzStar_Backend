@@ -11,6 +11,7 @@ import com.fuzstar.backend.developer.model.DeveloperApiKey;
 import com.fuzstar.backend.developer.model.DeveloperApp;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.ops.metrics.FuzzStarMetrics;
+import com.fuzstar.backend.ops.service.OpsWebhookService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -74,6 +75,9 @@ public class DeveloperPortalService {
         }
         for (String uri : redirectUris) {
             validateExactRedirectUri(uri);
+        }
+        if (webhookUrl != null && !webhookUrl.isBlank()) {
+            OpsWebhookService.validateSafeUrl(webhookUrl);
         }
         Set<String> allowedScopes = new HashSet<>(configService.getCsvList("developer.allowed_oauth_scopes"));
         List<String> scopes = (requestedScopes == null || requestedScopes.isEmpty())
@@ -261,6 +265,10 @@ public class DeveloperPortalService {
         apiKeyMapper.updateById(key);
         if (metrics != null) metrics.incrementOpenApiRequests();
         return key;
+    }
+
+    public DeveloperApp getOwnedApp(Long appId, Long ownerUserId) {
+        return requireOwnedApp(appId, ownerUserId);
     }
 
     private DeveloperApp requireOwnedApp(Long appId, Long ownerUserId) {

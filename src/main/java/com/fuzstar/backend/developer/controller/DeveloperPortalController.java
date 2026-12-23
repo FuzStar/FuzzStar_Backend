@@ -1,16 +1,21 @@
 package com.fuzstar.backend.developer.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.developer.model.DeveloperApiKey;
 import com.fuzstar.backend.developer.model.DeveloperApp;
+import com.fuzstar.backend.developer.model.DeveloperWebhookDelivery;
 import com.fuzstar.backend.developer.service.DeveloperPortalService;
+import com.fuzstar.backend.developer.service.DeveloperWebhookService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,6 +29,8 @@ public class DeveloperPortalController {
 
     private final DeveloperPortalService service;
     private final DynamicConfigService configService;
+    @Autowired(required = false)
+    private DeveloperWebhookService webhookService;
 
     public DeveloperPortalController(DeveloperPortalService service, DynamicConfigService configService) {
         this.service = service;
@@ -46,6 +53,7 @@ public class DeveloperPortalController {
     }
 
     @PostMapping("/apps")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Create a developer app and auto-register an OAuth 2.1 PKCE client")
     public ApiResponse<Map<String, Object>> createApp(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @Valid @RequestBody CreateAppRequest req) {
@@ -66,6 +74,7 @@ public class DeveloperPortalController {
     }
 
     @PostMapping("/apps/{appId}/keys")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Issue a scoped Open API key (plaintext returned once)")
     public ApiResponse<Map<String, Object>> issueKey(@AuthenticationPrincipal AuthPrincipal principal,
                                                      @PathVariable Long appId,
@@ -85,8 +94,31 @@ public class DeveloperPortalController {
         return ApiResponse.ok();
     }
 
-    public record CreateAppRequest(@NotBlank String appName, String description, String homepageUrl,
-                                   @NotEmpty List<String> redirectUris, List<String> scopes,
-                                   String appType, String webhookUrl) {}
-    public record IssueKeyRequest(@NotBlank String name, List<String> scopes, Integer expiresInDays) {}
+    @GetMapping("/apps/{appId}/webhooks/deliveries")
+    @Operation(summary = "List recent webhook delivery attempts for a developer app")
+    public ApiResponse<List<DeveloperWebhookDelivery>> listWebhookDeliveries(@AuthenticationPrincipal AuthPrincipal principal,
+                                                                             @PathVariable Long appId) {
+        service.getOwnedApp(appId, principal.userId());
+        return ApiResponse.ok(webhookService.listDeliveries(appId));
+    }
+
+    @PostMapping("/apps/{appId}/webhooks/test")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
+    @Operation(summary = "Send a signed test webhook event to the developer app")
+    public ApiResponse<DeveloperWebhookDelivery> testWebhook(@AuthenticationPrincipal AuthPrincipal principal,
+                                                             @PathVariable Long appId) {
+        DeveloperApp app = service.getOwnedApp(appId, principal.userId());
+        return ApiResponse.ok(webhookService.dispatchToApp(app, "ping", Map.of("message", "FuzzStar webhook test")));
+    }
+
+    public record CreateAppRequest(@NotBlank @Size(max = 120) String appName,
+                                   @Size(max = 1000) String description,
+                                   @Size(max = 300) String homepageUrl,
+                                   @NotEmpty @Size(max = 10) List<@Size(max = 300) String> redirectUris,
+                                   @Size(max = 10) List<@Size(max = 64) String> scopes,
+                                   @Size(max = 32) String appType,
+                                   @Size(max = 300) String webhookUrl) {}
+    public record IssueKeyRequest(@NotBlank @Size(max = 80) String name,
+                                  @Size(max = 10) List<@Size(max = 64) String> scopes,
+                                  Integer expiresInDays) {}
 }

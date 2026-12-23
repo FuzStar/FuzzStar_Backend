@@ -4,17 +4,21 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
 import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
 import com.fuzstar.backend.platform.model.FursonaAltForm;
 import com.fuzstar.backend.platform.model.UserProfileShowcase;
+import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,6 +33,8 @@ public class ProfileAndFormsController {
     private final FursonaAltFormMapper formMapper;
     private final UserProfileShowcaseMapper showcaseMapper;
     private final FursonaMapper fursonaMapper;
+    @Autowired(required = false)
+    private AbacPolicyEngine abacPolicyEngine;
 
     public ProfileAndFormsController(FursonaAltFormMapper formMapper,
                                      UserProfileShowcaseMapper showcaseMapper,
@@ -39,6 +45,7 @@ public class ProfileAndFormsController {
     }
 
     @PostMapping("/fursonas/{fursonaId}/forms")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Add an alternate form / outfit tab to a fursona")
     public ApiResponse<FursonaAltForm> addForm(@AuthenticationPrincipal AuthPrincipal principal,
                                                @PathVariable Long fursonaId,
@@ -62,13 +69,25 @@ public class ProfileAndFormsController {
     }
 
     @GetMapping("/fursonas/{fursonaId}/forms")
-    public ApiResponse<List<FursonaAltForm>> listForms(@PathVariable Long fursonaId) {
+    public ApiResponse<List<FursonaAltForm>> listForms(@AuthenticationPrincipal AuthPrincipal principal,
+                                                       @PathVariable Long fursonaId) {
+        Fursona fursona = fursonaMapper.selectById(fursonaId);
+        if (fursona == null || fursona.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+        }
+        if (abacPolicyEngine != null) {
+            abacPolicyEngine.assertCanView(
+                    principal == null ? null : principal.userId(),
+                    principal == null ? null : principal.role(),
+                    fursona.getOwnerUserId(), fursona.getVisibility(), "APPROVED");
+        }
         return ApiResponse.ok(formMapper.selectList(new LambdaQueryWrapper<FursonaAltForm>()
                 .eq(FursonaAltForm::getFursonaId, fursonaId)
                 .orderByAsc(FursonaAltForm::getSortOrder)));
     }
 
     @PutMapping("/me")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Update current user's profile showcase (pinned artworks, badges, accent color)")
     public ApiResponse<UserProfileShowcase> updateMyShowcase(@AuthenticationPrincipal AuthPrincipal principal,
                                                              @RequestBody ShowcaseRequest req) {
@@ -98,7 +117,13 @@ public class ProfileAndFormsController {
         return ApiResponse.ok(showcaseMapper.selectById(userId));
     }
 
-    public record FormRequest(@NotBlank String formName, String description, Long refMediaId, int sortOrder) {}
-    public record ShowcaseRequest(Long featuredFursonaId, List<Long> pinnedArtworkIds,
-                                  List<String> pinnedBadgeCodes, Long bannerMediaId, String themeAccentHex) {}
+    public record FormRequest(@NotBlank @Size(max = 100) String formName,
+                              @Size(max = 1000) String description,
+                              Long refMediaId,
+                              int sortOrder) {}
+    public record ShowcaseRequest(Long featuredFursonaId,
+                                  @Size(max = 6) List<Long> pinnedArtworkIds,
+                                  @Size(max = 10) List<@Size(max = 48) String> pinnedBadgeCodes,
+                                  Long bannerMediaId,
+                                  @Size(max = 7) String themeAccentHex) {}
 }
