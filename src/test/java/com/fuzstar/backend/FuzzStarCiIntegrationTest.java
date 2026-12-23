@@ -134,6 +134,9 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private com.fuzstar.backend.security.auth.EmailTemplateService emailTemplateService;
 
+    @Autowired
+    private List<com.fuzstar.backend.identity.sms.SmsVerificationGateway> smsGateways;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -781,5 +784,19 @@ class FuzzStarCiIntegrationTest {
         assertThat(growthAndPointsService.listLevels()).anyMatch(l -> l.getLevelNo() == 99);
         growthAndPointsService.deleteLevel(99);
         assertThat(growthAndPointsService.listLevels()).noneMatch(l -> l.getLevelNo() == 99);
+    }
+
+    @Test
+    void v21SmsProvidersAndDynamicConfigShouldWorkOnPostgres() {
+        assertThat(configService.getBoolean("sms.dry_run.enabled")).isTrue();
+        assertThat(configService.getString("sms.aliyun.endpoint")).startsWith("https://");
+        assertThat(configService.getString("sms.aliyun_dypns.endpoint")).startsWith("https://");
+        assertThat(configService.getString("sms.smsbao.endpoint")).startsWith("https://");
+        assertThat(configService.getString("sms.tencent.endpoint")).startsWith("https://");
+
+        List<String> names = smsGateways.stream()
+                .map(com.fuzstar.backend.identity.sms.SmsVerificationGateway::providerName)
+                .toList();
+        assertThat(names).contains("DISABLED", "ALIYUN_SMS", "ALIYUN_DYPNS", "SMSBAO", "TENCENT_SMS");
     }
 }

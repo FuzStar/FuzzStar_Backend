@@ -7,4 +7,12 @@ package com.fuzstar.backend.identity.sms;
 public interface SmsVerificationGateway {
     String providerName();
     void sendCode(String phoneNumber, String otpCode);
+
+    default boolean isConfigured() {
+        return false;
+    }
+
+    default boolean supportsExternalVerify() {
+        return false;
+    }
 }
