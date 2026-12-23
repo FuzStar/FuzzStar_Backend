@@ -73,9 +73,14 @@ public class PiiProtectionService {
         if (ciphertext == null || ciphertext.isEmpty() || !ciphertext.startsWith(PREFIX)) {
             return ciphertext;
         }
-        byte[] packed = Base64.getUrlDecoder().decode(ciphertext.substring(PREFIX.length()));
+        byte[] packed;
+        try {
+            packed = Base64.getUrlDecoder().decode(ciphertext.substring(PREFIX.length()));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Corrupt PII ciphertext", e);
+        }
         if (packed.length <= IV_LEN) {
-            throw new IllegalArgumentException("Corrupt PII ciphertext");
+            throw new IllegalStateException("Corrupt PII ciphertext");
         }
         try {
             return tryDecrypt(packed, primaryKey);

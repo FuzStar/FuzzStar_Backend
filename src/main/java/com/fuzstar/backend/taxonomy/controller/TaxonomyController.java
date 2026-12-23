@@ -1,6 +1,7 @@
 package com.fuzstar.backend.taxonomy.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.taxonomy.model.SpeciesNode;
 import com.fuzstar.backend.taxonomy.model.TagAlias;
 import com.fuzstar.backend.taxonomy.service.TaxonomyService;
@@ -8,6 +9,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -51,21 +54,22 @@ public class TaxonomyController {
     }
 
     @PostMapping("/api/v1/taxonomy/normalize")
+    @RateLimit(configKey = "ratelimit.default_per_minute")
     @Operation(summary = "Normalize tag list via configured aliases")
     public ApiResponse<List<String>> normalize(@RequestBody List<String> tags) {
         return ApiResponse.ok(taxonomyService.normalizeTags(tags));
     }
 
     public record CreateSpeciesRequest(
-            @NotBlank String slug,
-            @NotBlank String name,
+            @NotBlank @Pattern(regexp = "^[a-zA-Z0-9_-]{2,80}$") String slug,
+            @NotBlank @Size(max = 80) String name,
             Long parentId,
-            List<String> aliases,
-            String description
+            @Size(max = 20) List<@Size(max = 64) String> aliases,
+            @Size(max = 2000) String description
     ) {}
 
     public record UpsertAliasRequest(
-            @NotBlank String alias,
-            @NotBlank String canonicalTag
+            @NotBlank @Size(max = 64) String alias,
+            @NotBlank @Size(max = 64) String canonicalTag
     ) {}
 }

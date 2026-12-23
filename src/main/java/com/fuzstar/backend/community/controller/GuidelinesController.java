@@ -1,6 +1,7 @@
 package com.fuzstar.backend.community.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.community.mapper.CommunityGuidelineMapper;
 import com.fuzstar.backend.community.mapper.GuidelineAckMapper;
@@ -73,6 +74,9 @@ public class GuidelinesController {
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<CommunityGuideline> publish(@Valid @RequestBody PublishGuidelineRequest req,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
+        guidelineMapper.update(null, new LambdaUpdateWrapper<CommunityGuideline>()
+                .eq(CommunityGuideline::getActive, true)
+                .set(CommunityGuideline::getActive, false));
         CommunityGuideline g = new CommunityGuideline();
         g.setVersion(req.version().trim());
         g.setTitle(req.title().trim());

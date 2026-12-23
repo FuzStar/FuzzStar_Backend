@@ -15,6 +15,8 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,10 +39,12 @@ public class JwkKeyManager implements JWKSource<SecurityContext> {
     private static final int GCM_IV_LEN = 12;
     private static final int GCM_TAG_BITS = 128;
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Logger log = LoggerFactory.getLogger(JwkKeyManager.class);
 
     private final IdpJwkKeyMapper jwkMapper;
     private final DynamicConfigService configService;
     private final SecretKeySpec masterKey;
+    private final SecretKeySpec previousMasterKey;
 
     private volatile JWK activeSigningKey;
     private volatile Map<String, JWK> verificationKeys = Map.of();
@@ -51,6 +55,8 @@ public class JwkKeyManager implements JWKSource<SecurityContext> {
         this.jwkMapper = jwkMapper;
         this.configService = configService;
         this.masterKey = deriveAesKey(props.getJwkMasterKey());
+        String prev = props.getJwkMasterPreviousKey();
+        this.previousMasterKey = (prev == null || prev.isBlank()) ? null : deriveAesKey(prev);
     }
 
     public synchronized JWK getActiveSigningKey() {
@@ -148,7 +154,28 @@ public class JwkKeyManager implements JWKSource<SecurityContext> {
         JWK active = null;
         for (IdpJwkKey row : rows) {
             try {
-                JWK parsed = JWK.parse(decrypt(row.getEncryptedPrivateJwk()));
+                String plaintext;
+                boolean decryptedWithPrevious = false;
+                try {
+                    plaintext = decryptWith(masterKey, row.getEncryptedPrivateJwk());
+                } catch (Exception primaryFailure) {
+                    if (previousMasterKey == null) {
+                        throw primaryFailure;
+                    }
+                    plaintext = decryptWith(previousMasterKey, row.getEncryptedPrivateJwk());
+                    decryptedWithPrevious = true;
+                }
+                if (decryptedWithPrevious) {
+                    // Transparently re-encrypt with the current master key during rotation.
+                    try {
+                        row.setEncryptedPrivateJwk(encrypt(plaintext));
+                        jwkMapper.updateById(row);
+                    } catch (Exception reencryptFailure) {
+                        log.warn("Failed to re-encrypt JWK kid={} with current master key: {}",
+                                row.getKid(), reencryptFailure.getMessage());
+                    }
+                }
+                JWK parsed = JWK.parse(plaintext);
                 map.put(row.getKid(), parsed);
                 if ("ACTIVE".equals(row.getStatus()) && active == null) {
                     active = parsed;
@@ -217,13 +244,16 @@ public class JwkKeyManager implements JWKSource<SecurityContext> {
         }
     }
 
-    private String decrypt(String encoded) {
+    private String decryptWith(SecretKeySpec key, String encoded) {
         try {
             byte[] combined = Base64.getDecoder().decode(encoded);
+            if (combined.length < GCM_IV_LEN + GCM_TAG_BITS / 8) {
+                throw new IllegalArgumentException("Ciphertext too short");
+            }
             byte[] iv = Arrays.copyOfRange(combined, 0, GCM_IV_LEN);
             byte[] ct = Arrays.copyOfRange(combined, GCM_IV_LEN, combined.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, masterKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
             return new String(cipher.doFinal(ct), StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new IllegalStateException("JWK decryption failed", e);

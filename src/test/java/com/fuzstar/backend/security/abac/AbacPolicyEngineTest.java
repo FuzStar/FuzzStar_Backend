@@ -33,5 +33,10 @@ class AbacPolicyEngineTest {
 
         when(followMapper.isFollowing(5L, 1L)).thenReturn(true);
         assertThat(engine.canView(5L, "USER", 1L, "FOLLOWERS_ONLY", "APPROVED")).isTrue();
+
+        // Unknown/malformed visibility values must fail closed
+        when(blockMapper.isBlockedEitherWay(6L, 1L)).thenReturn(false);
+        assertThat(engine.canView(6L, "USER", 1L, "PRIVTE", "APPROVED")).isFalse();
+        assertThat(engine.canView(6L, "USER", 1L, null, "APPROVED")).isFalse();
     }
 }

@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
 import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
 import com.fuzstar.backend.platform.model.FursonaAltForm;
@@ -26,16 +28,28 @@ public class ProfileAndFormsController {
 
     private final FursonaAltFormMapper formMapper;
     private final UserProfileShowcaseMapper showcaseMapper;
+    private final FursonaMapper fursonaMapper;
 
     public ProfileAndFormsController(FursonaAltFormMapper formMapper,
-                                     UserProfileShowcaseMapper showcaseMapper) {
+                                     UserProfileShowcaseMapper showcaseMapper,
+                                     FursonaMapper fursonaMapper) {
         this.formMapper = formMapper;
         this.showcaseMapper = showcaseMapper;
+        this.fursonaMapper = fursonaMapper;
     }
 
     @PostMapping("/fursonas/{fursonaId}/forms")
     @Operation(summary = "Add an alternate form / outfit tab to a fursona")
-    public ApiResponse<FursonaAltForm> addForm(@PathVariable Long fursonaId, @Valid @RequestBody FormRequest req) {
+    public ApiResponse<FursonaAltForm> addForm(@AuthenticationPrincipal AuthPrincipal principal,
+                                               @PathVariable Long fursonaId,
+                                               @Valid @RequestBody FormRequest req) {
+        Fursona fursona = fursonaMapper.selectById(fursonaId);
+        if (fursona == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+        }
+        if (!fursona.getOwnerUserId().equals(principal.userId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Only the fursona owner can add alternate forms");
+        }
         FursonaAltForm form = new FursonaAltForm();
         form.setFursonaId(fursonaId);
         form.setFormName(req.formName().trim());

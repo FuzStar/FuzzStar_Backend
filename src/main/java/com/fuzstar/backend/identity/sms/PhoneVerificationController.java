@@ -1,8 +1,10 @@
 package com.fuzstar.backend.identity.sms;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
@@ -13,7 +15,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -34,6 +38,9 @@ public class PhoneVerificationController {
     private static final String PREFIX = "fs:sms:otp:";
     private static final String COOLDOWN_PREFIX = "fs:sms:cd:";
     private static final String ATTEMPT_PREFIX = "fs:sms:att:";
+    private static final DefaultRedisScript<Long> CONSUME_IF_EQUALS = new DefaultRedisScript<>(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 else return 0 end",
+            Long.class);
 
     private final DynamicConfigService configService;
     private final Map<String, SmsVerificationGateway> gateways;
@@ -52,6 +59,7 @@ public class PhoneVerificationController {
     }
 
     @PostMapping("/send-otp")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Send SMS binding OTP via configured identity.sms.provider")
     public ApiResponse<Void> sendOtp(@Valid @RequestBody SendPhoneOtpRequest req,
                                      @AuthenticationPrincipal AuthPrincipal principal) {
@@ -82,6 +90,7 @@ public class PhoneVerificationController {
     }
 
     @PostMapping("/bind")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Verify SMS OTP and bind phone_hash only (no plaintext phone stored)")
     public ApiResponse<Void> bind(@Valid @RequestBody BindPhoneRequest req,
                                   @AuthenticationPrincipal AuthPrincipal principal) {
@@ -97,26 +106,33 @@ public class PhoneVerificationController {
             redis.delete(attKey);
             throw new BusinessException(ErrorCode.OTP_INVALID, "Too many failed verification attempts");
         }
-        String expected = redis.opsForValue().get(key);
         String supplied = req.otpCode() == null ? "" : req.otpCode().trim();
-        boolean matches = expected != null && supplied.length() <= 16
-                && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                HashUtils.sha256Hex(supplied).getBytes(StandardCharsets.UTF_8));
-        if (!matches) {
+        if (supplied.isEmpty() || supplied.length() > 16) {
             throw new BusinessException(ErrorCode.OTP_INVALID);
         }
         User u = userMapper.selectById(principal.userId());
         if (u == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
         }
+        Long boundElsewhere = userMapper.selectCount(new LambdaQueryWrapper<User>()
+                .eq(User::getPhoneHash, phoneHash)
+                .ne(User::getId, principal.userId())
+                .isNull(User::getDeletedAt));
+        if (boundElsewhere != null && boundElsewhere > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "This phone number is already bound to another account");
+        }
+        Long consumed = redis.execute(CONSUME_IF_EQUALS, List.of(key), HashUtils.sha256Hex(supplied));
+        if (consumed == null || consumed != 1L) {
+            throw new BusinessException(ErrorCode.OTP_INVALID);
+        }
         u.setPhoneHash(phoneHash);
         u.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(u);
-        redis.delete(key);
         redis.delete(attKey);
         return ApiResponse.ok();
     }
 
     public record SendPhoneOtpRequest(@NotBlank @Pattern(regexp = "^[0-9+\\-]{6,20}$") String phone) {}
-    public record BindPhoneRequest(@NotBlank @Pattern(regexp = "^[0-9+\\-]{6,20}$") String phone, @NotBlank String otpCode) {}
+    public record BindPhoneRequest(@NotBlank @Pattern(regexp = "^[0-9+\\-]{6,20}$") String phone,
+                                   @NotBlank @Size(max = 16) String otpCode) {}
 }

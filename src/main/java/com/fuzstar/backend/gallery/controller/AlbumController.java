@@ -11,6 +11,7 @@ import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Album;
 import com.fuzstar.backend.gallery.model.AlbumArtwork;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +38,8 @@ public class AlbumController {
     private final ArtworkMapper artworkMapper;
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public AlbumController(AlbumMapper albumMapper,
                            AlbumArtworkMapper albumArtworkMapper,
@@ -54,13 +58,20 @@ public class AlbumController {
     @Operation(summary = "Create a photography/artwork album")
     public ApiResponse<Album> create(@Valid @RequestBody AlbumRequest req,
                                      @AuthenticationPrincipal AuthPrincipal principal) {
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid album visibility");
+        }
+        if (req.coverMediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.coverMediaId());
+        }
         Album a = new Album();
         a.setOwnerUserId(principal.userId());
         a.setTitle(safety.sanitizePlainText(req.title()));
         a.setDescription(safety.sanitizeMarkdownText(req.description()));
         a.setConventionId(req.conventionId());
         a.setCoverMediaId(req.coverMediaId());
-        a.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        a.setVisibility(visibility);
         OffsetDateTime now = OffsetDateTime.now();
         a.setCreatedAt(now);
         a.setUpdatedAt(now);
@@ -99,7 +110,8 @@ public class AlbumController {
                                 .in(Artwork::getId, artworkIds)
                                 .isNull(Artwork::getDeletedAt))
                         .stream()
-                        .filter(art -> abac.canView(viewerId, role, art.getAuthorUserId(), art.getVisibility(), art.getModerationStatus()))
+                        .filter(art -> abac.canViewArtwork(viewerId, role, art.getAuthorUserId(), art.getVisibility(),
+                                art.getModerationStatus(), art.getPublishStatus()))
                         .toList();
         return ApiResponse.ok(Map.of("album", a, "artworks", artworks));
     }
@@ -114,7 +126,14 @@ public class AlbumController {
         if (art == null || art.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
-        abac.assertCanView(principal.userId(), principal.role(), art.getAuthorUserId(), art.getVisibility(), art.getModerationStatus());
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), art.getAuthorUserId(), art.getVisibility(),
+                art.getModerationStatus(), art.getPublishStatus());
+        AlbumArtwork existing = albumArtworkMapper.selectOne(new LambdaQueryWrapper<AlbumArtwork>()
+                .eq(AlbumArtwork::getAlbumId, a.getId())
+                .eq(AlbumArtwork::getArtworkId, art.getId()));
+        if (existing != null) {
+            return ApiResponse.ok(existing);
+        }
         AlbumArtwork link = new AlbumArtwork();
         link.setAlbumId(a.getId());
         link.setArtworkId(art.getId());

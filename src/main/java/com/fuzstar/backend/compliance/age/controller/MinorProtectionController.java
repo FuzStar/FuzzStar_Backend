@@ -1,6 +1,7 @@
 package com.fuzstar.backend.compliance.age.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.compliance.age.model.UserAgeProfile;
 import com.fuzstar.backend.compliance.age.service.MinorProtectionService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -10,6 +11,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -41,6 +44,7 @@ public class MinorProtectionController {
     }
 
     @PostMapping("/declare-birth")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Declare birth year and month (locked after submission)")
     public ApiResponse<Map<String, Object>> declareBirth(@AuthenticationPrincipal AuthPrincipal principal,
                                                          @Valid @RequestBody DeclareBirthRequest req) {
@@ -49,6 +53,7 @@ public class MinorProtectionController {
     }
 
     @PostMapping("/teen-mode/enable")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Enable teen mode protected by an independent guardian PIN")
     public ApiResponse<Map<String, Object>> enableTeenMode(@AuthenticationPrincipal AuthPrincipal principal,
                                                            @Valid @RequestBody TeenModeRequest req) {
@@ -57,6 +62,7 @@ public class MinorProtectionController {
     }
 
     @PostMapping("/teen-mode/disable")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Disable teen mode using the guardian PIN")
     public ApiResponse<Map<String, Object>> disableTeenMode(@AuthenticationPrincipal AuthPrincipal principal,
                                                             @Valid @RequestBody TeenModeRequest req) {
@@ -66,6 +72,7 @@ public class MinorProtectionController {
 
     @PostMapping("/admin/{userId}/mark-minor")
     @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Moderator override to mark an account as MINOR_VERIFIED")
     public ApiResponse<Map<String, Object>> markMinor(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @PathVariable Long userId,
@@ -74,7 +81,8 @@ public class MinorProtectionController {
         return ApiResponse.ok(Map.of("userId", userId, "ageTier", p.getAgeTier()));
     }
 
-    public record DeclareBirthRequest(@Min(1900) int birthYear, @Min(1) @Max(12) int birthMonth, String proofToken) {}
-    public record TeenModeRequest(@NotBlank String guardianPin) {}
-    public record MarkMinorRequest(String reason) {}
+    public record DeclareBirthRequest(@Min(1900) int birthYear, @Min(1) @Max(12) int birthMonth,
+                                      @Size(max = 512) String proofToken) {}
+    public record TeenModeRequest(@NotBlank @Pattern(regexp = "^\\d{4,6}$") String guardianPin) {}
+    public record MarkMinorRequest(@Size(max = 1000) String reason) {}
 }

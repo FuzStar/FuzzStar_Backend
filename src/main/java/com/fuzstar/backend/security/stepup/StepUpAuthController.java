@@ -5,6 +5,8 @@ import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,7 +27,7 @@ public class StepUpAuthController {
     @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.USER_OR_IP)
     @Operation(summary = "Re-authenticate (password or TOTP) to unlock sensitive operations for a short window")
     public ApiResponse<Map<String, Object>> verify(@AuthenticationPrincipal AuthPrincipal principal,
-                                                   @RequestBody StepUpRequest req) {
+                                                   @Valid @RequestBody StepUpRequest req) {
         return ApiResponse.ok(stepUpAuthService.verifyAndGrant(
                 principal.userId(),
                 req == null ? null : req.password(),
@@ -38,5 +40,5 @@ public class StepUpAuthController {
         return ApiResponse.ok(Map.of("active", stepUpAuthService.hasValidStepUp(principal.userId())));
     }
 
-    public record StepUpRequest(String password, String totpCode) {}
+    public record StepUpRequest(@Size(max = 256) String password, @Size(max = 64) String totpCode) {}
 }

@@ -34,13 +34,25 @@ public class TaxonomyService {
         if (!cleanSlug.matches("^[a-z0-9_-]{2,80}$")) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid species slug");
         }
+        String cleanName = name.trim();
+        if (cleanName.isEmpty() || cleanName.length() > 80) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid species name");
+        }
+        List<String> cleanAliases = aliases == null ? List.of() : aliases.stream()
+                .filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+        if (cleanAliases.size() > 20 || cleanAliases.stream().anyMatch(a -> a.length() > 64)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid species aliases");
+        }
+        String cleanDescription = description == null ? "" : description.trim();
+        if (cleanDescription.length() > 2000) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Species description too long");
+        }
         SpeciesNode node = new SpeciesNode();
         node.setSlug(cleanSlug);
-        node.setName(name.trim());
+        node.setName(cleanName);
         node.setParentId(parentId);
-        node.setAliases(aliases == null ? List.of() : aliases.stream()
-                .filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList());
-        node.setDescription(description == null ? "" : description.trim());
+        node.setAliases(cleanAliases);
+        node.setDescription(cleanDescription);
         node.setEnabled(true);
         node.setCreatedAt(OffsetDateTime.now());
         speciesMapper.insert(node);
@@ -57,6 +69,9 @@ public class TaxonomyService {
         String cleanCanonical = canonicalTag.trim().toLowerCase(Locale.ROOT);
         if (cleanAlias.isEmpty() || cleanCanonical.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Alias and canonicalTag must not be blank");
+        }
+        if (cleanAlias.length() > 64 || cleanCanonical.length() > 64) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Alias and canonicalTag must be at most 64 characters");
         }
         TagAlias existing = tagAliasMapper.selectOne(new LambdaQueryWrapper<TagAlias>()
                 .eq(TagAlias::getAlias, cleanAlias));
@@ -77,6 +92,9 @@ public class TaxonomyService {
         if (rawTags == null || rawTags.isEmpty()) {
             return List.of();
         }
+        if (rawTags.size() > 100) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tags to normalize");
+        }
         Map<String, String> aliasMap = new HashMap<>();
         for (TagAlias ta : listAliases()) {
             aliasMap.put(ta.getAlias().toLowerCase(Locale.ROOT), ta.getCanonicalTag());
@@ -85,6 +103,9 @@ public class TaxonomyService {
         Set<String> seen = new LinkedHashSet<>();
         for (String t : rawTags) {
             if (t == null || t.isBlank()) continue;
+            if (t.length() > 64) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
+            }
             String key = t.trim().toLowerCase(Locale.ROOT);
             String mapped = aliasMap.getOrDefault(key, key);
             if (seen.add(mapped)) {

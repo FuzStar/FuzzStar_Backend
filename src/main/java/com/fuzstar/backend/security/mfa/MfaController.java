@@ -3,6 +3,7 @@ package com.fuzstar.backend.security.mfa;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
@@ -11,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,12 +46,19 @@ public class MfaController {
     }
 
     @PostMapping("/mfa/totp/setup")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Generate a new TOTP secret and otpauth:// URI")
-    public ApiResponse<Map<String, Object>> setup(@AuthenticationPrincipal AuthPrincipal principal) {
+    public ApiResponse<Map<String, Object>> setup(@Valid @RequestBody(required = false) StepUpRequest req,
+                                                  @AuthenticationPrincipal AuthPrincipal principal) {
+        if (mfaService.isTotpEnabled(principal.userId())) {
+            // Rebinding an existing authenticator must never be possible with a bearer token alone.
+            requireStepUp(principal, req);
+        }
         return ApiResponse.ok(mfaService.setupTotp(principal.userId(), principal.username()));
     }
 
     @PostMapping("/mfa/totp/enable")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Verify TOTP code, enable 2FA, and issue 25-character emergency recovery codes")
     public ApiResponse<Map<String, Object>> enable(@Valid @RequestBody CodeRequest req,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
@@ -57,6 +66,7 @@ public class MfaController {
     }
 
     @PostMapping("/mfa/totp/disable")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Disable TOTP 2FA using a TOTP code or 25-character emergency recovery code")
     public ApiResponse<Void> disable(@Valid @RequestBody CodeRequest req,
                                      @AuthenticationPrincipal AuthPrincipal principal) {
@@ -65,26 +75,33 @@ public class MfaController {
     }
 
     @PostMapping("/recovery-codes/regenerate")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Generate a fresh batch of 25-character emergency recovery codes (supports step-up verification)")
     public ApiResponse<List<String>> regenerateRecoveryCodes(
-            @RequestBody(required = false) StepUpRequest req,
+            @Valid @RequestBody(required = false) StepUpRequest req,
             @AuthenticationPrincipal AuthPrincipal principal) {
-        boolean stepUp = configService != null && configService.getBoolean("auth.step_up.enabled");
-        if (stepUp && userMapper != null && passwordEncoder != null) {
-            boolean verified = false;
-            if (req != null && req.totpCode() != null && !req.totpCode().isBlank()) {
-                verified = mfaService.verifyLoginCode(principal.userId(), req.totpCode());
-            } else if (req != null && req.password() != null && !req.password().isBlank()) {
-                User u = userMapper.selectById(principal.userId());
-                verified = u != null && u.getPasswordHash() != null
-                        && passwordEncoder.matches(req.password(), u.getPasswordHash());
-            }
-            if (!verified) {
-                throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
-                        "Step-up verification required (password or TOTP code)");
-            }
+        boolean stepUpRequired = configService == null || configService.getBoolean("auth.step_up.enabled");
+        if (stepUpRequired) {
+            requireStepUp(principal, req);
         }
         return ApiResponse.ok(recoveryCodeService.regenerateBatch(principal.userId()));
+    }
+
+    private void requireStepUp(AuthPrincipal principal, StepUpRequest req) {
+        boolean verified = false;
+        if (req != null && req.totpCode() != null && !req.totpCode().isBlank()) {
+            verified = mfaService.verifyLoginCode(principal.userId(), req.totpCode());
+        }
+        if (!verified && req != null && req.password() != null && !req.password().isBlank()
+                && userMapper != null && passwordEncoder != null) {
+            User u = userMapper.selectById(principal.userId());
+            verified = u != null && u.getPasswordHash() != null
+                    && passwordEncoder.matches(req.password(), u.getPasswordHash());
+        }
+        if (!verified) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
+                    "Step-up verification required (password or TOTP/recovery code)");
+        }
     }
 
     @GetMapping("/recovery-codes/status")
@@ -94,6 +111,7 @@ public class MfaController {
     }
 
     @PostMapping("/recovery-codes/verify")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Verify and consume a single-use 25-character emergency recovery code")
     public ApiResponse<Map<String, Boolean>> verifyRecoveryCode(@Valid @RequestBody CodeRequest req,
                                                                 @AuthenticationPrincipal AuthPrincipal principal) {
@@ -104,6 +122,6 @@ public class MfaController {
         return ApiResponse.ok(Map.of("verified", true));
     }
 
-    public record CodeRequest(@NotBlank String code) {}
-    public record StepUpRequest(String password, String totpCode) {}
+    public record CodeRequest(@NotBlank @Size(max = 64) String code) {}
+    public record StepUpRequest(@Size(max = 128) String password, @Size(max = 64) String totpCode) {}
 }

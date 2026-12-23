@@ -75,6 +75,7 @@ public class ShareCardController {
                 .eq(Artwork::getAuthorUserId, u.getId())
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
+                .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .orderByDesc(Artwork::getPublishedAt)
                 .last("LIMIT 4"));

@@ -44,15 +44,17 @@ class ClubsProvenanceAndI18nTest {
         clubs.joinClub(10L, 2L);
         assertThat(club.getMemberCount()).isEqualTo(2);
 
-        ArtExchangeEvent ev = clubs.createExchangeEvent("Winter Trade", "Cozy", OffsetDateTime.now(), OffsetDateTime.now().plusDays(14), 1L);
+        ArtExchangeEvent ev = clubs.createExchangeEvent("Winter Trade", "Cozy", OffsetDateTime.now(), OffsetDateTime.now().plusDays(14), 1L, "ADMIN");
         assertThat(ev.getStatus()).isEqualTo("OPEN");
 
         ProvenanceAndI18nService prov = new ProvenanceAndI18nService(provMapper, transMapper, cfg);
         when(provMapper.selectOne(any())).thenReturn(null);
-        ArtworkProvenanceRecord v1 = prov.appendProvenance(77L, "abc123", List.of(1L), "Sketch", 1L);
+        String sha1 = "a".repeat(64);
+        String sha2 = "b".repeat(64);
+        ArtworkProvenanceRecord v1 = prov.appendProvenance(77L, sha1, List.of(1L), "Sketch", 1L);
         assertThat(v1.getVersionNo()).isEqualTo(1);
         when(provMapper.selectOne(any())).thenReturn(v1);
-        ArtworkProvenanceRecord v2 = prov.appendProvenance(77L, "def456", List.of(1L, 2L), "Final", 1L);
+        ArtworkProvenanceRecord v2 = prov.appendProvenance(77L, sha2, List.of(1L, 2L), "Final", 1L);
         assertThat(v2.getPrevHash()).isEqualTo(v1.getEntryHash());
 
         when(provMapper.selectList(any())).thenReturn(List.of(v1, v2));

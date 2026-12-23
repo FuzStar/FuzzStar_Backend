@@ -10,13 +10,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 
 @Service
@@ -27,6 +28,11 @@ public class EmailOtpService {
     private static final String ATTEMPT_PREFIX = "fs:otp:att:";
     private static final Set<String> PURPOSES = Set.of(
             "REGISTER", "LOGIN", "DELETE_ACCOUNT", "UNBAN_VERIFY", "PASSWORD_RESET");
+    private static final DefaultRedisScript<Long> CONSUME_OTP_SCRIPT = new DefaultRedisScript<>(
+            "local v = redis.call('GET', KEYS[1]) "
+                    + "if not v then return 0 end "
+                    + "if v == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 end "
+                    + "return 0", Long.class);
 
     private final StringRedisTemplate redis;
     private final DynamicConfigService configService;
@@ -100,15 +106,14 @@ public class EmailOtpService {
             throw new BusinessException(ErrorCode.OTP_INVALID, "Too many failed OTP attempts");
         }
 
-        String expectedHash = redis.opsForValue().get(otpKey);
         String supplied = code == null ? "" : code.trim();
-        boolean matches = expectedHash != null && supplied.length() <= 16
-                && MessageDigest.isEqual(expectedHash.getBytes(StandardCharsets.UTF_8),
-                HashUtils.sha256Hex(supplied).getBytes(StandardCharsets.UTF_8));
-        if (!matches) {
+        boolean validShape = supplied.length() <= 16;
+        Long consumed = validShape
+                ? redis.execute(CONSUME_OTP_SCRIPT, List.of(otpKey), HashUtils.sha256Hex(supplied))
+                : 0L;
+        if (!Long.valueOf(1L).equals(consumed)) {
             throw new BusinessException(ErrorCode.OTP_INVALID);
         }
-        redis.delete(otpKey);
         redis.delete(attKey);
     }
 

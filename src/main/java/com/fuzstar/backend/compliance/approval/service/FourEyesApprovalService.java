@@ -44,6 +44,10 @@ public class FourEyesApprovalService {
         OffsetDateTime now = OffsetDateTime.now();
 
         AdminApprovalRequest req = new AdminApprovalRequest();
+        if (actionType == null || actionType.isBlank() || targetType == null || targetType.isBlank()
+                || targetId == null || targetId.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "actionType, targetType and targetId are required");
+        }
         req.setActionType(actionType.trim().toUpperCase());
         req.setTargetType(targetType.trim().toUpperCase());
         req.setTargetId(targetId.trim());
@@ -69,7 +73,7 @@ public class FourEyesApprovalService {
                 .orderByDesc(AdminApprovalRequest::getCreatedAt));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public AdminApprovalRequest approve(Long id, Long reviewerId, String note) {
         AdminApprovalRequest req = loadPendingOrThrow(id);
         if (reviewerId.equals(req.getRequestedBy())) {
@@ -88,7 +92,7 @@ public class FourEyesApprovalService {
         return req;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public AdminApprovalRequest reject(Long id, Long reviewerId, String note) {
         AdminApprovalRequest req = loadPendingOrThrow(id);
         if (reviewerId.equals(req.getRequestedBy())) {

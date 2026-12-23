@@ -30,18 +30,47 @@ public class AbacPolicyEngine {
         if (viewerId != null && blockMapper.isBlockedEitherWay(viewerId, ownerId)) {
             return false;
         }
+        if ("PUBLIC".equals(visibility)) {
+            return true;
+        }
         if ("PRIVATE".equals(visibility)) {
             return false;
         }
         if ("FOLLOWERS_ONLY".equals(visibility)) {
             return viewerId != null && followMapper.isFollowing(viewerId, ownerId);
         }
-        return true;
+        // Unknown or malformed visibility values must fail closed.
+        return false;
     }
 
     public void assertCanView(Long viewerId, String viewerRole, Long ownerId, String visibility, String moderationStatus) {
         if (!canView(viewerId, viewerRole, ownerId, visibility, moderationStatus)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to view this resource");
+        }
+    }
+
+    /**
+     * Artwork visibility additionally requires publishStatus == PUBLISHED for everyone except
+     * the author and administrative/moderator roles (drafts and scheduled posts must not leak).
+     */
+    public boolean canViewArtwork(Long viewerId, String viewerRole, Long ownerId, String visibility,
+                                  String moderationStatus, String publishStatus) {
+        if (viewerId != null && viewerId.equals(ownerId)) {
+            return true;
+        }
+        if ("ADMIN".equals(viewerRole) || "MODERATOR".equals(viewerRole)) {
+            return true;
+        }
+        if (!"PUBLISHED".equals(publishStatus)) {
+            return false;
+        }
+        return canView(viewerId, viewerRole, ownerId, visibility, moderationStatus);
+    }
+
+    public void assertCanViewArtwork(Long viewerId, String viewerRole, Long ownerId, String visibility,
+                                     String moderationStatus, String publishStatus) {
+        if (!canViewArtwork(viewerId, viewerRole, ownerId, visibility, moderationStatus, publishStatus)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to view this artwork");
         }
     }
 

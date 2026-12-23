@@ -20,10 +20,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmParameters;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -37,6 +42,7 @@ import java.util.*;
 public class WebAuthnService {
     private static final String REG_CHAL_PREFIX = "fs:wa:reg:";
     private static final String LOGIN_CHAL_PREFIX = "fs:wa:login:";
+    private static final int MAX_PASSKEYS_PER_USER = 10;
 
     private final UserWebauthnCredentialMapper credentialMapper;
     private final UserMapper userMapper;
@@ -98,23 +104,45 @@ public class WebAuthnService {
                                                              String label) {
         assertEnabled();
         String expected = redis.opsForValue().get(REG_CHAL_PREFIX + userId);
-        if (expected == null || !MessageDigest.isEqual(
+        if (expected == null || challenge == null || !MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
-                (challenge == null ? "" : challenge).getBytes(StandardCharsets.UTF_8))) {
+                challenge.getBytes(StandardCharsets.UTF_8))) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired WebAuthn registration challenge");
         }
+        if (credentialId == null || credentialId.isBlank() || credentialId.trim().length() > 512) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid WebAuthn credential id");
+        }
+        String cleanCredentialId = credentialId.trim();
         String alg = (algorithm == null || algorithm.isBlank()) ? "ES256" : algorithm.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("ES256", "RS256").contains(alg)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported WebAuthn algorithm: " + alg);
         }
-        // Validate SPKI public key bytes
+        if (publicKeySpkiB64 == null || publicKeySpkiB64.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Missing WebAuthn public key");
+        }
         parsePublicKey(publicKeySpkiB64, alg);
+        String cleanLabel = label == null || label.isBlank() ? "Passkey" : label.trim();
+        if (cleanLabel.length() > 80) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Passkey label is too long");
+        }
+        Long existingCount = credentialMapper.selectCount(new LambdaQueryWrapper<UserWebauthnCredential>()
+                .eq(UserWebauthnCredential::getUserId, userId));
+        if (existingCount != null && existingCount >= MAX_PASSKEYS_PER_USER) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many passkeys registered for this account");
+        }
+        UserWebauthnCredential duplicate = credentialMapper.selectOne(new LambdaQueryWrapper<UserWebauthnCredential>()
+                .eq(UserWebauthnCredential::getCredentialId, cleanCredentialId));
+        if (duplicate != null) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Passkey credential is already registered");
+        }
+        if (!Boolean.TRUE.equals(redis.delete(REG_CHAL_PREFIX + userId))) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "WebAuthn registration challenge already used");
+        }
 
-        redis.delete(REG_CHAL_PREFIX + userId);
         UserWebauthnCredential cred = new UserWebauthnCredential();
         cred.setUserId(userId);
-        cred.setCredentialId(credentialId.trim());
-        cred.setLabel(label == null || label.isBlank() ? "Passkey" : label.trim());
+        cred.setCredentialId(cleanCredentialId);
+        cred.setLabel(cleanLabel);
         cred.setPublicKeySpkiB64(publicKeySpkiB64.trim());
         cred.setAlgorithm(alg);
         cred.setSignCount(0L);
@@ -133,20 +161,22 @@ public class WebAuthnService {
         String challenge = HashUtils.randomToken(32);
         int ttl = getChallengeTtl();
         String chalHash = HashUtils.sha256Hex(challenge);
-        redis.opsForValue().set(LOGIN_CHAL_PREFIX + chalHash,
-                identifier == null ? "" : identifier.trim().toLowerCase(Locale.ROOT),
-                Duration.ofSeconds(ttl));
-        List<String> allowCredentialIds = List.of();
+        User u = null;
         if (identifier != null && !identifier.isBlank()) {
             String norm = identifier.trim();
-            User u = norm.contains("@")
+            u = norm.contains("@")
                     ? userMapper.findByEmailActive(norm.toLowerCase(Locale.ROOT))
                     : userMapper.findByUsernameActive(norm);
-            if (u != null) {
-                allowCredentialIds = credentialMapper.selectList(new LambdaQueryWrapper<UserWebauthnCredential>()
-                                .eq(UserWebauthnCredential::getUserId, u.getId()))
-                        .stream().map(UserWebauthnCredential::getCredentialId).toList();
-            }
+        }
+        // Bind a named-account challenge to that account. Discoverable/usernameless logins use an empty binding
+        // and are matched by the credential id during verification.
+        String binding = u == null ? "" : String.valueOf(u.getId());
+        redis.opsForValue().set(LOGIN_CHAL_PREFIX + chalHash, binding, Duration.ofSeconds(ttl));
+        List<String> allowCredentialIds = List.of();
+        if (u != null) {
+            allowCredentialIds = credentialMapper.selectList(new LambdaQueryWrapper<UserWebauthnCredential>()
+                            .eq(UserWebauthnCredential::getUserId, u.getId()))
+                    .stream().map(UserWebauthnCredential::getCredentialId).toList();
         }
         return Map.of(
                 "challenge", challenge,
@@ -160,30 +190,85 @@ public class WebAuthnService {
                                                               String clientDataJsonB64,
                                                               String authenticatorDataB64,
                                                               String signatureB64,
-                                                              long newSignCount,
                                                               String userAgent) {
         assertEnabled();
+        if (credentialId == null || credentialId.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Missing passkey credential id");
+        }
         UserWebauthnCredential cred = credentialMapper.selectOne(new LambdaQueryWrapper<UserWebauthnCredential>()
-                .eq(UserWebauthnCredential::getCredentialId, credentialId));
+                .eq(UserWebauthnCredential::getCredentialId, credentialId.trim()));
         if (cred == null) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Unknown passkey credential");
         }
-        byte[] clientDataBytes = Base64.getUrlDecoder().decode(clientDataJsonB64);
-        String challenge;
+
+        byte[] clientDataBytes;
+        byte[] authDataBytes;
+        byte[] sigBytes;
         try {
-            JsonNode clientData = jsonMapper.readTree(new String(clientDataBytes, StandardCharsets.UTF_8));
-            challenge = clientData.path("challenge").asString("");
+            clientDataBytes = Base64.getUrlDecoder().decode(clientDataJsonB64);
+            authDataBytes = Base64.getUrlDecoder().decode(authenticatorDataB64);
+            sigBytes = Base64.getUrlDecoder().decode(signatureB64);
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed WebAuthn assertion encoding");
+        }
+
+        JsonNode clientData;
+        try {
+            clientData = jsonMapper.readTree(new String(clientDataBytes, StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed clientDataJSON");
         }
+        if (clientData == null || !clientData.isObject()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed clientDataJSON");
+        }
+        String type = clientData.path("type").isString() ? clientData.path("type").asString("") : "";
+        if (!"webauthn.get".equals(type)) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Invalid WebAuthn assertion type");
+        }
+        String challenge = clientData.path("challenge").isString() ? clientData.path("challenge").asString("") : "";
+        if (challenge.isBlank()) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "Missing WebAuthn challenge");
+        }
+        String rpId = configService.getString("auth.webauthn.rp_id");
+        String origin = clientData.path("origin").isString() ? clientData.path("origin").asString("") : "";
+        if (!isAllowedOrigin(origin, rpId)) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "WebAuthn origin mismatch");
+        }
+        if (authDataBytes.length < 37) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed authenticatorData");
+        }
+        byte[] rpIdHash;
+        try {
+            rpIdHash = MessageDigest.getInstance("SHA-256").digest(rpId.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Unable to verify WebAuthn relying party");
+        }
+        if (!MessageDigest.isEqual(Arrays.copyOfRange(authDataBytes, 0, 32), rpIdHash)) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "WebAuthn RP ID mismatch");
+        }
+        int flags = authDataBytes[32] & 0xFF;
+        if ((flags & 0x01) == 0) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "WebAuthn user presence flag missing");
+        }
+        long authSignCount = ((long) (authDataBytes[33] & 0xFF) << 24)
+                | ((long) (authDataBytes[34] & 0xFF) << 16)
+                | ((long) (authDataBytes[35] & 0xFF) << 8)
+                | (authDataBytes[36] & 0xFF);
+
         String chalKey = LOGIN_CHAL_PREFIX + HashUtils.sha256Hex(challenge);
-        if (!Boolean.TRUE.equals(redis.hasKey(chalKey))) {
+        String boundUserId = redis.opsForValue().get(chalKey);
+        if (boundUserId == null) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "WebAuthn login challenge expired or invalid");
+        }
+        if (!boundUserId.isBlank() && !boundUserId.equals(String.valueOf(cred.getUserId()))) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "WebAuthn challenge does not belong to this credential");
+        }
+        // Consume the challenge atomically before signature verification so one assertion cannot be replayed.
+        if (!Boolean.TRUE.equals(redis.delete(chalKey))) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "WebAuthn login challenge already used");
         }
 
         // Verify signature over authenticatorData || SHA-256(clientDataJSON)
-        byte[] authDataBytes = Base64.getUrlDecoder().decode(authenticatorDataB64);
-        byte[] sigBytes = Base64.getUrlDecoder().decode(signatureB64);
         try {
             byte[] clientHash = MessageDigest.getInstance("SHA-256").digest(clientDataBytes);
             byte[] signedPayload = new byte[authDataBytes.length + clientHash.length];
@@ -206,12 +291,11 @@ public class WebAuthnService {
 
         // Monotonic signCount anti-clone check (when either stored or new count > 0)
         long currentCount = cred.getSignCount() == null ? 0L : cred.getSignCount();
-        if ((currentCount > 0 || newSignCount > 0) && newSignCount <= currentCount) {
+        if ((currentCount > 0 || authSignCount > 0) && authSignCount <= currentCount) {
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED, "Passkey signCount regression detected");
         }
 
-        redis.delete(chalKey);
-        cred.setSignCount(newSignCount);
+        cred.setSignCount(authSignCount);
         cred.setLastUsedAt(OffsetDateTime.now());
         credentialMapper.updateById(cred);
 
@@ -253,11 +337,60 @@ public class WebAuthnService {
         credentialMapper.deleteById(id);
     }
 
+    private boolean isAllowedOrigin(String origin, String rpId) {
+        if (origin == null || origin.isBlank() || rpId == null || rpId.isBlank()) {
+            return false;
+        }
+        String normalized = origin.trim().toLowerCase(Locale.ROOT);
+        String rp = rpId.trim().toLowerCase(Locale.ROOT);
+        if (("https://" + rp).equals(normalized)) {
+            return true;
+        }
+        if (("localhost".equals(rp) || "127.0.0.1".equals(rp))
+                && normalized.matches("^http://(localhost|127\\.0\\.0\\.1)(:\\d{1,5})?$")) {
+            return true;
+        }
+        try {
+            List<String> allowed = configService.getCsvList("auth.cors.allowed_origins");
+            if (allowed != null) {
+                for (String candidate : allowed) {
+                    if (candidate != null && normalized.equals(candidate.trim().toLowerCase(Locale.ROOT))) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Missing CORS config should not widen allowed origins.
+        }
+        return false;
+    }
+
     private PublicKey parsePublicKey(String spkiB64, String alg) {
         try {
             byte[] der = Base64.getDecoder().decode(spkiB64.trim());
             KeyFactory kf = KeyFactory.getInstance("RS256".equals(alg) ? "RSA" : "EC");
-            return kf.generatePublic(new X509EncodedKeySpec(der));
+            PublicKey key = kf.generatePublic(new X509EncodedKeySpec(der));
+            if ("RS256".equals(alg)) {
+                if (!(key instanceof RSAPublicKey rsa) || rsa.getModulus().bitLength() < 2048) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "RS256 public key must be at least 2048 bits");
+                }
+            } else {
+                if (!(key instanceof ECPublicKey ec)) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "ES256 public key must use P-256");
+                }
+                AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
+                params.init(new ECGenParameterSpec("secp256r1"));
+                ECParameterSpec p256 = params.getParameterSpec(ECParameterSpec.class);
+                if (!p256.getCurve().equals(ec.getParams().getCurve())
+                        || !p256.getGenerator().equals(ec.getParams().getGenerator())
+                        || !p256.getOrder().equals(ec.getParams().getOrder())
+                        || p256.getCofactor() != ec.getParams().getCofactor()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "ES256 public key must use P-256");
+                }
+            }
+            return key;
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid SPKI public key for " + alg);
         }

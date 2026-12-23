@@ -49,6 +49,7 @@ public class PostgresSearchGateway implements SearchEngineGateway {
         return artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
+                .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .eq(kind != null && !kind.isBlank(), Artwork::getKind, kind)
                 .and(query != null && !query.isBlank(), w -> w.like(Artwork::getTitle, query)

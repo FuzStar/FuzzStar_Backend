@@ -7,6 +7,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,6 +40,8 @@ public class WorldController {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public WorldController(WorldMapper worldMapper,
                            WorldFursonaMapper worldFursonaMapper,
@@ -58,15 +62,31 @@ public class WorldController {
     @Operation(summary = "Create a lore world / universe")
     public ApiResponse<World> create(@Valid @RequestBody CreateWorldRequest req,
                                      @AuthenticationPrincipal AuthPrincipal principal) {
+        String visibility = req.visibility() == null ? "PUBLIC" : req.visibility();
+        if (!List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid world visibility");
+        }
+        if (req.coverMediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.coverMediaId());
+        }
+        String slug = req.slug().trim().toLowerCase();
+        if (!slug.matches("^[a-z0-9][a-z0-9-]{1,62}$")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid world slug");
+        }
+        if (worldMapper.selectCount(new LambdaQueryWrapper<World>()
+                .eq(World::getSlug, slug)
+                .isNull(World::getDeletedAt)) > 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "World slug already exists");
+        }
         World w = new World();
         w.setOwnerUserId(principal.userId());
-        w.setSlug(req.slug().trim().toLowerCase());
+        w.setSlug(slug);
         w.setName(safety.sanitizePlainText(req.name()));
         w.setSummary(safety.sanitizePlainText(req.summary()));
         w.setLoreMarkdown(safety.sanitizeMarkdownText(req.loreMarkdown()));
         w.setRulesMarkdown(safety.sanitizeMarkdownText(req.rulesMarkdown()));
         w.setCoverMediaId(req.coverMediaId());
-        w.setVisibility(req.visibility() == null ? "PUBLIC" : req.visibility());
+        w.setVisibility(visibility);
         OffsetDateTime now = OffsetDateTime.now();
         w.setCreatedAt(now);
         w.setUpdatedAt(now);
@@ -99,8 +119,14 @@ public class WorldController {
         abac.assertCanView(viewerId, role, w.getOwnerUserId(), w.getVisibility(), "APPROVED");
         List<WorldFursona> links = worldFursonaMapper.selectList(new LambdaQueryWrapper<WorldFursona>()
                 .eq(WorldFursona::getWorldId, w.getId())
-                .eq(WorldFursona::getStatus, "APPROVED"));
-        return ApiResponse.ok(Map.of("world", w, "members", links));
+                .eq(WorldFursona::getStatus, "APPROVED")
+                .last("LIMIT 200"));
+        List<WorldFursona> visibleMembers = links.stream().filter(link -> {
+            Fursona f = fursonaMapper.selectById(link.getFursonaId());
+            return f != null && f.getDeletedAt() == null
+                    && abac.canView(viewerId, role, f.getOwnerUserId(), f.getVisibility(), "APPROVED");
+        }).toList();
+        return ApiResponse.ok(Map.of("world", w, "members", visibleMembers));
     }
 
     @PostMapping("/{worldId}/fursonas")
@@ -119,8 +145,16 @@ public class WorldController {
         if (f == null || f.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
         }
+        if ("PRIVATE".equals(f.getVisibility()) || "FOLLOWERS_ONLY".equals(f.getVisibility())) {
+            abac.assertCanView(principal.userId(), principal.role(), f.getOwnerUserId(), f.getVisibility(), "APPROVED");
+        }
         abac.assertNotBlocked(principal.userId(), f.getOwnerUserId());
-
+        WorldFursona existing = worldFursonaMapper.selectOne(new LambdaQueryWrapper<WorldFursona>()
+                .eq(WorldFursona::getWorldId, worldId)
+                .eq(WorldFursona::getFursonaId, f.getId()));
+        if (existing != null) {
+            return ApiResponse.ok(existing);
+        }
         String status = f.getOwnerUserId().equals(principal.userId()) ? "APPROVED" : "PENDING";
         WorldFursona wf = new WorldFursona();
         wf.setWorldId(worldId);
@@ -146,6 +180,9 @@ public class WorldController {
         WorldFursona wf = worldFursonaMapper.selectById(memberId);
         if (wf == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "World member request not found");
+        }
+        if (!"PENDING".equals(wf.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "World member invite already reviewed");
         }
         Fursona f = fursonaMapper.selectById(wf.getFursonaId());
         if (f == null || !f.getOwnerUserId().equals(principal.userId())) {

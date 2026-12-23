@@ -1,6 +1,10 @@
 package com.fuzstar.backend.social.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.model.Notification;
 import com.fuzstar.backend.social.service.NotificationService;
@@ -24,14 +28,23 @@ public class NotificationController {
     private final NotificationService notificationService;
     @Autowired(required = false)
     private NotificationSseHub sseHub;
+    @Autowired(required = false)
+    private DynamicConfigService configService;
 
     public NotificationController(NotificationService notificationService) {
         this.notificationService = notificationService;
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Subscribe to real-time notification SSE stream")
     public SseEmitter stream(@AuthenticationPrincipal AuthPrincipal principal) {
+        if (sseHub == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Notification stream is unavailable");
+        }
+        if (configService != null && !configService.getBoolean("feature.sse_notifications.enabled")) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Notification stream is disabled");
+        }
         return sseHub.subscribe(principal.userId());
     }
 
@@ -49,12 +62,14 @@ public class NotificationController {
     }
 
     @PostMapping("/{id}/read")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Void> markRead(@PathVariable Long id, @AuthenticationPrincipal AuthPrincipal principal) {
         notificationService.markRead(id, principal.userId());
         return ApiResponse.ok();
     }
 
     @PostMapping("/read-all")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Map<String, Integer>> markAllRead(@AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(Map.of("updated", notificationService.markAllRead(principal.userId())));
     }

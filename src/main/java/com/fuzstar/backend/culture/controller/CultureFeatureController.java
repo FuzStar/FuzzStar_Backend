@@ -18,6 +18,7 @@ import com.fuzstar.backend.gallery.model.ArtworkFursuitTag;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
+import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.service.NotificationService;
@@ -26,6 +27,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -48,6 +50,8 @@ public class CultureFeatureController {
     private final AbacPolicyEngine abac;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MediaOwnershipGuard mediaOwnershipGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SensitiveWordSafetyAdapter safety;
 
     public CultureFeatureController(ArtworkMapper artworkMapper,
                                     ArtworkFursuitTagMapper fursuitTagMapper,
@@ -76,9 +80,14 @@ public class CultureFeatureController {
         if (artwork == null || artwork.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), artwork.getAuthorUserId(),
+                artwork.getVisibility(), artwork.getModerationStatus(), artwork.getPublishStatus());
         Fursuit suit = fursuitMapper.selectById(req.fursuitId());
         if (suit == null || suit.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Fursuit not found");
+        }
+        if ("PRIVATE".equals(suit.getVisibility()) || "FOLLOWERS_ONLY".equals(suit.getVisibility())) {
+            abac.assertCanView(principal.userId(), principal.role(), suit.getOwnerUserId(), suit.getVisibility(), "APPROVED");
         }
         abac.assertNotBlocked(principal.userId(), suit.getOwnerUserId());
 
@@ -117,6 +126,9 @@ public class CultureFeatureController {
         if (tag == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Fursuit tag not found");
         }
+        if (!"PENDING".equals(tag.getClaimStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Fursuit tag has already been reviewed");
+        }
         Fursuit suit = fursuitMapper.selectById(tag.getFursuitId());
         if (suit == null || !suit.getOwnerUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only fursuit owner can review this claim");
@@ -134,7 +146,17 @@ public class CultureFeatureController {
 
     @GetMapping("/api/v1/fursuits/{fursuitId}/tagged-artworks")
     @Operation(summary = "Return-photo wall of approved artworks tagged with a fursuit")
-    public ApiResponse<List<Artwork>> listTaggedArtworks(@PathVariable Long fursuitId) {
+    public ApiResponse<List<Artwork>> listTaggedArtworks(@PathVariable Long fursuitId,
+                                                         @AuthenticationPrincipal AuthPrincipal principal) {
+        Fursuit suit = fursuitMapper.selectById(fursuitId);
+        if (suit == null || suit.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursuit not found");
+        }
+        Long viewerId = principal == null ? null : principal.userId();
+        String role = principal == null ? null : principal.role();
+        if ("PRIVATE".equals(suit.getVisibility()) || "FOLLOWERS_ONLY".equals(suit.getVisibility())) {
+            abac.assertCanView(viewerId, role, suit.getOwnerUserId(), suit.getVisibility(), "APPROVED");
+        }
         List<Long> artworkIds = fursuitTagMapper.selectList(new LambdaQueryWrapper<ArtworkFursuitTag>()
                         .eq(ArtworkFursuitTag::getFursuitId, fursuitId)
                         .eq(ArtworkFursuitTag::getClaimStatus, "APPROVED")
@@ -148,6 +170,7 @@ public class CultureFeatureController {
                 .in(Artwork::getId, artworkIds)
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
+                .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .orderByDesc(Artwork::getId)));
     }
@@ -164,7 +187,8 @@ public class CultureFeatureController {
         if (!f.getOwnerUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this fursona");
         }
-        if (req.posX() < 0 || req.posX() > 1 || req.posY() < 0 || req.posY() > 1) {
+        if (!Double.isFinite(req.posX()) || !Double.isFinite(req.posY())
+                || req.posX() < 0 || req.posX() > 1 || req.posY() < 0 || req.posY() > 1) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Hotspot coordinates must be in [0, 1]");
         }
         if (req.colorHex() != null && !req.colorHex().isBlank()
@@ -177,8 +201,14 @@ public class CultureFeatureController {
         FursonaRefHotspot h = new FursonaRefHotspot();
         h.setFursonaId(fursonaId);
         h.setMediaId(req.mediaId());
-        h.setLabel(req.label().trim());
-        h.setNote(req.note() == null ? "" : req.note().trim());
+        String cleanLabel = req.label().trim();
+        String cleanNote = req.note() == null ? "" : req.note().trim();
+        if (safety != null) {
+            cleanLabel = safety.sanitizePlainText(cleanLabel);
+            cleanNote = safety.sanitizePlainText(cleanNote);
+        }
+        h.setLabel(cleanLabel);
+        h.setNote(cleanNote);
         h.setColorHex(req.colorHex() == null ? "" : req.colorHex().trim().toUpperCase());
         h.setPosX(req.posX());
         h.setPosY(req.posY());
@@ -190,7 +220,15 @@ public class CultureFeatureController {
 
     @GetMapping("/api/v1/fursonas/{fursonaId}/hotspots")
     public ApiResponse<List<FursonaRefHotspot>> listHotspots(@PathVariable Long fursonaId,
-                                                             @RequestParam(required = false) Long mediaId) {
+                                                             @RequestParam(required = false) Long mediaId,
+                                                             @AuthenticationPrincipal AuthPrincipal principal) {
+        Fursona f = fursonaMapper.selectById(fursonaId);
+        if (f == null || f.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+        }
+        Long viewerId = principal == null ? null : principal.userId();
+        String role = principal == null ? null : principal.role();
+        abac.assertCanView(viewerId, role, f.getOwnerUserId(), f.getVisibility(), "APPROVED");
         return ApiResponse.ok(hotspotMapper.selectList(new LambdaQueryWrapper<FursonaRefHotspot>()
                 .eq(FursonaRefHotspot::getFursonaId, fursonaId)
                 .eq(mediaId != null, FursonaRefHotspot::getMediaId, mediaId)
@@ -279,8 +317,8 @@ public class CultureFeatureController {
     public record ReviewClaimBody(@NotNull Boolean approve) {}
     public record CreateHotspotRequest(
             Long mediaId,
-            @NotBlank String label,
-            String note,
+            @NotBlank @Size(max = 100) String label,
+            @Size(max = 1000) String note,
             String colorHex,
             @NotNull Double posX,
             @NotNull Double posY,

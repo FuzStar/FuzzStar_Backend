@@ -1,6 +1,7 @@
 package com.fuzstar.backend.engagement.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.engagement.model.ConventionMeetup;
 import com.fuzstar.backend.engagement.model.ConventionPhotoSpot;
 import com.fuzstar.backend.engagement.service.CommunityInteractionService;
@@ -8,8 +9,12 @@ import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,6 +34,7 @@ public class CommunityInteractionController {
     }
 
     @PostMapping("/polls")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Create a community interest poll")
     public ApiResponse<Map<String, Object>> createPoll(@AuthenticationPrincipal AuthPrincipal principal,
                                                        @Valid @RequestBody PollRequest req) {
@@ -38,6 +44,7 @@ public class CommunityInteractionController {
     }
 
     @PostMapping("/polls/{pollId}/vote")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Void> vote(@AuthenticationPrincipal AuthPrincipal principal,
                                   @PathVariable Long pollId,
                                   @RequestParam Long optionId) {
@@ -51,6 +58,7 @@ public class CommunityInteractionController {
     }
 
     @PostMapping("/conventions/{conventionId}/photo-spots")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<ConventionPhotoSpot> addPhotoSpot(@AuthenticationPrincipal AuthPrincipal principal,
                                                          @PathVariable Long conventionId,
                                                          @Valid @RequestBody PhotoSpotRequest req) {
@@ -64,6 +72,7 @@ public class CommunityInteractionController {
     }
 
     @PostMapping("/conventions/{conventionId}/meetups")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<ConventionMeetup> createMeetup(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @PathVariable Long conventionId,
                                                       @Valid @RequestBody MeetupRequest req) {
@@ -77,6 +86,7 @@ public class CommunityInteractionController {
     }
 
     @PostMapping("/reactions/toggle")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Toggle a community reaction (PAW, SPARKLE, CAMERA, HUG, HEART, FIRE)")
     public ApiResponse<Map<String, Object>> toggleReaction(@AuthenticationPrincipal AuthPrincipal principal,
                                                            @Valid @RequestBody ReactionRequest req) {
@@ -89,10 +99,19 @@ public class CommunityInteractionController {
         return ApiResponse.ok(service.summarizeReactions(targetType, targetId));
     }
 
-    public record PollRequest(@NotBlank String title, String scopeType, Long scopeId,
-                              @NotNull List<String> options, Integer durationHours) {}
-    public record PhotoSpotRequest(@NotBlank String title, String locationHint, String lightingNote) {}
-    public record MeetupRequest(@NotBlank String title, @NotBlank String location, String themeNote,
+    public record PollRequest(@NotBlank @Size(max = 160) String title,
+                              @Pattern(regexp = "^(?i)(GLOBAL|ARTWORK|ANNOUNCEMENT)$") String scopeType,
+                              Long scopeId,
+                              @NotNull @Size(min = 2, max = 20) List<@NotBlank @Size(max = 120) String> options,
+                              @Min(1) @Max(720) Integer durationHours) {}
+    public record PhotoSpotRequest(@NotBlank @Size(max = 120) String title,
+                                   @Size(max = 200) String locationHint,
+                                   @Size(max = 200) String lightingNote) {}
+    public record MeetupRequest(@NotBlank @Size(max = 160) String title,
+                                @NotBlank @Size(max = 160) String location,
+                                @Size(max = 300) String themeNote,
                                 @NotNull OffsetDateTime meetAt) {}
-    public record ReactionRequest(@NotBlank String targetType, @NotNull Long targetId, @NotBlank String reactionCode) {}
+    public record ReactionRequest(@NotBlank @Pattern(regexp = "^(?i)(ARTWORK|COMMENT)$") String targetType,
+                                  @NotNull Long targetId,
+                                  @NotBlank @Size(max = 24) String reactionCode) {}
 }

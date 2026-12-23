@@ -108,7 +108,7 @@ public class AuthController {
     @RateLimit(configKey = "ratelimit.auth_per_minute", scope = RateLimit.Scope.IP)
     @Operation(summary = "Rotate refresh token (replay of old token revokes entire session family)")
     public ApiResponse<AuthService.TokenPairResponse> refresh(
-            @RequestBody(required = false) RefreshRequest req,
+            @Valid @RequestBody(required = false) RefreshRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
             HttpServletRequest request,
             HttpServletResponse response) {
@@ -124,7 +124,7 @@ public class AuthController {
     @Operation(summary = "Logout current session or all devices")
     public ApiResponse<Void> logout(
             @AuthenticationPrincipal AuthPrincipal principal,
-            @RequestBody(required = false) LogoutRequest req,
+            @Valid @RequestBody(required = false) LogoutRequest req,
             HttpServletRequest request,
             HttpServletResponse response) {
         String bodyToken = req == null ? null : req.refreshToken();
@@ -240,24 +240,30 @@ public class AuthController {
     }
 
     public record SendOtpRequest(
-            @NotBlank @Email String email,
+            @NotBlank @Email @Size(max = 160) String email,
             @NotBlank @Pattern(regexp = "REGISTER|LOGIN|DELETE_ACCOUNT|UNBAN_VERIFY|PASSWORD_RESET") String purpose
     ) {}
 
     public record RegisterRequest(
             @NotBlank @Pattern(regexp = "^[a-zA-Z0-9_]{3,32}$") String username,
             @Size(max = 64) String nickname,
-            @NotBlank @Email String email,
-            @NotBlank String password,
-            @NotBlank String otpCode,
-            String inviteCode
+            @NotBlank @Email @Size(max = 160) String email,
+            @NotBlank @Size(max = 256) String password,
+            @NotBlank @Size(max = 16) String otpCode,
+            @Size(max = 128) String inviteCode
     ) {}
 
-    public record PasswordLoginRequest(@NotBlank String identifier, @NotBlank String password) {}
-    public record MfaLoginRequest(@NotBlank String challengeToken, @NotBlank String code) {}
-    public record OtpLoginRequest(@NotBlank @Email String email, @NotBlank String otpCode) {}
-    public record RefreshRequest(String refreshToken) {}
-    public record LogoutRequest(String refreshToken, Boolean allDevices) {}
-    public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank String newPassword) {}
-    public record ResetPasswordRequest(@NotBlank @Email String email, @NotBlank String otpCode, @NotBlank String newPassword) {}
+    public record PasswordLoginRequest(@NotBlank @Size(max = 160) String identifier,
+                                       @NotBlank @Size(max = 256) String password) {}
+    public record MfaLoginRequest(@NotBlank @Size(max = 256) String challengeToken,
+                                  @NotBlank @Size(max = 64) String code) {}
+    public record OtpLoginRequest(@NotBlank @Email @Size(max = 160) String email,
+                                  @NotBlank @Size(max = 16) String otpCode) {}
+    public record RefreshRequest(@Size(max = 512) String refreshToken) {}
+    public record LogoutRequest(@Size(max = 512) String refreshToken, Boolean allDevices) {}
+    public record ChangePasswordRequest(@NotBlank @Size(max = 256) String currentPassword,
+                                        @NotBlank @Size(max = 256) String newPassword) {}
+    public record ResetPasswordRequest(@NotBlank @Email @Size(max = 160) String email,
+                                       @NotBlank @Size(max = 16) String otpCode,
+                                       @NotBlank @Size(max = 256) String newPassword) {}
 }

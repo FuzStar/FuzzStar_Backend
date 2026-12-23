@@ -5,6 +5,7 @@ import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -57,6 +59,7 @@ public class ContentAppealController {
 
     @PostMapping("/api/v1/appeals/content")
     @RequireFeature(configKey = "feature.content_appeal.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Submit a content moderation appeal with optional original-work proof mediaIds")
     public ApiResponse<ContentAppeal> submit(@Valid @RequestBody SubmitAppealRequest req,
                                              @AuthenticationPrincipal AuthPrincipal principal) {
@@ -120,6 +123,9 @@ public class ContentAppealController {
         if (appeal == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Appeal not found");
         }
+        if (!"PENDING".equals(appeal.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Appeal already reviewed");
+        }
         OffsetDateTime now = OffsetDateTime.now();
         String status = req.approve() ? "APPROVED" : "REJECTED";
         appeal.setStatus(status);
@@ -157,11 +163,11 @@ public class ContentAppealController {
     }
 
     public record SubmitAppealRequest(
-            @NotBlank String targetType,
+            @NotBlank @Size(max = 32) String targetType,
             @NotNull Long targetId,
-            @NotBlank String reason,
-            List<Long> proofMediaIds
+            @NotBlank @Size(max = 2000) String reason,
+            @Size(max = 10) List<Long> proofMediaIds
     ) {}
 
-    public record ReviewAppealRequest(@NotNull Boolean approve, String note) {}
+    public record ReviewAppealRequest(@NotNull Boolean approve, @Size(max = 2000) String note) {}
 }

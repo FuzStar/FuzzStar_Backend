@@ -27,13 +27,16 @@ import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.social.mapper.CommentMapper;
 import com.fuzstar.backend.social.mapper.UserMutedFilterMapper;
+import com.fuzstar.backend.social.model.Comment;
 import com.fuzstar.backend.social.model.UserMutedFilter;
 import com.fuzstar.backend.social.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -68,6 +71,8 @@ public class ArtworkController {
     private final FeedRankingRouter rankingRouter;
     @Autowired(required = false)
     private MediaOwnershipGuard mediaOwnershipGuard;
+    @Autowired(required = false)
+    private CommentMapper commentMapper;
 
     public ArtworkController(ArtworkMapper artworkMapper,
                              ArtworkFursonaTagMapper tagMapper,
@@ -146,7 +151,9 @@ public class ArtworkController {
         }
         String cleanTitle = safety.sanitizePlainText(req.title());
         String cleanDesc = safety.sanitizeMarkdownText(req.description());
-        ContentSafetyGateway.SafetyCheckResult check = safety.checkText(cleanTitle + " " + cleanDesc);
+        List<String> cleanedTags = normalizeTags(req.tags());
+        ContentSafetyGateway.SafetyCheckResult check = safety.checkText(
+                cleanTitle + " " + cleanDesc + " " + String.join(" ", cleanedTags));
         if (check.decision() == ContentSafetyGateway.Decision.BLOCK) {
             throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
         }
@@ -162,7 +169,7 @@ public class ArtworkController {
         a.setCreatorCredits(req.creatorCreditsJson() == null ? "[]" : req.creatorCreditsJson());
         a.setIsHumanCreatedDeclared(Boolean.TRUE.equals(req.humanCreatedDeclared()));
         a.setConventionId(req.conventionId());
-        a.setTags(req.tags() == null ? List.of() : req.tags());
+        a.setTags(cleanedTags);
         a.setVisibility(visibility);
         a.setModerationStatus(status);
         String pubStatus = req.publishStatus() == null ? "PUBLISHED" : req.publishStatus().trim().toUpperCase();
@@ -218,6 +225,12 @@ public class ArtworkController {
                 if (target == null || target.getDeletedAt() != null) {
                     continue;
                 }
+                if (!principal.userId().equals(target.getOwnerUserId())
+                        && ("PRIVATE".equals(target.getVisibility()) || "FOLLOWERS_ONLY".equals(target.getVisibility()))
+                        && !abac.canView(principal.userId(), principal.role(), target.getOwnerUserId(),
+                        target.getVisibility(), "APPROVED")) {
+                    continue;
+                }
                 abac.assertNotBlocked(principal.userId(), target.getOwnerUserId());
                 String claimStatus = resolveClaimStatus(principal.userId(), target.getOwnerUserId());
                 ArtworkFursonaTag tag = new ArtworkFursonaTag();
@@ -251,7 +264,8 @@ public class ArtworkController {
         }
         Long viewerId = principal == null ? null : principal.userId();
         String role = principal == null ? null : principal.role();
-        abac.assertCanView(viewerId, role, a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
+        abac.assertCanViewArtwork(viewerId, role, a.getAuthorUserId(), a.getVisibility(),
+                a.getModerationStatus(), a.getPublishStatus());
 
         List<Long> mediaIds = mediaMapper == null ? List.of() :
                 mediaMapper.selectList(new LambdaQueryWrapper<ArtworkMedia>()
@@ -272,7 +286,7 @@ public class ArtworkController {
     @PutMapping("/{id}")
     @RequireFeature(configKey = "feature.gallery.enabled", penaltyFeature = "CREATE_ARTWORK", blockWhenMuted = true)
     public ApiResponse<Artwork> update(@PathVariable Long id,
-                                       @RequestBody UpdateArtworkRequest req,
+                                       @Valid @RequestBody UpdateArtworkRequest req,
                                        @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(id);
         if (a == null || a.getDeletedAt() != null) {
@@ -281,10 +295,61 @@ public class ArtworkController {
         if (!a.getAuthorUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this artwork");
         }
-        if (req.title() != null && !req.title().isBlank()) a.setTitle(safety.sanitizePlainText(req.title()));
-        if (req.description() != null) a.setDescription(safety.sanitizeMarkdownText(req.description()));
+        if (req.visibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(req.visibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid artwork visibility");
+        }
+        if (req.creatorCreditsJson() != null && !req.creatorCreditsJson().isBlank()) {
+            try {
+                JsonNode credits = JSON_MAPPER.readTree(req.creatorCreditsJson().trim());
+                if (!credits.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be a JSON array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "creatorCreditsJson must be valid JSON");
+            }
+        }
+        boolean contentChanged = false;
+        if (req.title() != null && !req.title().isBlank()) {
+            String cleanTitle = safety.sanitizePlainText(req.title());
+            if (!cleanTitle.equals(a.getTitle())) contentChanged = true;
+            a.setTitle(cleanTitle);
+        }
+        if (req.description() != null) {
+            String cleanDesc = safety.sanitizeMarkdownText(req.description());
+            if (!cleanDesc.equals(a.getDescription())) contentChanged = true;
+            a.setDescription(cleanDesc);
+        }
         if (req.creatorCreditsJson() != null) a.setCreatorCredits(req.creatorCreditsJson());
-        if (req.tags() != null) a.setTags(req.tags());
+        if (req.tags() != null) {
+            List<String> normalizedTags = normalizeTags(req.tags());
+            if (!normalizedTags.equals(a.getTags())) contentChanged = true;
+            a.setTags(normalizedTags);
+        }
+        if (contentChanged) {
+            ContentSafetyGateway.SafetyCheckResult check = safety.checkText(
+                    a.getTitle() + " " + (a.getDescription() == null ? "" : a.getDescription())
+                            + " " + String.join(" ", a.getTags() == null ? List.of() : a.getTags()));
+            if (check.decision() == ContentSafetyGateway.Decision.BLOCK) {
+                throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
+            }
+            String modMode = configService.getString("moderation.mode");
+            if (check.decision() == ContentSafetyGateway.Decision.REVIEW
+                    || "REVIEW_THEN_POST".equals(modMode)) {
+                a.setModerationStatus("PENDING");
+                if (taskMapper != null) {
+                    ModerationTask task = new ModerationTask();
+                    task.setTargetType("ARTWORK");
+                    task.setTargetId(a.getId());
+                    task.setStatus("PENDING");
+                    task.setReason(check.reason() == null || check.reason().isBlank()
+                            ? "Post-edit re-review" : check.reason());
+                    task.setCreatedAt(OffsetDateTime.now());
+                    taskMapper.insert(task);
+                }
+            }
+        }
         if (req.visibility() != null) a.setVisibility(req.visibility());
         a.setUpdatedAt(OffsetDateTime.now());
         artworkMapper.updateById(a);
@@ -377,6 +442,9 @@ public class ArtworkController {
         if (tag == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Claim not found");
         }
+        if (!"PENDING".equals(tag.getClaimStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Claim has already been reviewed");
+        }
         Fursona f = fursonaMapper.selectById(tag.getFursonaId());
         if (f == null || !f.getOwnerUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only fursona owner can review this claim");
@@ -446,23 +514,61 @@ public class ArtworkController {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this artwork");
         }
         if (req.commentsDisabled() != null) a.setCommentsDisabled(req.commentsDisabled());
-        if (req.pinnedCommentId() != null) a.setPinnedCommentId(req.pinnedCommentId() <= 0 ? null : req.pinnedCommentId());
+        if (req.pinnedCommentId() != null) {
+            if (req.pinnedCommentId() <= 0) {
+                a.setPinnedCommentId(null);
+            } else {
+                if (commentMapper != null) {
+                    Comment pinned = commentMapper.selectById(req.pinnedCommentId());
+                    if (pinned == null || pinned.getDeletedAt() != null
+                            || !id.equals(pinned.getArtworkId())
+                            || !"APPROVED".equals(pinned.getModerationStatus())) {
+                        throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                                "Pinned comment must belong to this artwork and be visible");
+                    }
+                }
+                a.setPinnedCommentId(req.pinnedCommentId());
+            }
+        }
         a.setUpdatedAt(OffsetDateTime.now());
         artworkMapper.updateById(a);
         return ApiResponse.ok(a);
     }
 
+    private List<String> normalizeTags(List<String> tags) {
+        if (tags == null) {
+            return List.of();
+        }
+        if (tags.size() > 20) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tags");
+        }
+        List<String> cleaned = new java.util.ArrayList<>();
+        for (String raw : tags) {
+            if (raw == null || raw.isBlank()) continue;
+            String tag = safety.sanitizePlainText(raw.trim());
+            if (tag.isBlank()) continue;
+            if (tag.length() > 32) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
+            }
+            if (!cleaned.contains(tag)) cleaned.add(tag);
+        }
+        if (cleaned.size() > 20) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many tags");
+        }
+        return cleaned;
+    }
+
     public record CreateArtworkRequest(
             String kind,
-            @NotBlank String title,
-            String description,
-            String creatorCreditsJson,
+            @NotBlank @Size(max = 200) String title,
+            @Size(max = 10000) String description,
+            @Size(max = 4000) String creatorCreditsJson,
             @NotNull Boolean humanCreatedDeclared,
             Long conventionId,
-            List<String> tags,
+            @Size(max = 20) List<String> tags,
             String visibility,
-            List<Long> taggedFursonaIds,
-            List<Long> mediaIds,
+            @Size(max = 20) List<Long> taggedFursonaIds,
+            @Size(max = 30) List<Long> mediaIds,
             String publishStatus,
             OffsetDateTime scheduledPublishAt,
             String licenseCode,
@@ -479,10 +585,10 @@ public class ArtworkController {
     public record CommentSettingsRequest(Boolean commentsDisabled, Long pinnedCommentId) {}
 
     public record UpdateArtworkRequest(
-            String title,
-            String description,
-            String creatorCreditsJson,
-            List<String> tags,
+            @Size(max = 200) String title,
+            @Size(max = 10000) String description,
+            @Size(max = 4000) String creatorCreditsJson,
+            @Size(max = 20) List<String> tags,
             String visibility
     ) {}
 

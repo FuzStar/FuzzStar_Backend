@@ -56,6 +56,13 @@ public class OpsWebhookService {
     }
 
     public static void validateSafeUrl(String rawUrl) {
+        validateSafeUrl(rawUrl, false);
+    }
+
+    private static void validateSafeUrl(String rawUrl, boolean requireResolvable) {
+        if (rawUrl == null || rawUrl.isBlank() || rawUrl.trim().length() > 2048) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid webhook URL");
+        }
         URI uri;
         try {
             uri = URI.create(rawUrl.trim());
@@ -66,25 +73,90 @@ public class OpsWebhookService {
         if (!"https".equalsIgnoreCase(scheme)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Webhook URL must use HTTPS");
         }
+        if (uri.getUserInfo() != null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Webhook URL must not contain credentials");
+        }
+        if (uri.getPort() != -1 && (uri.getPort() < 1 || uri.getPort() > 65535)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid webhook port");
+        }
         String host = uri.getHost();
         if (host == null || host.isBlank()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Webhook URL missing host");
         }
         String lower = host.toLowerCase();
-        if (lower.equals("localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) {
+        if (lower.equals("localhost") || lower.endsWith(".local") || lower.endsWith(".internal")
+                || lower.endsWith(".localhost")) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Disallowed webhook target host");
         }
         try {
-            InetAddress addr = InetAddress.getByName(host);
-            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress()
-                    || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Private/loopback webhook targets are blocked");
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            for (InetAddress addr : addresses) {
+                if (isBlockedAddress(addr)) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Private/loopback webhook targets are blocked");
+                }
             }
         } catch (BusinessException e) {
             throw e;
-        } catch (Exception ignored) {
-            // Unresolvable host at registration time will fail safely on delivery
+        } catch (Exception e) {
+            if (requireResolvable) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Webhook target host could not be resolved");
+            }
+            // Unresolvable host at registration time will be re-validated on delivery.
         }
+    }
+
+    private static boolean isBlockedAddress(InetAddress addr) {
+        if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] bytes = addr.getAddress();
+        if (bytes.length == 4) {
+            int first = bytes[0] & 0xFF;
+            int second = bytes[1] & 0xFF;
+            int third = bytes[2] & 0xFF;
+            if (first == 0 || first == 10 || first == 127 || first >= 224) return true;
+            if (first == 100 && second >= 64 && second <= 127) return true; // 100.64.0.0/10 CGNAT
+            if (first == 169 && second == 254) return true;
+            if (first == 172 && second >= 16 && second <= 31) return true;
+            if (first == 192 && second == 168) return true;
+            if (first == 192 && second == 0 && (third == 0 || third == 2)) return true;
+            if (first == 198 && (second == 18 || second == 19)) return true;
+            if (first == 198 && second == 51 && third == 100) return true;
+            if (first == 203 && second == 0 && third == 113) return true;
+            return false;
+        }
+        if (bytes.length == 16) {
+            int first = bytes[0] & 0xFF;
+            if ((first & 0xFE) == 0xFC) return true; // fc00::/7 unique local
+            if (first == 0xFE && (bytes[1] & 0xC0) == 0x80) return true; // fe80::/10 link local
+            if (first == 0xFE && (bytes[1] & 0xC0) == 0xC0) return true; // fec0::/10 site local
+            if (first == 0xFF) return true; // multicast
+            // IPv4-mapped ::ffff:a.b.c.d
+            boolean mapped = true;
+            for (int i = 0; i < 10; i++) if (bytes[i] != 0) mapped = false;
+            if (mapped && bytes[10] == (byte) 0xFF && bytes[11] == (byte) 0xFF) {
+                byte[] v4 = new byte[]{bytes[12], bytes[13], bytes[14], bytes[15]};
+                try {
+                    return isBlockedAddress(InetAddress.getByAddress(v4));
+                } catch (Exception ignored) {
+                    return true;
+                }
+            }
+            // Block IPv6 transition prefixes that can embed private/loopback IPv4 addresses.
+            if (first == 0x00 && (bytes[1] & 0xFF) == 0x64
+                    && (bytes[2] & 0xFF) == 0xFF && (bytes[3] & 0xFF) == 0x9B) {
+                return true; // 64:ff9b::/96 NAT64
+            }
+            if (first == 0x20 && (bytes[1] & 0xFF) == 0x02) {
+                return true; // 2002::/16 6to4
+            }
+            if (first == 0x20 && (bytes[1] & 0xFF) == 0x01 && bytes[2] == 0 && bytes[3] == 0) {
+                return true; // 2001::/32 Teredo
+            }
+            return false;
+        }
+        return true;
     }
 
     public void dispatch(String eventType, Map<String, Object> payload) {
@@ -100,7 +172,7 @@ public class OpsWebhookService {
             }
             try {
                 // Re-validate DNS/IP right before delivery to mitigate DNS rebinding SSRF
-                validateSafeUrl(h.getTargetUrl());
+                validateSafeUrl(h.getTargetUrl(), true);
                 String body = jsonMapper.writeValueAsString(Map.of(
                         "event", eventType,
                         "timestamp", Instant.now().toString(),

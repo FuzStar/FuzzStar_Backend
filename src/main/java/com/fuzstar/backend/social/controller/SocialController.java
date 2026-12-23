@@ -70,6 +70,7 @@ public class SocialController {
 
     @PostMapping("/follows/{targetUserId}")
     @RequireFeature(configKey = "feature.social.enabled", penaltyFeature = "FOLLOW")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Void> follow(@PathVariable Long targetUserId, @AuthenticationPrincipal AuthPrincipal principal) {
         if (principal.userId().equals(targetUserId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot follow yourself");
@@ -89,13 +90,15 @@ public class SocialController {
 
     @PostMapping("/artworks/{artworkId}/like")
     @RequireFeature(configKey = "feature.social.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Transactional
     public ApiResponse<Void> like(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);
         if (a == null || a.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
-        abac.assertCanView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
+                a.getModerationStatus(), a.getPublishStatus());
         if (interactionMapper.insertLike(principal.userId(), artworkId) > 0) {
             interactionMapper.adjustLikeCount(artworkId, 1);
             notificationService.notifyUser(a.getAuthorUserId(), principal.userId(), "LIKE", "ARTWORK", artworkId, Map.of());
@@ -114,13 +117,15 @@ public class SocialController {
 
     @PostMapping("/artworks/{artworkId}/bookmark")
     @RequireFeature(configKey = "feature.social.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Transactional
     public ApiResponse<Void> bookmark(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);
         if (a == null || a.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
-        abac.assertCanView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus());
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
+                a.getModerationStatus(), a.getPublishStatus());
         if (interactionMapper.insertBookmark(principal.userId(), artworkId) > 0) {
             interactionMapper.adjustBookmarkCount(artworkId, 1);
         }
@@ -149,7 +154,8 @@ public class SocialController {
                 .in(Artwork::getId, ids)
                 .isNull(Artwork::getDeletedAt));
         return ApiResponse.ok(items.stream()
-                .filter(a -> abac.canView(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus()))
+                .filter(a -> abac.canViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(),
+                        a.getVisibility(), a.getModerationStatus(), a.getPublishStatus()))
                 .toList());
     }
 
@@ -168,6 +174,8 @@ public class SocialController {
         if (Boolean.TRUE.equals(a.getCommentsDisabled())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Comments are disabled for this artwork");
         }
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
+                a.getModerationStatus(), a.getPublishStatus());
         abac.assertNotBlocked(principal.userId(), a.getAuthorUserId());
         String clean = safety.sanitizePlainText(req.content());
         ContentSafetyGateway.SafetyCheckResult check = safety.checkText(clean);
@@ -180,8 +188,9 @@ public class SocialController {
 
         if (req.parentCommentId() != null) {
             Comment parent = commentMapper.selectById(req.parentCommentId());
-            if (parent == null || parent.getDeletedAt() != null || !artworkId.equals(parent.getArtworkId())) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Parent comment does not belong to this artwork");
+            if (parent == null || parent.getDeletedAt() != null || !artworkId.equals(parent.getArtworkId())
+                    || !"APPROVED".equals(parent.getModerationStatus())) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Parent comment does not belong to this artwork or is not visible");
             }
         }
         Comment c = new Comment();
@@ -228,7 +237,14 @@ public class SocialController {
     }
 
     @GetMapping("/artworks/{artworkId}/comments")
-    public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId) {
+    public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId,
+                                                   @AuthenticationPrincipal AuthPrincipal principal) {
+        Artwork a = artworkMapper.selectById(artworkId);
+        if (a == null || a.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+        }
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
+                a.getModerationStatus(), a.getPublishStatus());
         return ApiResponse.ok(commentMapper.selectList(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getArtworkId, artworkId)
                 .eq(Comment::getModerationStatus, "APPROVED")

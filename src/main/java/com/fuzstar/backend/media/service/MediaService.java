@@ -34,6 +34,8 @@ public class MediaService {
     private final ImageSafetyRouter imageSafetyRouter;
     @Autowired(required = false)
     private BlockedMediaHashMapper blockedMediaHashMapper;
+    @Autowired(required = false)
+    private MediaAccessGuard mediaAccessGuard;
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
@@ -153,8 +155,16 @@ public class MediaService {
         if (asset == null || asset.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Media not found");
         }
-        abac.assertCanView(viewerId, viewerRole, asset.getOwnerUserId(), "PUBLIC", asset.getModerationStatus());
+        if (mediaAccessGuard != null) {
+            mediaAccessGuard.assertCanView(asset, viewerId, viewerRole);
+        } else {
+            // Fallback for lightweight test constructions only; production always injects the guard.
+            abac.assertCanView(viewerId, viewerRole, asset.getOwnerUserId(), "PUBLIC", asset.getModerationStatus());
+        }
         int ttl = configService.getInt("media.presign_ttl_seconds");
+        if (ttl <= 0) {
+            ttl = 300;
+        }
         // Never expose permanent raw original URL to non-owners
         String displayUrl = storage.presignGet(asset.getDisplayKey(), ttl);
         String thumbUrl = storage.presignGet(asset.getThumbKey(), ttl);

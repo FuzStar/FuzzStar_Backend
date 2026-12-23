@@ -228,6 +228,9 @@ public class PenaltyService {
         if (appeal == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Appeal not found");
         }
+        if (!"PENDING".equals(appeal.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Appeal has already been reviewed");
+        }
         appeal.setStatus(approve ? "APPROVED" : "REJECTED");
         appeal.setReviewerId(reviewerId);
         appeal.setReviewNote(reviewNote == null ? "" : reviewNote);

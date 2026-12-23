@@ -5,10 +5,12 @@ import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.fursona.mapper.FursuitLogMapper;
 import com.fuzstar.backend.fursona.mapper.FursuitMapper;
 import com.fuzstar.backend.fursona.model.Fursuit;
 import com.fuzstar.backend.fursona.model.FursuitLog;
+import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -16,6 +18,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -45,6 +48,7 @@ public class FursuitLogController {
 
     @PostMapping
     @RequireFeature(configKey = "feature.fursuit.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Add a CARE_PRIVATE (owner-only) or OUTING_PUBLIC fursuit log entry")
     public ApiResponse<FursuitLog> addLog(@PathVariable Long fursuitId,
                                           @Valid @RequestBody CreateLogRequest req,
@@ -57,12 +61,18 @@ public class FursuitLogController {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only fursuit owner can add logs");
         }
         String type = "OUTING_PUBLIC".equalsIgnoreCase(req.logType()) ? "OUTING_PUBLIC" : "CARE_PRIVATE";
+        String safeTitle = safety.sanitizePlainText(req.title());
+        String safeContent = safety.sanitizeMarkdownText(req.content());
+        ContentSafetyGateway.SafetyCheckResult check = safety.checkText(safeTitle + " " + safeContent);
+        if (check != null && check.decision() == ContentSafetyGateway.Decision.BLOCK) {
+            throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
+        }
         FursuitLog entry = new FursuitLog();
         entry.setFursuitId(fursuitId);
         entry.setOwnerUserId(principal.userId());
         entry.setLogType(type);
-        entry.setTitle(safety.sanitizePlainText(req.title()));
-        entry.setContent(safety.sanitizeMarkdownText(req.content()));
+        entry.setTitle(safeTitle);
+        entry.setContent(safeContent);
         entry.setConventionId(req.conventionId());
         entry.setEventDate(req.eventDate() == null ? LocalDate.now() : req.eventDate());
         entry.setCreatedAt(OffsetDateTime.now());
@@ -89,5 +99,6 @@ public class FursuitLogController {
                 .orderByDesc(FursuitLog::getEventDate, FursuitLog::getCreatedAt)));
     }
 
-    public record CreateLogRequest(String logType, @NotBlank String title, String content, Long conventionId, LocalDate eventDate) {}
+    public record CreateLogRequest(String logType, @NotBlank @Size(max = 120) String title,
+                                   @Size(max = 5000) String content, Long conventionId, LocalDate eventDate) {}
 }

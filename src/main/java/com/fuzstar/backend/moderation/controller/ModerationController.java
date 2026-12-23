@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.media.mapper.MediaAssetMapper;
@@ -26,6 +27,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +73,7 @@ public class ModerationController {
     }
 
     @PostMapping("/api/v1/reports")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Submit a report (supports NSFW_VIOLATION, SUSPECTED_AI, ART_THEFT, DOXXING, COMMERCIAL_OR_TICKET_SPAM)")
     public ApiResponse<Report> createReport(@Valid @RequestBody CreateReportRequest req,
                                             @AuthenticationPrincipal AuthPrincipal principal) {
@@ -112,6 +115,9 @@ public class ModerationController {
         if (r == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Report not found");
         }
+        if (!"OPEN".equals(r.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Report has already been handled");
+        }
         r.setStatus(req.resolve() ? "RESOLVED" : "DISMISSED");
         r.setResolutionNote(req.note() == null ? "" : req.note());
         r.setHandledBy(principal.userId());
@@ -142,6 +148,9 @@ public class ModerationController {
         ModerationTask task = taskMapper.selectById(id);
         if (task == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Moderation task not found");
+        }
+        if (!"PENDING".equals(task.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Moderation task already reviewed");
         }
         String newStatus = req.approve() ? "APPROVED" : "REJECTED";
         task.setStatus(newStatus);
@@ -200,7 +209,11 @@ public class ModerationController {
         SensitiveWord sw = new SensitiveWord();
         sw.setWord(req.word().trim());
         sw.setCategory(req.category().trim().toUpperCase());
-        sw.setAction(req.action() == null ? "BLOCK" : req.action().trim().toUpperCase());
+        String action = req.action() == null ? "BLOCK" : req.action().trim().toUpperCase();
+        if (!Set.of("BLOCK", "REVIEW").contains(action)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid sensitive word action");
+        }
+        sw.setAction(action);
         sw.setEnabled(true);
         sw.setCreatedBy(principal.userId());
         sw.setCreatedAt(OffsetDateTime.now());
@@ -238,5 +251,7 @@ public class ModerationController {
 
     public record HandleReportRequest(@NotNull Boolean resolve, String note) {}
     public record ReviewTaskRequest(@NotNull Boolean approve, String note) {}
-    public record AddSensitiveWordRequest(@NotBlank String word, @NotBlank String category, String action) {}
+    public record AddSensitiveWordRequest(@NotBlank @Size(max = 100) String word,
+                                          @NotBlank @Size(max = 32) String category,
+                                          @Size(max = 16) String action) {}
 }

@@ -34,5 +34,13 @@ public class ProductionSecretGuard implements ApplicationRunner {
             throw new IllegalStateException(
                     "Production startup aborted: JWK_MASTER_KEY must be overridden with a >=32-character secret");
         }
+        if ("fuzzstar_dev_password".equals(env.getProperty("spring.datasource.password"))) {
+            throw new IllegalStateException(
+                    "Production startup aborted: DB_PASSWORD must be overridden from the development default");
+        }
+        if ("fuzzstar_secret_key".equals(env.getProperty("fuzzstar.bootstrap.s3.secret-key"))) {
+            throw new IllegalStateException(
+                    "Production startup aborted: S3_SECRET_KEY must be overridden from the development default");
+        }
     }
 }

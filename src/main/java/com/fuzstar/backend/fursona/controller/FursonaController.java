@@ -14,6 +14,7 @@ import com.fuzstar.backend.fursona.model.FursonaRelation;
 import com.fuzstar.backend.fursona.model.FursonaRevision;
 import com.fuzstar.backend.fursona.model.Fursuit;
 import com.fuzstar.backend.fursona.service.FursonaService;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -22,6 +23,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,6 +45,8 @@ public class FursonaController {
     private final AbacPolicyEngine abac;
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     private final SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public FursonaController(FursonaMapper fursonaMapper,
                              FursuitMapper fursuitMapper,
@@ -172,7 +177,7 @@ public class FursonaController {
         s.setFursonaId(req.fursonaId());
         s.setName(safety.sanitizePlainText(req.name()));
         s.setSuitType(suitType);
-        s.setMakerCredit(req.makerCreditJson());
+        s.setMakerCredit(validateJsonObjectOrArray(req.makerCreditJson(), "makerCreditJson"));
         s.setDebutDate(req.debutDate());
         s.setCareNotes(safety.sanitizeMarkdownText(req.careNotes()));
         s.setVisibility(visibility);
@@ -224,9 +229,13 @@ public class FursonaController {
 
     @PostMapping("/api/v1/fursonas/{id}/images")
     @RequireFeature(configKey = "feature.fursona.enabled", penaltyFeature = "UPLOAD_MEDIA", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<FursonaImage> addImage(@PathVariable Long id,
                                               @Valid @RequestBody AddFursonaImageRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
+        if (mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.mediaId());
+        }
         return ApiResponse.ok(fursonaService.addImage(id, principal.userId(), req.mediaId(), req.imageRole(), req.caption(), req.sortOrder()));
     }
 
@@ -240,6 +249,7 @@ public class FursonaController {
 
     @PostMapping("/api/v1/fursonas/{id}/relations")
     @RequireFeature(configKey = "feature.fursona.enabled", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<FursonaRelation> createRelation(@PathVariable Long id,
                                                        @Valid @RequestBody CreateRelationRequest req,
                                                        @AuthenticationPrincipal AuthPrincipal principal) {
@@ -275,10 +285,27 @@ public class FursonaController {
         if (!s.getOwnerUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Not owner of this fursuit");
         }
+        if (req.fursonaId() != null) {
+            Fursona linked = fursonaMapper.selectById(req.fursonaId());
+            if (linked == null || linked.getDeletedAt() != null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Linked fursona not found");
+            }
+            if (!principal.userId().equals(linked.getOwnerUserId())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Cannot link another user's fursona");
+            }
+        }
+        if (req.suitType() != null && !List.of("HEAD_ONLY", "PARTIAL", "FULLSUIT", "KIGURUMI").contains(req.suitType())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid suit type");
+        }
+        if (req.visibility() != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(req.visibility())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursuit visibility");
+        }
         if (req.name() != null && !req.name().isBlank()) s.setName(safety.sanitizePlainText(req.name()));
         if (req.fursonaId() != null) s.setFursonaId(req.fursonaId());
         if (req.suitType() != null) s.setSuitType(req.suitType());
-        if (req.makerCreditJson() != null) s.setMakerCredit(req.makerCreditJson());
+        if (req.makerCreditJson() != null) {
+            s.setMakerCredit(validateJsonObjectOrArray(req.makerCreditJson(), "makerCreditJson"));
+        }
         if (req.debutDate() != null) s.setDebutDate(req.debutDate());
         if (req.careNotes() != null) s.setCareNotes(safety.sanitizeMarkdownText(req.careNotes()));
         if (req.visibility() != null) s.setVisibility(req.visibility());
@@ -302,6 +329,23 @@ public class FursonaController {
         return ApiResponse.ok();
     }
 
+    private String validateJsonObjectOrArray(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = JSON_MAPPER.readTree(raw.trim());
+            if (!node.isObject() && !node.isArray()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " must be a JSON object or array");
+            }
+            return raw.trim();
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " must be valid JSON");
+        }
+    }
+
     public record UpdateFursonaRequest(
             String name, String species, String subSpecies, String genderLabel,
             String tagline, String loreMarkdown, String colorPaletteJson,
@@ -309,8 +353,10 @@ public class FursonaController {
             String designerCreditJson, String changeSummary
     ) {}
 
-    public record AddFursonaImageRequest(@NotNull Long mediaId, String imageRole, String caption, Integer sortOrder) {}
-    public record CreateRelationRequest(@NotNull Long targetFursonaId, @NotBlank String relationType, String description) {}
+    public record AddFursonaImageRequest(@NotNull Long mediaId, @Size(max = 32) String imageRole,
+                                         @Size(max = 300) String caption, Integer sortOrder) {}
+    public record CreateRelationRequest(@NotNull Long targetFursonaId, @NotBlank @Size(max = 32) String relationType,
+                                        @Size(max = 500) String description) {}
     public record ReviewRelationRequest(@NotNull Boolean approve) {}
 
     public record CreateFursonaRequest(

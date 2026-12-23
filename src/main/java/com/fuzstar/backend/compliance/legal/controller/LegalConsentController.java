@@ -1,6 +1,7 @@
 package com.fuzstar.backend.compliance.legal.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.compliance.legal.model.LegalDocument;
 import com.fuzstar.backend.compliance.legal.model.UserLegalConsent;
@@ -11,6 +12,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -50,6 +53,7 @@ public class LegalConsentController {
     }
 
     @PostMapping("/accept")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Record user consent for a specific legal document version")
     public ApiResponse<UserLegalConsent> accept(@AuthenticationPrincipal AuthPrincipal principal,
                                                 @Valid @RequestBody AcceptConsentRequest req,
@@ -61,6 +65,7 @@ public class LegalConsentController {
     }
 
     @PostMapping("/withdraw")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Withdraw consent for a specific legal document version")
     public ApiResponse<Void> withdraw(@AuthenticationPrincipal AuthPrincipal principal,
                                       @Valid @RequestBody AcceptConsentRequest req) {
@@ -70,6 +75,7 @@ public class LegalConsentController {
 
     @PostMapping("/admin/publish")
     @PreAuthorize("hasRole('ADMIN')")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Publish a new legal document version")
     public ApiResponse<LegalDocument> publish(@AuthenticationPrincipal AuthPrincipal principal,
                                               @Valid @RequestBody PublishDocumentRequest req) {
@@ -78,13 +84,14 @@ public class LegalConsentController {
                 Boolean.TRUE.equals(req.requireReconsent()), principal.userId()));
     }
 
-    public record AcceptConsentRequest(@NotBlank String docType, @NotBlank String version) {}
+    public record AcceptConsentRequest(@NotBlank @Pattern(regexp = "^[A-Za-z0-9_.-]{2,40}$") String docType,
+                                       @NotBlank @Size(max = 40) String version) {}
 
     public record PublishDocumentRequest(
-            @NotBlank String docType,
-            @NotBlank String version,
-            @NotBlank String title,
-            String contentMarkdown,
+            @NotBlank @Pattern(regexp = "^[A-Za-z0-9_.-]{2,40}$") String docType,
+            @NotBlank @Size(max = 40) String version,
+            @NotBlank @Size(max = 200) String title,
+            @Size(max = 200000) String contentMarkdown,
             Boolean requireReconsent
     ) {}
 }

@@ -141,15 +141,16 @@ public class MfaService {
 
     private boolean verifyTotpWithReplayGuard(Long userId, String plainSecret, String code) {
         long now = Instant.now().getEpochSecond();
-        if (!TotpUtil.verifyCode(plainSecret, code, now, 1)) {
+        long step = TotpUtil.matchStep(plainSecret, code, now, 1);
+        if (step < 0) {
             return false;
         }
         if (redis != null) {
-            long step = now / 30L;
             String key = TOTP_USED_PREFIX + userId + ":" + step;
-            Boolean fresh = redis.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(90));
+            // Keep the marker long enough to cover the whole +/-1 acceptance window.
+            Boolean fresh = redis.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(120));
             if (!Boolean.TRUE.equals(fresh)) {
-                return false; // Prevent 30s-window TOTP replay
+                return false; // Prevent TOTP replay across adjacent time-step windows
             }
         }
         return true;

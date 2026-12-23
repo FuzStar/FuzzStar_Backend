@@ -20,12 +20,14 @@ import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.social.service.NotificationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class FursonaService {
@@ -69,6 +71,45 @@ public class FursonaService {
                                       String colorPaletteJson, List<String> tags, String visibility,
                                       String watermarkPolicy, String designerCreditJson, String changeSummary) {
         Fursona f = requireOwned(id, ownerId);
+        if (visibility != null && !List.of("PUBLIC", "FOLLOWERS_ONLY", "PRIVATE").contains(visibility)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona visibility");
+        }
+        if (watermarkPolicy != null && !List.of("FORCE_ON", "DEFAULT_ON", "OFF").contains(watermarkPolicy)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid watermark policy");
+        }
+        if (colorPaletteJson != null) {
+            try {
+                JsonNode palette = jsonMapper.readTree(colorPaletteJson.trim());
+                if (!palette.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be a JSON array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "colorPaletteJson must be valid JSON");
+            }
+        }
+        if (designerCreditJson != null && !designerCreditJson.isBlank()) {
+            try {
+                JsonNode credit = jsonMapper.readTree(designerCreditJson.trim());
+                if (!credit.isObject() && !credit.isArray()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON object or array");
+                }
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "designerCreditJson must be valid JSON");
+            }
+        }
+        List<String> normalizedTags = tags == null ? null : tags.stream()
+                .filter(t -> t != null && !t.isBlank())
+                .map(String::trim)
+                .distinct()
+                .limit(20)
+                .toList();
+        if (normalizedTags != null && normalizedTags.stream().anyMatch(t -> t.length() > 32)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Tag too long");
+        }
         recordRevision(f, ownerId, changeSummary == null || changeSummary.isBlank() ? "Snapshot before v" + (f.getCurrentVersion() + 1) : changeSummary);
 
         if (name != null && !name.isBlank()) f.setName(safety.sanitizePlainText(name));
@@ -77,11 +118,11 @@ public class FursonaService {
         if (genderLabel != null) f.setGenderLabel(safety.sanitizePlainText(genderLabel));
         if (tagline != null) f.setTagline(safety.sanitizePlainText(tagline));
         if (loreMarkdown != null) f.setLoreMarkdown(safety.sanitizeMarkdownText(loreMarkdown));
-        if (colorPaletteJson != null) f.setColorPalette(colorPaletteJson);
-        if (tags != null) f.setTags(tags);
+        if (colorPaletteJson != null) f.setColorPalette(colorPaletteJson.trim());
+        if (normalizedTags != null) f.setTags(normalizedTags);
         if (visibility != null) f.setVisibility(visibility);
         if (watermarkPolicy != null) f.setWatermarkPolicy(watermarkPolicy);
-        if (designerCreditJson != null) f.setDesignerCredit(designerCreditJson);
+        if (designerCreditJson != null) f.setDesignerCredit(designerCreditJson.trim());
         f.setCurrentVersion(f.getCurrentVersion() + 1);
         f.setUpdatedAt(OffsetDateTime.now());
         fursonaMapper.updateById(f);
@@ -107,10 +148,17 @@ public class FursonaService {
     @Transactional
     public FursonaImage addImage(Long fursonaId, Long ownerId, Long mediaId, String imageRole, String caption, Integer sortOrder) {
         requireOwned(fursonaId, ownerId);
+        String role = imageRole == null ? "REFERENCE_SHEET" : imageRole.trim().toUpperCase();
+        if (!Set.of("REFERENCE_SHEET", "ALT_VIEW", "DETAIL", "OUTFIT").contains(role)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona image role");
+        }
+        if (caption != null && caption.length() > 300) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Caption too long");
+        }
         FursonaImage img = new FursonaImage();
         img.setFursonaId(fursonaId);
         img.setMediaId(mediaId);
-        img.setImageRole(imageRole == null ? "REFERENCE_SHEET" : imageRole);
+        img.setImageRole(role);
         img.setCaption(safety.sanitizePlainText(caption));
         img.setSortOrder(sortOrder == null ? 0 : sortOrder);
         img.setCreatedAt(OffsetDateTime.now());
@@ -137,6 +185,10 @@ public class FursonaService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot relate fursona to itself");
         }
         abac.assertNotBlocked(actorId, target.getOwnerUserId());
+        if (!actorId.equals(target.getOwnerUserId())
+                && ("PRIVATE".equals(target.getVisibility()) || "FOLLOWERS_ONLY".equals(target.getVisibility()))) {
+            abac.assertCanView(actorId, null, target.getOwnerUserId(), target.getVisibility(), "APPROVED");
+        }
 
         String status = actorId.equals(target.getOwnerUserId()) ? "APPROVED" : "PENDING";
         FursonaRelation rel = new FursonaRelation();
@@ -169,6 +221,9 @@ public class FursonaService {
         if (!target.getOwnerUserId().equals(actorId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only target fursona owner can review relation");
         }
+        if (!"PENDING".equals(rel.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Relation request already reviewed");
+        }
         rel.setStatus(approve ? "APPROVED" : "REJECTED");
         rel.setUpdatedAt(OffsetDateTime.now());
         relationMapper.updateById(rel);
@@ -197,7 +252,8 @@ public class FursonaService {
                                 .isNull(Artwork::getDeletedAt)
                                 .orderByDesc(Artwork::getPublishedAt))
                         .stream()
-                        .filter(a -> abac.canView(viewerId, viewerRole, a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus()))
+                        .filter(a -> abac.canViewArtwork(viewerId, viewerRole, a.getAuthorUserId(), a.getVisibility(),
+                                a.getModerationStatus(), a.getPublishStatus()))
                         .toList();
 
         List<FursonaRelation> relations = relationMapper.selectList(new LambdaQueryWrapper<FursonaRelation>()

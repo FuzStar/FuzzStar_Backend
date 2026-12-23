@@ -87,6 +87,9 @@ public class SecurityConfig {
                                 "/.well-known/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET,
+                                "/api/v1/artworks/drafts",
+                                "/api/v1/conventions/schedules/my-bookmarks").authenticated()
+                        .requestMatchers(HttpMethod.GET,
                                 "/api/v1/oembed",
                                 "/api/v1/share/og/**",
                                 "/api/v1/profile-showcase/**",
