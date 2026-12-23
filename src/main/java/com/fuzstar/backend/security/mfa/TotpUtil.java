@@ -58,22 +58,32 @@ public final class TotpUtil {
     }
 
     public static boolean verifyCode(String secretBase32, String code, long epochSeconds, int windowSteps) {
-        if (secretBase32 == null || secretBase32.isBlank() || code == null) {
-            return false;
+        return matchStep(secretBase32, code, epochSeconds, windowSteps) >= 0;
+    }
+
+    /**
+     * Returns the actual TOTP time-step matched (not simply now/30) or -1 when the code is invalid.
+     * Callers use the matched step for replay prevention so a +1/-1 window code cannot be replayed
+     * when the wall clock later enters that same step.
+     */
+    public static long matchStep(String secretBase32, String code, long epochSeconds, int windowSteps) {
+        if (secretBase32 == null || secretBase32.isBlank() || code == null || windowSteps < 0 || windowSteps > 2) {
+            return -1;
         }
         String clean = code.trim();
         if (!clean.matches("^\\d{6}$")) {
-            return false;
+            return -1;
         }
         byte[] provided = clean.getBytes(StandardCharsets.UTF_8);
-        boolean matched = false;
+        long matchedStep = -1;
         for (int i = -windowSteps; i <= windowSteps; i++) {
-            String candidate = generateCode(secretBase32, epochSeconds + (long) i * TIME_STEP_SECONDS);
+            long step = Math.floorDiv(epochSeconds, TIME_STEP_SECONDS) + i;
+            String candidate = generateCode(secretBase32, step * TIME_STEP_SECONDS);
             if (MessageDigest.isEqual(provided, candidate.getBytes(StandardCharsets.UTF_8))) {
-                matched = true;
+                matchedStep = step;
             }
         }
-        return matched;
+        return matchedStep;
     }
 
     public static String buildOtpAuthUri(String issuer, String accountLabel, String secretBase32) {

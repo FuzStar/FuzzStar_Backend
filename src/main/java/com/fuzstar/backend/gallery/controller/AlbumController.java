@@ -110,7 +110,8 @@ public class AlbumController {
                                 .in(Artwork::getId, artworkIds)
                                 .isNull(Artwork::getDeletedAt))
                         .stream()
-                        .filter(art -> abac.canView(viewerId, role, art.getAuthorUserId(), art.getVisibility(), art.getModerationStatus()))
+                        .filter(art -> abac.canViewArtwork(viewerId, role, art.getAuthorUserId(), art.getVisibility(),
+                                art.getModerationStatus(), art.getPublishStatus()))
                         .toList();
         return ApiResponse.ok(Map.of("album", a, "artworks", artworks));
     }
@@ -125,7 +126,14 @@ public class AlbumController {
         if (art == null || art.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
         }
-        abac.assertCanView(principal.userId(), principal.role(), art.getAuthorUserId(), art.getVisibility(), art.getModerationStatus());
+        abac.assertCanViewArtwork(principal.userId(), principal.role(), art.getAuthorUserId(), art.getVisibility(),
+                art.getModerationStatus(), art.getPublishStatus());
+        AlbumArtwork existing = albumArtworkMapper.selectOne(new LambdaQueryWrapper<AlbumArtwork>()
+                .eq(AlbumArtwork::getAlbumId, a.getId())
+                .eq(AlbumArtwork::getArtworkId, art.getId()));
+        if (existing != null) {
+            return ApiResponse.ok(existing);
+        }
         AlbumArtwork link = new AlbumArtwork();
         link.setAlbumId(a.getId());
         link.setArtworkId(art.getId());

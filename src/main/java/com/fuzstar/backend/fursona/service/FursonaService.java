@@ -27,6 +27,7 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class FursonaService {
@@ -147,10 +148,17 @@ public class FursonaService {
     @Transactional
     public FursonaImage addImage(Long fursonaId, Long ownerId, Long mediaId, String imageRole, String caption, Integer sortOrder) {
         requireOwned(fursonaId, ownerId);
+        String role = imageRole == null ? "REFERENCE_SHEET" : imageRole.trim().toUpperCase();
+        if (!Set.of("REFERENCE_SHEET", "ALT_VIEW", "DETAIL", "OUTFIT").contains(role)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona image role");
+        }
+        if (caption != null && caption.length() > 300) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Caption too long");
+        }
         FursonaImage img = new FursonaImage();
         img.setFursonaId(fursonaId);
         img.setMediaId(mediaId);
-        img.setImageRole(imageRole == null ? "REFERENCE_SHEET" : imageRole);
+        img.setImageRole(role);
         img.setCaption(safety.sanitizePlainText(caption));
         img.setSortOrder(sortOrder == null ? 0 : sortOrder);
         img.setCreatedAt(OffsetDateTime.now());
@@ -177,6 +185,10 @@ public class FursonaService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot relate fursona to itself");
         }
         abac.assertNotBlocked(actorId, target.getOwnerUserId());
+        if (!actorId.equals(target.getOwnerUserId())
+                && ("PRIVATE".equals(target.getVisibility()) || "FOLLOWERS_ONLY".equals(target.getVisibility()))) {
+            abac.assertCanView(actorId, null, target.getOwnerUserId(), target.getVisibility(), "APPROVED");
+        }
 
         String status = actorId.equals(target.getOwnerUserId()) ? "APPROVED" : "PENDING";
         FursonaRelation rel = new FursonaRelation();
@@ -209,6 +221,9 @@ public class FursonaService {
         if (!target.getOwnerUserId().equals(actorId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only target fursona owner can review relation");
         }
+        if (!"PENDING".equals(rel.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Relation request already reviewed");
+        }
         rel.setStatus(approve ? "APPROVED" : "REJECTED");
         rel.setUpdatedAt(OffsetDateTime.now());
         relationMapper.updateById(rel);
@@ -237,7 +252,8 @@ public class FursonaService {
                                 .isNull(Artwork::getDeletedAt)
                                 .orderByDesc(Artwork::getPublishedAt))
                         .stream()
-                        .filter(a -> abac.canView(viewerId, viewerRole, a.getAuthorUserId(), a.getVisibility(), a.getModerationStatus()))
+                        .filter(a -> abac.canViewArtwork(viewerId, viewerRole, a.getAuthorUserId(), a.getVisibility(),
+                                a.getModerationStatus(), a.getPublishStatus()))
                         .toList();
 
         List<FursonaRelation> relations = relationMapper.selectList(new LambdaQueryWrapper<FursonaRelation>()

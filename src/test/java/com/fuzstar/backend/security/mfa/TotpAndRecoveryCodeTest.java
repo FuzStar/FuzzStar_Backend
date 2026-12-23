@@ -1,5 +1,6 @@
 package com.fuzstar.backend.security.mfa;
 
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.mfa.mapper.UserRecoveryCodeMapper;
 import org.junit.jupiter.api.Test;
@@ -50,9 +51,10 @@ class TotpAndRecoveryCodeTest {
         List<UserRecoveryCode> stored = captor.getAllValues();
 
         when(mapper.selectList(any())).thenReturn(stored);
+        when(mapper.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
         String firstLower = codes.get(0).toLowerCase().replace("-", " ");
         assertThat(svc.verifyAndConsume(10L, firstLower)).isTrue();
-        verify(mapper).updateById(stored.get(0));
+        verify(mapper).update(isNull(), any(UpdateWrapper.class));
         assertThat(stored.get(0).getUsedAt()).isNotNull();
 
         assertThat(svc.verifyAndConsume(10L, "WRONG-CODE0-00000-00000-00000")).isFalse();

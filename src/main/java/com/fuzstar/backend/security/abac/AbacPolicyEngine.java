@@ -49,6 +49,31 @@ public class AbacPolicyEngine {
         }
     }
 
+    /**
+     * Artwork visibility additionally requires publishStatus == PUBLISHED for everyone except
+     * the author and administrative/moderator roles (drafts and scheduled posts must not leak).
+     */
+    public boolean canViewArtwork(Long viewerId, String viewerRole, Long ownerId, String visibility,
+                                  String moderationStatus, String publishStatus) {
+        if (viewerId != null && viewerId.equals(ownerId)) {
+            return true;
+        }
+        if ("ADMIN".equals(viewerRole) || "MODERATOR".equals(viewerRole)) {
+            return true;
+        }
+        if (!"PUBLISHED".equals(publishStatus)) {
+            return false;
+        }
+        return canView(viewerId, viewerRole, ownerId, visibility, moderationStatus);
+    }
+
+    public void assertCanViewArtwork(Long viewerId, String viewerRole, Long ownerId, String visibility,
+                                     String moderationStatus, String publishStatus) {
+        if (!canViewArtwork(viewerId, viewerRole, ownerId, visibility, moderationStatus, publishStatus)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to view this artwork");
+        }
+    }
+
     public void assertNotBlocked(Long userA, Long userB) {
         if (userA != null && userB != null && !userA.equals(userB) && blockMapper.isBlockedEitherWay(userA, userB)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Interaction blocked by user privacy settings");

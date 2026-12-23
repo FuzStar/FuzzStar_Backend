@@ -1,6 +1,7 @@
 package com.fuzstar.backend.security.mfa;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
@@ -102,7 +103,7 @@ public class RecoveryCodeService {
     @Transactional
     public boolean verifyAndConsume(Long userId, String candidateCode) {
         String normalized = normalize(candidateCode);
-        if (normalized.isEmpty()) {
+        if (normalized.isEmpty() || normalized.length() > 64) {
             return false;
         }
         byte[] candidateHash = HashUtils.sha256Hex(normalized).getBytes(StandardCharsets.UTF_8);
@@ -112,8 +113,16 @@ public class RecoveryCodeService {
         for (UserRecoveryCode row : unused) {
             if (row.getCodeHash() != null
                     && MessageDigest.isEqual(candidateHash, row.getCodeHash().getBytes(StandardCharsets.UTF_8))) {
-                row.setUsedAt(OffsetDateTime.now());
-                codeMapper.updateById(row);
+                OffsetDateTime usedAt = OffsetDateTime.now();
+                int updated = codeMapper.update(null, new UpdateWrapper<UserRecoveryCode>()
+                        .eq("id", row.getId())
+                        .eq("user_id", userId)
+                        .isNull("used_at")
+                        .set("used_at", usedAt));
+                if (updated != 1) {
+                    return false; // Another concurrent request already consumed this code
+                }
+                row.setUsedAt(usedAt);
                 if (auditLogService != null) {
                     auditLogService.record(userId, "RECOVERY_CODE_USED", "USER", userId,
                             Map.of("hint", row.getCodeHint()));

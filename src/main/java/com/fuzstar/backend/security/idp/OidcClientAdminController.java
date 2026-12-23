@@ -8,6 +8,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -41,7 +43,8 @@ public class OidcClientAdminController {
     @PostMapping
     @Operation(summary = "Register an OAuth 2.1 + OIDC client (strictly enforces PKCE and exact redirect URIs)")
     public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterClientRequest req) {
-        if (clientRepository.findByClientId(req.clientId()) != null) {
+        String clientId = req.clientId().trim();
+        if (clientRepository.findByClientId(clientId) != null) {
             throw new BusinessException(ErrorCode.CONFLICT, "OAuth2 clientId already exists");
         }
         for (String uri : req.redirectUris()) {
@@ -49,8 +52,15 @@ public class OidcClientAdminController {
         }
 
         boolean publicClient = req.clientSecret() == null || req.clientSecret().isBlank();
+        if (req.scopes() != null) {
+            for (String scope : req.scopes()) {
+                if (scope == null || !scope.matches("^[a-z0-9._-]{1,64}$")) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid OAuth2 scope");
+                }
+            }
+        }
         RegisteredClient.Builder builder = RegisteredClient.withId(UUID.randomUUID().toString())
-                .clientId(req.clientId().trim())
+                .clientId(clientId)
                 .clientName(req.clientName().trim())
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
@@ -115,6 +125,10 @@ public class OidcClientAdminController {
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Malformed redirect_uri: " + raw);
         }
+        if (uri.getUserInfo() != null || uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    "redirect_uri must have a host and must not contain userinfo");
+        }
         String scheme = uri.getScheme();
         if ("http".equalsIgnoreCase(scheme)) {
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
@@ -131,10 +145,10 @@ public class OidcClientAdminController {
     }
 
     public record RegisterClientRequest(
-            @NotBlank String clientId,
-            @NotBlank String clientName,
-            String clientSecret,
-            @NotEmpty List<String> redirectUris,
-            List<String> scopes
+            @NotBlank @Size(max = 100) @Pattern(regexp = "^[A-Za-z0-9._-]+$") String clientId,
+            @NotBlank @Size(max = 150) String clientName,
+            @Size(max = 200) String clientSecret,
+            @NotEmpty @Size(max = 20) List<@NotBlank @Size(max = 500) String> redirectUris,
+            @Size(max = 20) List<String> scopes
     ) {}
 }

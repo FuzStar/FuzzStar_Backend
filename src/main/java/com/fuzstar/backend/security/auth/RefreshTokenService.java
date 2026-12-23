@@ -111,6 +111,7 @@ public class RefreshTokenService {
         String metaKey = FAMILY_META_PREFIX + familyId;
         redis.opsForHash().putAll(metaKey, Map.of(
                 "familyId", familyId,
+                "userId", String.valueOf(userId),
                 "deviceLabel", label,
                 "createdAt", now,
                 "lastUsedAt", now
@@ -212,6 +213,7 @@ public class RefreshTokenService {
         String metaKey = FAMILY_META_PREFIX + fam.getFamilyId();
         redis.opsForHash().putAll(metaKey, Map.of(
                 "familyId", fam.getFamilyId(),
+                "userId", String.valueOf(row.getUserId()),
                 "deviceLabel", fam.getDeviceLabel() == null ? "Unknown device" : fam.getDeviceLabel(),
                 "createdAt", fam.getCreatedAt() == null ? "" : fam.getCreatedAt().toInstant().toString(),
                 "lastUsedAt", Instant.now().toString()
@@ -252,6 +254,68 @@ public class RefreshTokenService {
     }
 
     public void revokeFamily(Long userId, String familyId) {
+        if (!familyOwnedBy(userId, familyId)) {
+            log.warn("Refusing to revoke session family not owned by userId={} familyId={}", userId, familyId);
+            return;
+        }
+        revokeFamilyUnchecked(userId, familyId);
+    }
+
+    public void revokeFamilyForUser(Long userId, String familyId) {
+        if (!familyOwnedBy(userId, familyId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Session does not belong to current user");
+        }
+        revokeFamilyUnchecked(userId, familyId);
+    }
+
+    public boolean revokeByRawToken(Long userId, String rawRefreshToken) {
+        if (userId == null || rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            return false;
+        }
+        String hash = HashUtils.sha256Hex(rawRefreshToken);
+        Map<Object, Object> entries = redis.opsForHash().entries(TOKEN_PREFIX + hash);
+        if (entries != null && !entries.isEmpty()) {
+            String familyId = entries.get("familyId") == null ? null : String.valueOf(entries.get("familyId"));
+            String tokenUserId = entries.get("userId") == null ? null : String.valueOf(entries.get("userId"));
+            if (familyId == null || !String.valueOf(userId).equals(tokenUserId)) {
+                return false;
+            }
+            revokeFamilyUnchecked(userId, familyId);
+            return true;
+        }
+        if (tokenMapper != null) {
+            UserRefreshToken row = tokenMapper.selectById(hash);
+            if (row == null || !userId.equals(row.getUserId())) {
+                return false;
+            }
+            if (!familyOwnedBy(userId, row.getFamilyId())) {
+                return false;
+            }
+            revokeFamilyUnchecked(userId, row.getFamilyId());
+            return true;
+        }
+        return false;
+    }
+
+    private boolean familyOwnedBy(Long userId, String familyId) {
+        if (userId == null || familyId == null || familyId.isBlank()) {
+            return userId == null;
+        }
+        Map<Object, Object> meta = redis.opsForHash().entries(FAMILY_META_PREFIX + familyId);
+        if (meta != null && !meta.isEmpty()) {
+            Object metaUid = meta.get("userId");
+            if (metaUid != null) {
+                return String.valueOf(userId).equals(String.valueOf(metaUid));
+            }
+        }
+        if (familyMapper != null) {
+            UserSessionFamily fam = familyMapper.selectById(familyId);
+            return fam != null && userId.equals(fam.getUserId());
+        }
+        return true;
+    }
+
+    private void revokeFamilyUnchecked(Long userId, String familyId) {
         String famKey = FAMILY_PREFIX + familyId;
         Set<String> tokenHashes = redis.opsForSet().members(famKey);
         if (tokenHashes != null) {

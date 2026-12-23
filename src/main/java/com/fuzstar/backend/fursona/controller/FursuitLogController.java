@@ -16,6 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -89,5 +90,6 @@ public class FursuitLogController {
                 .orderByDesc(FursuitLog::getEventDate, FursuitLog::getCreatedAt)));
     }
 
-    public record CreateLogRequest(String logType, @NotBlank String title, String content, Long conventionId, LocalDate eventDate) {}
+    public record CreateLogRequest(String logType, @NotBlank @Size(max = 120) String title,
+                                   @Size(max = 5000) String content, Long conventionId, LocalDate eventDate) {}
 }

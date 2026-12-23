@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -104,7 +105,7 @@ public class PenaltyController {
     public record VerifyUnbanRequest(@NotBlank String otpCode) {}
     public record PasswordResetUnbanRequest(@NotBlank String otpCode, @NotBlank String newPassword) {}
     public record PledgeUnbanRequest(@NotBlank String pledgeVersion, @NotBlank String signedText) {}
-    public record AppealRequest(@NotBlank String content) {}
+    public record AppealRequest(@NotBlank @Size(max = 2000) String content) {}
     public record ReviewAppealRequest(@NotNull Boolean approve, String note) {}
     public record IssuePenaltyRequest(
             @NotNull Long userId,

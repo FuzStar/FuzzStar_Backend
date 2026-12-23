@@ -10,6 +10,7 @@ import com.fuzstar.backend.security.auth.AuthPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
@@ -64,7 +65,7 @@ class PhoneVerificationControllerTest {
         String phone = "+8613800138000";
         String key = "fs:sms:otp:5:" + HashUtils.sha256Hex(phone);
         when(valueOps.increment(anyString())).thenReturn(1L);
-        when(valueOps.get(key)).thenReturn(HashUtils.sha256Hex("123456"));
+        when(redis.execute(any(DefaultRedisScript.class), anyList(), anyString())).thenReturn(1L);
         User user = new User(); user.setId(5L);
         when(userMapper.selectById(5L)).thenReturn(user);
 

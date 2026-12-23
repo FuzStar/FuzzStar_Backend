@@ -101,7 +101,8 @@ public class JwtTokenService {
                 throw new BusinessException(ErrorCode.TOKEN_INVALID, "Missing JWT kid");
             }
             JWK key = keyManager.getVerificationKey(kid);
-            if (key == null || !jwt.verify(createVerifier(key))) {
+            if (key == null || key.getAlgorithm() == null || !alg.getName().equals(key.getAlgorithm().getName())
+                    || !jwt.verify(createVerifier(key))) {
                 throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid JWT signature");
             }
 

@@ -101,6 +101,7 @@ public class CommunityEngagementController {
                 .in(Artwork::getAuthorUserId, allowed)
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
+                .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .lt(cursor != null, Artwork::getId, cursor)
                 .orderByDesc(Artwork::getId)
@@ -166,6 +167,9 @@ public class CommunityEngagementController {
         if (!c.getUserId().equals(principal.userId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only invited co-author can review");
         }
+        if (!"PENDING".equals(c.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Co-author invite already reviewed");
+        }
         c.setStatus(req.approve() ? "APPROVED" : "REJECTED");
         c.setReviewedAt(OffsetDateTime.now());
         coauthorMapper.updateById(c);
@@ -181,7 +185,8 @@ public class CommunityEngagementController {
         }
         Long viewerId = principal == null ? null : principal.userId();
         String role = principal == null ? null : principal.role();
-        abac.assertCanView(viewerId, role, artwork.getAuthorUserId(), artwork.getVisibility(), artwork.getModerationStatus());
+        abac.assertCanViewArtwork(viewerId, role, artwork.getAuthorUserId(), artwork.getVisibility(),
+                artwork.getModerationStatus(), artwork.getPublishStatus());
         return ApiResponse.ok(coauthorMapper.selectList(new LambdaQueryWrapper<ArtworkCoauthor>()
                 .eq(ArtworkCoauthor::getArtworkId, artworkId)
                 .eq(ArtworkCoauthor::getStatus, "APPROVED")

@@ -4,6 +4,7 @@ import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.mfa.MfaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -26,6 +27,10 @@ import java.util.Map;
 
 @Service
 public class AuthService {
+
+    private static final DefaultRedisScript<String> CONSUME_MFA_CHALLENGE = new DefaultRedisScript<>(
+            "local v = redis.call('GET', KEYS[1]); if v then redis.call('DEL', KEYS[1]); end; return v or ''",
+            String.class);
 
     private final UserMapper userMapper;
     private final UserPrivacySettingMapper privacyMapper;
@@ -170,13 +175,9 @@ public class AuthService {
         if (accountLockoutService != null) {
             accountLockoutService.clearFailures(normalizedIdentifier);
         }
-        if (mfaService != null && redis != null && mfaService.isTotpEnabled(user.getId())) {
-            int chalTtl = configService.getInt("auth.mfa.challenge_ttl_seconds");
-            if (chalTtl <= 0) chalTtl = 300;
-            String rawChallenge = HashUtils.randomToken(32);
-            redis.opsForValue().set("fs:mfa:chal:" + HashUtils.sha256Hex(rawChallenge),
-                    String.valueOf(user.getId()), Duration.ofSeconds(chalTtl));
-            return TokenPairResponse.mfaChallenge(rawChallenge, user);
+        TokenPairResponse mfaChallenge = maybeCreateMfaChallenge(user);
+        if (mfaChallenge != null) {
+            return mfaChallenge;
         }
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
@@ -189,15 +190,24 @@ public class AuthService {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid MFA challenge");
         }
         String key = "fs:mfa:chal:" + HashUtils.sha256Hex(challengeToken.trim());
-        String uidStr = redis.opsForValue().get(key);
+        String uidStr;
+        try {
+            uidStr = redis.execute(CONSUME_MFA_CHALLENGE, List.of(key));
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "MFA challenge expired or invalid");
+        }
         if (uidStr == null || uidStr.isBlank()) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "MFA challenge expired or invalid");
         }
-        Long userId = Long.parseLong(uidStr);
+        Long userId;
+        try {
+            userId = Long.parseLong(uidStr.trim());
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "MFA challenge expired or invalid");
+        }
         if (!mfaService.verifyLoginCode(userId, code)) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS, "Invalid TOTP or recovery code");
         }
-        redis.delete(key);
         User user = userMapper.selectById(userId);
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
@@ -217,6 +227,10 @@ public class AuthService {
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        TokenPairResponse mfaChallenge = maybeCreateMfaChallenge(user);
+        if (mfaChallenge != null) {
+            return mfaChallenge;
         }
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
@@ -257,8 +271,7 @@ public class AuthService {
             jwtTokenService.revokeJti(principal.jti(), Duration.ofSeconds(ttl));
             if (refreshToken != null && !refreshToken.isBlank()) {
                 try {
-                    RefreshTokenService.RotationResult r = refreshTokenService.rotate(refreshToken, "");
-                    refreshTokenService.revokeFamily(principal.userId(), r.refreshToken().familyId());
+                    refreshTokenService.revokeByRawToken(principal.userId(), refreshToken);
                 } catch (BusinessException ignored) {
                     // Best-effort family cleanup
                 }
@@ -273,8 +286,20 @@ public class AuthService {
     }
 
     public void revokeSession(Long userId, String familyId) {
-        refreshTokenService.revokeFamily(userId, familyId);
+        refreshTokenService.revokeFamilyForUser(userId, familyId);
         auditService.record(userId, "SESSION_REVOKED", "SESSION", familyId, Map.of());
+    }
+
+    private TokenPairResponse maybeCreateMfaChallenge(User user) {
+        if (mfaService != null && redis != null && mfaService.isTotpEnabled(user.getId())) {
+            int chalTtl = configService.getInt("auth.mfa.challenge_ttl_seconds");
+            if (chalTtl <= 0) chalTtl = 300;
+            String rawChallenge = HashUtils.randomToken(32);
+            redis.opsForValue().set("fs:mfa:chal:" + HashUtils.sha256Hex(rawChallenge),
+                    String.valueOf(user.getId()), Duration.ofSeconds(chalTtl));
+            return TokenPairResponse.mfaChallenge(rawChallenge, user);
+        }
+        return null;
     }
 
     @Transactional

@@ -318,9 +318,20 @@ public class IdentityController {
         if (body.getFursonaTagApproval() != null && !List.of("REQUIRE_APPROVAL", "AUTO_APPROVE").contains(body.getFursonaTagApproval())) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid fursona tag approval mode");
         }
-        body.setUserId(principal.userId());
-        body.setUpdatedAt(OffsetDateTime.now());
-        privacyMapper.updateById(body);
+        OffsetDateTime now = OffsetDateTime.now();
+        UserPrivacySetting existing = privacyMapper.selectById(principal.userId());
+        if (existing == null) {
+            body.setUserId(principal.userId());
+            body.setUpdatedAt(now);
+            privacyMapper.insert(body);
+        } else {
+            if (body.getProfileVisibility() != null) existing.setProfileVisibility(body.getProfileVisibility());
+            if (body.getCommentPermission() != null) existing.setCommentPermission(body.getCommentPermission());
+            if (body.getFursonaTagApproval() != null) existing.setFursonaTagApproval(body.getFursonaTagApproval());
+            if (body.getDefaultWatermarkOn() != null) existing.setDefaultWatermarkOn(body.getDefaultWatermarkOn());
+            existing.setUpdatedAt(now);
+            privacyMapper.updateById(existing);
+        }
         if (authStateCache != null) authStateCache.evictUser(principal.userId());
         return ApiResponse.ok(privacyMapper.selectById(principal.userId()));
     }

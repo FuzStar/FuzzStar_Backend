@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -176,7 +177,7 @@ public class FursonaController {
         s.setFursonaId(req.fursonaId());
         s.setName(safety.sanitizePlainText(req.name()));
         s.setSuitType(suitType);
-        s.setMakerCredit(req.makerCreditJson());
+        s.setMakerCredit(validateJsonObjectOrArray(req.makerCreditJson(), "makerCreditJson"));
         s.setDebutDate(req.debutDate());
         s.setCareNotes(safety.sanitizeMarkdownText(req.careNotes()));
         s.setVisibility(visibility);
@@ -300,7 +301,9 @@ public class FursonaController {
         if (req.name() != null && !req.name().isBlank()) s.setName(safety.sanitizePlainText(req.name()));
         if (req.fursonaId() != null) s.setFursonaId(req.fursonaId());
         if (req.suitType() != null) s.setSuitType(req.suitType());
-        if (req.makerCreditJson() != null) s.setMakerCredit(req.makerCreditJson());
+        if (req.makerCreditJson() != null) {
+            s.setMakerCredit(validateJsonObjectOrArray(req.makerCreditJson(), "makerCreditJson"));
+        }
         if (req.debutDate() != null) s.setDebutDate(req.debutDate());
         if (req.careNotes() != null) s.setCareNotes(safety.sanitizeMarkdownText(req.careNotes()));
         if (req.visibility() != null) s.setVisibility(req.visibility());
@@ -324,6 +327,23 @@ public class FursonaController {
         return ApiResponse.ok();
     }
 
+    private String validateJsonObjectOrArray(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = JSON_MAPPER.readTree(raw.trim());
+            if (!node.isObject() && !node.isArray()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " must be a JSON object or array");
+            }
+            return raw.trim();
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " must be valid JSON");
+        }
+    }
+
     public record UpdateFursonaRequest(
             String name, String species, String subSpecies, String genderLabel,
             String tagline, String loreMarkdown, String colorPaletteJson,
@@ -331,8 +351,10 @@ public class FursonaController {
             String designerCreditJson, String changeSummary
     ) {}
 
-    public record AddFursonaImageRequest(@NotNull Long mediaId, String imageRole, String caption, Integer sortOrder) {}
-    public record CreateRelationRequest(@NotNull Long targetFursonaId, @NotBlank String relationType, String description) {}
+    public record AddFursonaImageRequest(@NotNull Long mediaId, @Size(max = 32) String imageRole,
+                                         @Size(max = 300) String caption, Integer sortOrder) {}
+    public record CreateRelationRequest(@NotNull Long targetFursonaId, @NotBlank @Size(max = 32) String relationType,
+                                        @Size(max = 500) String description) {}
     public record ReviewRelationRequest(@NotNull Boolean approve) {}
 
     public record CreateFursonaRequest(

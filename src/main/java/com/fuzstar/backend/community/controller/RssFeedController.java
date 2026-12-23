@@ -57,7 +57,7 @@ public class RssFeedController {
     public String userFeed(@PathVariable String username, @RequestParam(defaultValue = "20") int limit) {
         assertEnabled();
         User u = userMapper.findByUsernameActive(username);
-        if (u == null || "DELETED".equals(u.getStatus())) {
+        if (u == null || "DELETED".equals(u.getStatus()) || "PENDING_DELETION".equals(u.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
         }
         int safe = Math.max(1, Math.min(50, limit));
