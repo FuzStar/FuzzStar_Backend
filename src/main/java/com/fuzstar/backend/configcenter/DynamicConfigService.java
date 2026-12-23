@@ -107,6 +107,12 @@ public class DynamicConfigService {
 
     @Transactional
     public SystemConfig updateConfig(String key, String value, Long operatorId) {
+        if (key == null || key.isBlank() || key.length() > 128) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid config key");
+        }
+        if (value == null || value.length() > 4096) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Config value is missing or too long");
+        }
         SystemConfig existing = mapper.selectById(key);
         if (existing == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Config key not found: " + key);
@@ -142,7 +148,15 @@ public class DynamicConfigService {
         if ("auth.cors.allowed_origins".equals(key) && value != null && value.contains("*")) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Wildcard CORS origin is forbidden");
         }
-        if (("auth.lockout.max_failures".equals(key) || "auth.jwt.refresh_ttl_seconds".equals(key))
+        if ("auth.refresh.cookie_name".equals(key) && (value == null || !value.matches("^[A-Za-z0-9_-]{1,64}$"))) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid refresh cookie name");
+        }
+        if ("auth.refresh.cookie_same_site".equals(key) && value != null
+                && !("Strict".equalsIgnoreCase(value) || "Lax".equalsIgnoreCase(value) || "None".equalsIgnoreCase(value))) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid refresh cookie SameSite value");
+        }
+        if (("auth.lockout.max_failures".equals(key) || "auth.jwt.refresh_ttl_seconds".equals(key)
+                || "auth.jwt.access_ttl_seconds".equals(key) || "auth.otp.max_attempts".equals(key))
                 && Long.parseLong(value.trim()) <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, key + " must be positive");
         }

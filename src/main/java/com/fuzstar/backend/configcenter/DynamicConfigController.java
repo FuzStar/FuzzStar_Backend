@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -47,5 +48,5 @@ public class DynamicConfigController {
         return ApiResponse.ok(updated);
     }
 
-    public record UpdateConfigRequest(@NotNull String value) {}
+    public record UpdateConfigRequest(@NotNull @Size(max = 4096) String value) {}
 }

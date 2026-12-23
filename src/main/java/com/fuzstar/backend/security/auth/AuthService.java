@@ -247,6 +247,11 @@ public class AuthService {
             authStateCache.evictUser(result.userId());
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if ("PENDING_DELETION".equals(user.getStatus())) {
+            refreshTokenService.revokeAllForUser(result.userId());
+            authStateCache.evictUser(result.userId());
+            throw new BusinessException(ErrorCode.ACCOUNT_PENDING_DELETION);
+        }
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
         return new TokenPairResponse(
                 access.token(),

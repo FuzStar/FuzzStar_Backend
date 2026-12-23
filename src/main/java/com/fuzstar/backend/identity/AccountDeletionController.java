@@ -1,6 +1,7 @@
 package com.fuzstar.backend.identity;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -10,6 +11,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +39,7 @@ public class AccountDeletionController {
     }
 
     @PostMapping("/request")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Request account deletion (enters cooling-off period and revokes all sessions)")
     public ApiResponse<AccountDeletionRequest> request(@Valid @RequestBody RequestDeletionBody body,
                                                        @AuthenticationPrincipal AuthPrincipal principal,
@@ -47,6 +51,7 @@ public class AccountDeletionController {
     }
 
     @PostMapping("/cancel")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Cancel pending deletion during cooling-off period")
     public ApiResponse<Void> cancel(@Valid @RequestBody CancelDeletionBody body,
                                     @AuthenticationPrincipal AuthPrincipal principal) {
@@ -55,14 +60,14 @@ public class AccountDeletionController {
     }
 
     public record RequestDeletionBody(
-            @NotBlank String disclaimerVersion,
+            @NotBlank @Size(max = 128) String disclaimerVersion,
             @NotNull Boolean accepted,
-            @NotBlank String verifyMethod, // PASSWORD or EMAIL_OTP
-            @NotBlank String credential
+            @NotBlank @Pattern(regexp = "PASSWORD|EMAIL_OTP") String verifyMethod,
+            @NotBlank @Size(max = 256) String credential
     ) {}
 
     public record CancelDeletionBody(
-            @NotBlank String verifyMethod,
-            @NotBlank String credential
+            @NotBlank @Pattern(regexp = "PASSWORD|EMAIL_OTP") String verifyMethod,
+            @NotBlank @Size(max = 256) String credential
     ) {}
 }

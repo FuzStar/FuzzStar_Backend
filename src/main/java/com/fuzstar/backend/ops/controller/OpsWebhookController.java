@@ -9,6 +9,7 @@ import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -62,10 +63,10 @@ public class OpsWebhookController {
     }
 
     public record CreateWebhookRequest(
-            @NotBlank String name,
-            @NotBlank String targetUrl,
-            String secretKey,
-            List<String> eventTypes,
+            @NotBlank @Size(max = 120) String name,
+            @NotBlank @Size(max = 2048) String targetUrl,
+            @Size(max = 256) String secretKey,
+            @Size(max = 50) List<@Size(max = 64) String> eventTypes,
             Boolean enabled
     ) {}
 }

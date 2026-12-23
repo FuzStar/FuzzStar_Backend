@@ -1,6 +1,7 @@
 package com.fuzstar.backend.penalty;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.penalty.model.PenaltyAppeal;
 import com.fuzstar.backend.penalty.model.UserPenalty;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -42,6 +43,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/penalties/{id}/unban/verify")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Unban via Email OTP verification")
     public ApiResponse<UserPenalty> unbanVerify(@PathVariable Long id,
                                                 @Valid @RequestBody VerifyUnbanRequest req,
@@ -50,6 +52,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/penalties/{id}/unban/password-reset")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Unban via Email OTP + password reset")
     public ApiResponse<UserPenalty> unbanPasswordReset(@PathVariable Long id,
                                                        @Valid @RequestBody PasswordResetUnbanRequest req,
@@ -58,6 +61,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/penalties/{id}/unban/pledge")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
     @Operation(summary = "Unban by signing compliance pledge")
     public ApiResponse<UserPenalty> unbanPledge(@PathVariable Long id,
                                                 @Valid @RequestBody PledgeUnbanRequest req,
@@ -68,6 +72,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/penalties/{id}/appeals")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Submit appeal against a penalty")
     public ApiResponse<PenaltyAppeal> submitAppeal(@PathVariable Long id,
                                                    @Valid @RequestBody AppealRequest req,
@@ -102,18 +107,20 @@ public class PenaltyController {
         return ApiResponse.ok(penaltyService.reviewAppeal(appealId, req.approve(), req.note(), principal.userId()));
     }
 
-    public record VerifyUnbanRequest(@NotBlank String otpCode) {}
-    public record PasswordResetUnbanRequest(@NotBlank String otpCode, @NotBlank String newPassword) {}
-    public record PledgeUnbanRequest(@NotBlank String pledgeVersion, @NotBlank String signedText) {}
+    public record VerifyUnbanRequest(@NotBlank @Size(max = 16) String otpCode) {}
+    public record PasswordResetUnbanRequest(@NotBlank @Size(max = 16) String otpCode,
+                                            @NotBlank @Size(max = 256) String newPassword) {}
+    public record PledgeUnbanRequest(@NotBlank @Size(max = 64) String pledgeVersion,
+                                     @NotBlank @Size(max = 2000) String signedText) {}
     public record AppealRequest(@NotBlank @Size(max = 2000) String content) {}
-    public record ReviewAppealRequest(@NotNull Boolean approve, String note) {}
+    public record ReviewAppealRequest(@NotNull Boolean approve, @Size(max = 2000) String note) {}
     public record IssuePenaltyRequest(
             @NotNull Long userId,
-            @NotBlank String penaltyType,
-            List<String> restrictedFeatures,
-            List<String> unbanMethods,
-            @NotBlank String reason,
-            String evidenceRef,
+            @NotBlank @Size(max = 64) String penaltyType,
+            @Size(max = 20) List<String> restrictedFeatures,
+            @Size(max = 20) List<String> unbanMethods,
+            @NotBlank @Size(max = 2000) String reason,
+            @Size(max = 500) String evidenceRef,
             OffsetDateTime expiresAt
     ) {}
 }

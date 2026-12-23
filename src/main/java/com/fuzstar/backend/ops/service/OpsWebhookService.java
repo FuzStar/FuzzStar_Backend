@@ -60,6 +60,9 @@ public class OpsWebhookService {
     }
 
     private static void validateSafeUrl(String rawUrl, boolean requireResolvable) {
+        if (rawUrl == null || rawUrl.isBlank() || rawUrl.trim().length() > 2048) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid webhook URL");
+        }
         URI uri;
         try {
             uri = URI.create(rawUrl.trim());
@@ -139,6 +142,17 @@ public class OpsWebhookService {
                 } catch (Exception ignored) {
                     return true;
                 }
+            }
+            // Block IPv6 transition prefixes that can embed private/loopback IPv4 addresses.
+            if (first == 0x00 && (bytes[1] & 0xFF) == 0x64
+                    && (bytes[2] & 0xFF) == 0xFF && (bytes[3] & 0xFF) == 0x9B) {
+                return true; // 64:ff9b::/96 NAT64
+            }
+            if (first == 0x20 && (bytes[1] & 0xFF) == 0x02) {
+                return true; // 2002::/16 6to4
+            }
+            if (first == 0x20 && (bytes[1] & 0xFF) == 0x01 && bytes[2] == 0 && bytes[3] == 0) {
+                return true; // 2001::/32 Teredo
             }
             return false;
         }

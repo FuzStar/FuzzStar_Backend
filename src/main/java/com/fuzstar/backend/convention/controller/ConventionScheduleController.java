@@ -20,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -153,9 +154,9 @@ public class ConventionScheduleController {
     }
 
     public record CreateScheduleRequest(
-            @NotBlank String title,
-            String stageLocation,
-            String description,
+            @NotBlank @Size(max = 200) String title,
+            @Size(max = 200) String stageLocation,
+            @Size(max = 4000) String description,
             @NotNull OffsetDateTime startAt,
             OffsetDateTime endAt
     ) {}

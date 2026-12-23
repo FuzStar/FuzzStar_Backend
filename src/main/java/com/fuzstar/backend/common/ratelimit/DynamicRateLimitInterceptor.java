@@ -17,6 +17,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.time.Duration;
@@ -59,7 +60,9 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
         }
         int limitPerMinute = Math.max(1, configService.getInt(rl.configKey()));
         String subject = resolveSubject(request, rl.scope());
-        String key = "fs:rl:" + rl.configKey() + ":" + subject + ":" + request.getRequestURI();
+        Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String bucketPath = pattern != null ? pattern.toString() : request.getRequestURI();
+        String key = "fs:rl:" + rl.configKey() + ":" + subject + ":" + bucketPath;
 
         Bucket bucket = resolveBucket(key, limitPerMinute);
         if (!bucket.tryConsume(1)) {

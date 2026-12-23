@@ -70,6 +70,7 @@ public class SocialController {
 
     @PostMapping("/follows/{targetUserId}")
     @RequireFeature(configKey = "feature.social.enabled", penaltyFeature = "FOLLOW")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Void> follow(@PathVariable Long targetUserId, @AuthenticationPrincipal AuthPrincipal principal) {
         if (principal.userId().equals(targetUserId)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Cannot follow yourself");
@@ -89,6 +90,7 @@ public class SocialController {
 
     @PostMapping("/artworks/{artworkId}/like")
     @RequireFeature(configKey = "feature.social.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Transactional
     public ApiResponse<Void> like(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);
@@ -115,6 +117,7 @@ public class SocialController {
 
     @PostMapping("/artworks/{artworkId}/bookmark")
     @RequireFeature(configKey = "feature.social.enabled")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Transactional
     public ApiResponse<Void> bookmark(@PathVariable Long artworkId, @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);

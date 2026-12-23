@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.convention.mapper.ConventionCheckinMapper;
 import com.fuzstar.backend.convention.model.ConventionCheckin;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
@@ -58,6 +59,7 @@ public class DataExportController {
     }
 
     @GetMapping("/api/v1/account/data-export")
+    @RateLimit(configKey = "ratelimit.default_per_minute")
     @Operation(summary = "Export current user's personal data archive (JSON; excludes password/phone hashes)")
     public ApiResponse<Map<String, Object>> export(@AuthenticationPrincipal AuthPrincipal principal) {
         User u = userMapper.selectById(principal.userId());

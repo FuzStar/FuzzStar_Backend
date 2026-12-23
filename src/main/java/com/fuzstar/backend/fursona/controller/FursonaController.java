@@ -229,6 +229,7 @@ public class FursonaController {
 
     @PostMapping("/api/v1/fursonas/{id}/images")
     @RequireFeature(configKey = "feature.fursona.enabled", penaltyFeature = "UPLOAD_MEDIA", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<FursonaImage> addImage(@PathVariable Long id,
                                               @Valid @RequestBody AddFursonaImageRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
@@ -248,6 +249,7 @@ public class FursonaController {
 
     @PostMapping("/api/v1/fursonas/{id}/relations")
     @RequireFeature(configKey = "feature.fursona.enabled", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<FursonaRelation> createRelation(@PathVariable Long id,
                                                        @Valid @RequestBody CreateRelationRequest req,
                                                        @AuthenticationPrincipal AuthPrincipal principal) {

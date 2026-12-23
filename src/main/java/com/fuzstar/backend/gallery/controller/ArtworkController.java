@@ -151,7 +151,9 @@ public class ArtworkController {
         }
         String cleanTitle = safety.sanitizePlainText(req.title());
         String cleanDesc = safety.sanitizeMarkdownText(req.description());
-        ContentSafetyGateway.SafetyCheckResult check = safety.checkText(cleanTitle + " " + cleanDesc);
+        List<String> cleanedTags = normalizeTags(req.tags());
+        ContentSafetyGateway.SafetyCheckResult check = safety.checkText(
+                cleanTitle + " " + cleanDesc + " " + String.join(" ", cleanedTags));
         if (check.decision() == ContentSafetyGateway.Decision.BLOCK) {
             throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
         }
@@ -167,7 +169,7 @@ public class ArtworkController {
         a.setCreatorCredits(req.creatorCreditsJson() == null ? "[]" : req.creatorCreditsJson());
         a.setIsHumanCreatedDeclared(Boolean.TRUE.equals(req.humanCreatedDeclared()));
         a.setConventionId(req.conventionId());
-        a.setTags(normalizeTags(req.tags()));
+        a.setTags(cleanedTags);
         a.setVisibility(visibility);
         a.setModerationStatus(status);
         String pubStatus = req.publishStatus() == null ? "PUBLISHED" : req.publishStatus().trim().toUpperCase();
@@ -560,12 +562,12 @@ public class ArtworkController {
             String kind,
             @NotBlank @Size(max = 200) String title,
             @Size(max = 10000) String description,
-            String creatorCreditsJson,
+            @Size(max = 4000) String creatorCreditsJson,
             @NotNull Boolean humanCreatedDeclared,
             Long conventionId,
             @Size(max = 20) List<String> tags,
             String visibility,
-            List<Long> taggedFursonaIds,
+            @Size(max = 20) List<Long> taggedFursonaIds,
             @Size(max = 30) List<Long> mediaIds,
             String publishStatus,
             OffsetDateTime scheduledPublishAt,
@@ -585,7 +587,7 @@ public class ArtworkController {
     public record UpdateArtworkRequest(
             @Size(max = 200) String title,
             @Size(max = 10000) String description,
-            String creatorCreditsJson,
+            @Size(max = 4000) String creatorCreditsJson,
             @Size(max = 20) List<String> tags,
             String visibility
     ) {}
