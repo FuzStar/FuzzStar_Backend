@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Full Spring Boot 4.2.0 + Spring Security 7.0 + Flyway V1-V7 + PostgreSQL 17 + Redis 7 integration test.
  * Enabled in GitHub Actions via CI_INTEGRATION=true.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"springdoc.api-docs.enabled=true"})
 @EnabledIfEnvironmentVariable(named = "CI_INTEGRATION", matches = "true")
 class FuzzStarCiIntegrationTest {
 
