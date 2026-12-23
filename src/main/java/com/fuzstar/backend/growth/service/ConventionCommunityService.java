@@ -1,0 +1,196 @@
+package com.fuzstar.backend.growth.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.convention.mapper.ConventionMapper;
+import com.fuzstar.backend.convention.model.Convention;
+import com.fuzstar.backend.growth.mapper.ConventionOrganizerClaimMapper;
+import com.fuzstar.backend.growth.mapper.ConventionSubmissionMapper;
+import com.fuzstar.backend.growth.model.ConventionOrganizerClaim;
+import com.fuzstar.backend.growth.model.ConventionSubmission;
+import com.fuzstar.backend.moderation.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class ConventionCommunityService {
+
+    private final ConventionSubmissionMapper submissionMapper;
+    private final ConventionOrganizerClaimMapper claimMapper;
+    private final ConventionMapper conventionMapper;
+    private final DynamicConfigService configService;
+    private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private GrowthAndPointsService growthService;
+
+    public ConventionCommunityService(ConventionSubmissionMapper submissionMapper,
+                                      ConventionOrganizerClaimMapper claimMapper,
+                                      ConventionMapper conventionMapper,
+                                      DynamicConfigService configService,
+                                      AuditLogService auditLogService) {
+        this.submissionMapper = submissionMapper;
+        this.claimMapper = claimMapper;
+        this.conventionMapper = conventionMapper;
+        this.configService = configService;
+        this.auditLogService = auditLogService;
+    }
+
+    @Transactional
+    public ConventionSubmission submit(Long userId, String submissionType, Long targetConventionId,
+                                       String slug, String name, String city, String venue,
+                                       LocalDate startDate, LocalDate endDate, String websiteUrl,
+                                       String sourceProofUrl, String description) {
+        if (!configService.getBoolean("convention.submission.enabled")) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Convention submissions are disabled");
+        }
+        if (sourceProofUrl == null || !sourceProofUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Source proof URL must use HTTPS");
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        ConventionSubmission row = new ConventionSubmission();
+        row.setSubmissionType("CORRECTION".equalsIgnoreCase(submissionType) ? "CORRECTION" : "NEW_CONVENTION");
+        row.setTargetConventionId(targetConventionId);
+        row.setSlug(slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT));
+        row.setName(name.trim());
+        row.setCity(city == null ? "" : city.trim());
+        row.setVenue(venue == null ? "" : venue.trim());
+        row.setStartDate(startDate);
+        row.setEndDate(endDate);
+        row.setWebsiteUrl(websiteUrl == null ? "" : websiteUrl.trim());
+        row.setSourceProofUrl(sourceProofUrl.trim());
+        row.setDescription(description == null ? "" : description.trim());
+        row.setSubmittedBy(userId);
+        row.setStatus("PENDING");
+        row.setReviewNote("");
+        row.setCreatedAt(now);
+        submissionMapper.insert(row);
+        return row;
+    }
+
+    @Transactional
+    public ConventionSubmission reviewSubmission(Long id, Long reviewerId, boolean approve, String note) {
+        ConventionSubmission row = submissionMapper.selectById(id);
+        if (row == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Submission not found");
+        }
+        if (!"PENDING".equals(row.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Submission is already " + row.getStatus());
+        }
+        row.setStatus(approve ? "APPROVED" : "REJECTED");
+        row.setReviewerId(reviewerId);
+        row.setReviewNote(note == null ? "" : note.trim());
+        row.setReviewedAt(OffsetDateTime.now());
+        submissionMapper.updateById(row);
+
+        if (approve && "NEW_CONVENTION".equals(row.getSubmissionType()) && !row.getSlug().isBlank()) {
+            Long existing = conventionMapper.selectCount(new LambdaQueryWrapper<Convention>()
+                    .eq(Convention::getSlug, row.getSlug()));
+            if (existing == null || existing == 0) {
+                Convention con = new Convention();
+                con.setSlug(row.getSlug());
+                con.setName(row.getName());
+                con.setCity(row.getCity());
+                con.setVenueName(row.getVenue());
+                con.setStartDate(row.getStartDate());
+                con.setEndDate(row.getEndDate());
+                con.setOfficialInfoUrl(row.getWebsiteUrl());
+                con.setSummary(row.getDescription());
+                con.setDetailMarkdown(row.getDescription());
+                con.setStatus("PUBLISHED");
+                con.setCreatedBy(reviewerId);
+                con.setCreatedAt(OffsetDateTime.now());
+                con.setUpdatedAt(OffsetDateTime.now());
+                conventionMapper.insert(con);
+            }
+        }
+        if (approve && growthService != null && configService.getBoolean("growth.enabled")) {
+            long xp = configService.getLong("growth.reward.convention_approved_xp");
+            long pts = configService.getLong("growth.reward.convention_approved_points");
+            growthService.awardAction(row.getSubmittedBy(), "CONVENTION_APPROVED", xp, pts,
+                    "CONVENTION_SUBMISSION", String.valueOf(id), row.getName());
+        }
+        if (auditLogService != null) {
+            auditLogService.record(reviewerId, approve ? "CONVENTION_SUBMISSION_APPROVED" : "CONVENTION_SUBMISSION_REJECTED",
+                    "CONVENTION_SUBMISSION", String.valueOf(id), Map.of("name", row.getName()));
+        }
+        return row;
+    }
+
+    public List<ConventionSubmission> listPendingSubmissions() {
+        return submissionMapper.selectList(new LambdaQueryWrapper<ConventionSubmission>()
+                .eq(ConventionSubmission::getStatus, "PENDING")
+                .orderByAsc(ConventionSubmission::getCreatedAt));
+    }
+
+    @Transactional
+    public ConventionOrganizerClaim issueClaim(Long conventionId, Long userId, String platform, String profileUrl) {
+        if (!configService.getBoolean("convention.claim.enabled")) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Convention organizer claims are disabled");
+        }
+        if (profileUrl == null || !profileUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Official profile URL must use HTTPS");
+        }
+        int ttlHours = Math.max(1, configService.getInt("convention.claim.challenge_ttl_hours"));
+        String code = "FS-CON-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        ConventionOrganizerClaim claim = new ConventionOrganizerClaim();
+        claim.setConventionId(conventionId);
+        claim.setApplicantUserId(userId);
+        claim.setOfficialPlatform(platform.trim().toUpperCase(Locale.ROOT));
+        claim.setOfficialProfileUrl(profileUrl.trim());
+        claim.setChallengeCode(code);
+        claim.setChallengeExpiresAt(now.plusHours(ttlHours));
+        claim.setStatus("CHALLENGE_ISSUED");
+        claim.setReviewNote("");
+        claim.setCreatedAt(now);
+        claimMapper.insert(claim);
+        return claim;
+    }
+
+    @Transactional
+    public ConventionOrganizerClaim submitClaim(Long claimId, Long userId) {
+        ConventionOrganizerClaim claim = claimMapper.selectById(claimId);
+        if (claim == null || !claim.getApplicantUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Organizer claim not found");
+        }
+        if (!"CHALLENGE_ISSUED".equals(claim.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Claim cannot be submitted in status " + claim.getStatus());
+        }
+        if (claim.getChallengeExpiresAt() != null && claim.getChallengeExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Claim challenge code has expired");
+        }
+        claim.setStatus("PENDING_REVIEW");
+        claimMapper.updateById(claim);
+        return claim;
+    }
+
+    @Transactional
+    public ConventionOrganizerClaim reviewClaim(Long claimId, Long reviewerId, boolean approve, String note) {
+        ConventionOrganizerClaim claim = claimMapper.selectById(claimId);
+        if (claim == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Organizer claim not found");
+        }
+        claim.setStatus(approve ? "APPROVED" : "REJECTED");
+        claim.setReviewerId(reviewerId);
+        claim.setReviewNote(note == null ? "" : note.trim());
+        claim.setReviewedAt(OffsetDateTime.now());
+        claimMapper.updateById(claim);
+        if (auditLogService != null) {
+            auditLogService.record(reviewerId, approve ? "CONVENTION_CLAIM_APPROVED" : "CONVENTION_CLAIM_REJECTED",
+                    "CONVENTION", String.valueOf(claim.getConventionId()), Map.of("claimId", String.valueOf(claimId)));
+        }
+        return claim;
+    }
+}

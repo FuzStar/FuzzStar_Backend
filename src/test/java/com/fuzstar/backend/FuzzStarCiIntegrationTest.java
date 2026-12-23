@@ -119,6 +119,15 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private com.fuzstar.backend.gallery.mapper.ArtworkMapper artworkMapper;
 
+    @Autowired
+    private com.fuzstar.backend.growth.service.GrowthAndPointsService growthAndPointsService;
+
+    @Autowired
+    private com.fuzstar.backend.growth.service.CreatorVerificationService creatorVerificationService;
+
+    @Autowired
+    private com.fuzstar.backend.growth.service.ConventionCommunityService conventionCommunityService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -699,5 +708,55 @@ class FuzzStarCiIntegrationTest {
         // i18n translation persistence
         var tr = provenanceAndI18nService.upsertTranslation("ARTWORK", art.getId(), "en-US", "CI Con", "Desc", u1.getId());
         assertThat(tr.getLocale()).isEqualTo("en-US");
+    }
+
+    @Test
+    void v19ConventionSubmissionsCreatorVerificationAndGrowthShouldWorkOnPostgres() throws Exception {
+        assertThat(configService.getBoolean("convention.submission.enabled")).isTrue();
+        assertThat(configService.getBoolean("verification.creator.enabled")).isTrue();
+        assertThat(configService.getBoolean("growth.enabled")).isTrue();
+        assertThat(configService.getCsvList("verification.creator.allowed_types")).contains("ARTIST", "FURSUIT_MAKER", "VIDEO_CREATOR");
+
+        mockMvc.perform(get("/api/v1/growth/levels"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(get("/api/v1/growth/leaderboard"))
+                .andExpect(status().isOk());
+
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_v19_" + s);
+        u.setNickname("V19 User");
+        u.setEmail("ci_v19_" + s + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio(""); u.setPronouns(""); u.setRegion("");
+        u.setCreatorRoles(List.of()); u.setInterestTags(List.of());
+        u.setShowBirthday(false); u.setExternalLinks("[]");
+        u.setStatus("ACTIVE"); u.setSecurityVersion(1); u.setRole("ADMIN");
+        u.setLastLoginAt(now); u.setCreatedAt(now); u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        // Growth daily check-in
+        Map<String, Object> checkin = growthAndPointsService.dailyCheckin(u.getId());
+        assertThat(checkin.get("streak")).isEqualTo(1);
+        assertThat(growthAndPointsService.listLedger(u.getId(), 10)).hasSize(1);
+
+        // Creator verification challenge -> submit -> approve -> revoke
+        var verif = creatorVerificationService.issueChallenge(u.getId(), "ARTIST", "BILIBILI", "https://space.bilibili.com/1");
+        assertThat(verif.getChallengeCode()).startsWith("FS-VERIFY-");
+        creatorVerificationService.submitProof(verif.getId(), u.getId(), List.of(1L), List.of("https://pixiv.net/1"), "WIP");
+        assertThat(creatorVerificationService.review(verif.getId(), u.getId(), true, "ok").getStatus()).isEqualTo("APPROVED");
+        assertThat(creatorVerificationService.listApprovedBadges(u.getId())).hasSize(1);
+        assertThat(creatorVerificationService.revoke(verif.getId(), u.getId(), "test revoke").getStatus()).isEqualTo("REVOKED");
+
+        // Convention submission -> approve (auto-creates convention & awards XP/points)
+        String slug = "ci-v19-con-" + s;
+        var sub = conventionCommunityService.submit(
+                u.getId(), "NEW_CONVENTION", null, slug, "CI V19 Con", "Shanghai", "Hall A",
+                LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 3),
+                "https://con.example", "https://bilibili.com/opus/99", "Pure info wiki");
+        assertThat(conventionCommunityService.reviewSubmission(sub.getId(), u.getId(), true, "approved").getStatus())
+                .isEqualTo("APPROVED");
     }
 }
