@@ -1,6 +1,7 @@
 package com.fuzstar.backend.compliance.copyright.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.compliance.copyright.model.CopyrightTakedown;
 import com.fuzstar.backend.compliance.copyright.service.CopyrightTakedownService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -9,6 +10,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +30,7 @@ public class CopyrightTakedownController {
     }
 
     @PostMapping("/claims")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Submit a copyright takedown claim")
     public ApiResponse<CopyrightTakedown> submit(@AuthenticationPrincipal AuthPrincipal principal,
                                                  @Valid @RequestBody SubmitClaimRequest req) {
@@ -44,6 +48,7 @@ public class CopyrightTakedownController {
 
     @PostMapping("/claims/{id}/review")
     @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Approve (apply takedown) or reject a copyright claim")
     public ApiResponse<CopyrightTakedown> review(@AuthenticationPrincipal AuthPrincipal principal,
                                                  @PathVariable Long id,
@@ -52,6 +57,7 @@ public class CopyrightTakedownController {
     }
 
     @PostMapping("/claims/{id}/counter-notice")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "File a counter-notice against an applied takedown")
     public ApiResponse<CopyrightTakedown> counterNotice(@AuthenticationPrincipal AuthPrincipal principal,
                                                         @PathVariable Long id,
@@ -61,24 +67,25 @@ public class CopyrightTakedownController {
 
     @PostMapping("/claims/{id}/restore")
     @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Restore content after reviewing a counter-notice")
     public ApiResponse<CopyrightTakedown> restore(@AuthenticationPrincipal AuthPrincipal principal,
                                                   @PathVariable Long id,
-                                                  @RequestBody(required = false) RestoreRequest req) {
+                                                  @Valid @RequestBody(required = false) RestoreRequest req) {
         return ApiResponse.ok(service.restoreContent(id, principal.userId(), req == null ? "" : req.note()));
     }
 
     public record SubmitClaimRequest(
-            @NotBlank String claimantName,
-            @NotBlank String claimantContact,
-            @NotBlank String targetType,
+            @NotBlank @Size(max = 120) String claimantName,
+            @NotBlank @Size(max = 200) String claimantContact,
+            @NotBlank @Pattern(regexp = "^(?i)(ARTWORK|FURSONA|FURSUIT|COMMENT)$") String targetType,
             @NotNull Long targetId,
-            String originalWorkUrl,
-            List<Long> proofMediaIds,
-            @NotBlank String statement
+            @Size(max = 500) String originalWorkUrl,
+            @Size(max = 10) List<Long> proofMediaIds,
+            @NotBlank @Size(max = 5000) String statement
     ) {}
 
-    public record ReviewClaimRequest(boolean approve, String note) {}
-    public record CounterNoticeRequest(@NotBlank String statement) {}
-    public record RestoreRequest(String note) {}
+    public record ReviewClaimRequest(boolean approve, @Size(max = 1000) String note) {}
+    public record CounterNoticeRequest(@NotBlank @Size(max = 5000) String statement) {}
+    public record RestoreRequest(@Size(max = 1000) String note) {}
 }

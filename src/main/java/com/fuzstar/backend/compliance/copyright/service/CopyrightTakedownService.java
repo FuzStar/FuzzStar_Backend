@@ -6,7 +6,16 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.compliance.copyright.mapper.CopyrightTakedownMapper;
 import com.fuzstar.backend.compliance.copyright.model.CopyrightTakedown;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.mapper.FursuitMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.fursona.model.Fursuit;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.social.mapper.CommentMapper;
+import com.fuzstar.backend.social.model.Comment;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class CopyrightTakedownService {
@@ -21,6 +31,15 @@ public class CopyrightTakedownService {
     private final CopyrightTakedownMapper mapper;
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private ArtworkMapper artworkMapper;
+    @Autowired(required = false)
+    private FursonaMapper fursonaMapper;
+    @Autowired(required = false)
+    private FursuitMapper fursuitMapper;
+    @Autowired(required = false)
+    private CommentMapper commentMapper;
 
     public CopyrightTakedownService(CopyrightTakedownMapper mapper,
                                     DynamicConfigService configService,
@@ -42,15 +61,29 @@ public class CopyrightTakedownService {
         if (!configService.getBoolean("compliance.copyright.enabled")) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Copyright takedown workflow is disabled");
         }
+        String target = requireText(targetType, "targetType").trim().toUpperCase(Locale.ROOT);
+        if (!List.of("ARTWORK", "FURSONA", "FURSUIT", "COMMENT").contains(target)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported targetType");
+        }
+        if (targetId == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "targetId is required");
+        }
+        String url = originalWorkUrl == null ? "" : originalWorkUrl.trim();
+        if (!url.isEmpty() && !url.matches("^https?://\\S{1,500}$")) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "originalWorkUrl must be an http(s) URL");
+        }
+        if (proofMediaIds != null && proofMediaIds.size() > 10) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Too many proof media items");
+        }
         CopyrightTakedown row = new CopyrightTakedown();
         row.setClaimantUserId(claimantUserId);
-        row.setClaimantName(claimantName.trim());
-        row.setClaimantContact(claimantContact.trim());
-        row.setTargetType(targetType.trim().toUpperCase(Locale.ROOT));
+        row.setClaimantName(requireText(claimantName, "claimantName").trim());
+        row.setClaimantContact(requireText(claimantContact, "claimantContact").trim());
+        row.setTargetType(target);
         row.setTargetId(targetId);
-        row.setOriginalWorkUrl(originalWorkUrl == null ? "" : originalWorkUrl.trim());
-        row.setProofMediaIds(proofMediaIds == null ? List.of() : proofMediaIds);
-        row.setStatement(statement.trim());
+        row.setOriginalWorkUrl(url);
+        row.setProofMediaIds(proofMediaIds == null ? List.of() : List.copyOf(proofMediaIds));
+        row.setStatement(requireText(statement, "statement").trim());
         row.setStatus("PENDING");
         row.setReviewNote("");
         row.setCounterNoticeStatement("");
@@ -104,9 +137,11 @@ public class CopyrightTakedownService {
         if (!"TAKEDOWN_APPLIED".equals(row.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "Counter-notice is only allowed after takedown is applied");
         }
+        String statementText = requireText(statement, "statement").trim();
+        assertTargetOwnedByUploader(row, userId);
         row.setStatus("COUNTER_NOTICE_FILED");
         row.setCounterNoticeUserId(userId);
-        row.setCounterNoticeStatement(statement.trim());
+        row.setCounterNoticeStatement(statementText);
         row.setCounterNoticeAt(OffsetDateTime.now());
         mapper.updateById(row);
 
@@ -139,5 +174,65 @@ public class CopyrightTakedownService {
                     Map.of("claimId", String.valueOf(claimId)));
         }
         return row;
+    }
+
+    private static String requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " is required");
+        }
+        return value;
+    }
+
+    private void assertTargetOwnedByUploader(CopyrightTakedown row, Long userId) {
+        if (userId == null || row.getTargetId() == null || row.getTargetType() == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to file a counter-notice for this content");
+        }
+        Long ownerId;
+        switch (row.getTargetType().toUpperCase(Locale.ROOT)) {
+            case "ARTWORK" -> {
+                if (artworkMapper == null) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Unable to verify artwork ownership");
+                }
+                Artwork artwork = artworkMapper.selectById(row.getTargetId());
+                if (artwork == null || artwork.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+                }
+                ownerId = artwork.getAuthorUserId();
+            }
+            case "FURSONA" -> {
+                if (fursonaMapper == null) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Unable to verify fursona ownership");
+                }
+                Fursona fursona = fursonaMapper.selectById(row.getTargetId());
+                if (fursona == null || fursona.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+                }
+                ownerId = fursona.getOwnerUserId();
+            }
+            case "FURSUIT" -> {
+                if (fursuitMapper == null) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Unable to verify fursuit ownership");
+                }
+                Fursuit fursuit = fursuitMapper.selectById(row.getTargetId());
+                if (fursuit == null || fursuit.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Fursuit not found");
+                }
+                ownerId = fursuit.getOwnerUserId();
+            }
+            case "COMMENT" -> {
+                if (commentMapper == null) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Unable to verify comment ownership");
+                }
+                Comment comment = commentMapper.selectById(row.getTargetId());
+                if (comment == null || comment.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Comment not found");
+                }
+                ownerId = comment.getAuthorUserId();
+            }
+            default -> throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported targetType");
+        }
+        if (!Objects.equals(ownerId, userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Only the content owner can file a counter-notice");
+        }
     }
 }

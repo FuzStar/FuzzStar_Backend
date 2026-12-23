@@ -1,6 +1,7 @@
 package com.fuzstar.backend.engagement.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.engagement.model.*;
 import com.fuzstar.backend.engagement.service.CommunityCurationService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -9,6 +10,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,6 +29,7 @@ public class CommunityCurationController {
     }
 
     @PostMapping("/guestbook")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Post a message on a user or fursona public guestbook")
     public ApiResponse<GuestbookEntry> postGuestbook(@AuthenticationPrincipal AuthPrincipal principal,
                                                      @Valid @RequestBody GuestbookRequest req) {
@@ -33,17 +37,24 @@ public class CommunityCurationController {
     }
 
     @GetMapping("/guestbook")
-    public ApiResponse<List<GuestbookEntry>> listGuestbook(@RequestParam String targetType, @RequestParam Long targetId) {
-        return ApiResponse.ok(service.listGuestbook(targetType, targetId));
+    public ApiResponse<List<GuestbookEntry>> listGuestbook(@AuthenticationPrincipal AuthPrincipal principal,
+                                                           @RequestParam String targetType,
+                                                           @RequestParam Long targetId) {
+        return ApiResponse.ok(service.listGuestbook(
+                targetType, targetId,
+                principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     @DeleteMapping("/guestbook/{id}")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<Void> deleteGuestbook(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable Long id) {
-        service.deleteGuestbook(id, principal.userId());
+        service.deleteGuestbook(id, principal.userId(), principal.role());
         return ApiResponse.ok();
     }
 
     @PostMapping("/collections")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Create a cross-author curated collection")
     public ApiResponse<CuratedCollection> createCollection(@AuthenticationPrincipal AuthPrincipal principal,
                                                            @Valid @RequestBody CollectionRequest req) {
@@ -51,6 +62,7 @@ public class CommunityCurationController {
     }
 
     @PostMapping("/collections/{collectionId}/items")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<CuratedCollectionItem> addItem(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @PathVariable Long collectionId,
                                                       @Valid @RequestBody CollectionItemRequest req) {
@@ -64,11 +76,15 @@ public class CommunityCurationController {
     }
 
     @GetMapping("/collections/{collectionId}/items")
-    public ApiResponse<List<CuratedCollectionItem>> listItems(@PathVariable Long collectionId) {
-        return ApiResponse.ok(service.listCollectionItems(collectionId));
+    public ApiResponse<List<CuratedCollectionItem>> listItems(@AuthenticationPrincipal AuthPrincipal principal,
+                                                             @PathVariable Long collectionId) {
+        return ApiResponse.ok(service.listCollectionItems(
+                collectionId, principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     @PostMapping("/social-cards")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Publish an expiring social card to the exchange plaza")
     public ApiResponse<SocialCard> publishCard(@AuthenticationPrincipal AuthPrincipal principal,
                                                @Valid @RequestBody SocialCardRequest req) {
@@ -85,9 +101,13 @@ public class CommunityCurationController {
     }
 
     @PutMapping("/artworks/{artworkId}/cw")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Set content warning / spoiler tags on an artwork")
-    public ApiResponse<List<String>> setWarnings(@PathVariable Long artworkId, @RequestBody List<String> tags) {
-        return ApiResponse.ok(service.setArtworkWarnings(artworkId, tags));
+    public ApiResponse<List<String>> setWarnings(@AuthenticationPrincipal AuthPrincipal principal,
+                                                 @PathVariable Long artworkId,
+                                                 @RequestBody List<String> tags) {
+        return ApiResponse.ok(service.setArtworkWarnings(
+                artworkId, tags, principal.userId(), principal.role()));
     }
 
     @GetMapping("/artworks/{artworkId}/cw")
@@ -96,6 +116,7 @@ public class CommunityCurationController {
     }
 
     @PutMapping("/cw-preferences")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<UserCwPreference> setPreference(@AuthenticationPrincipal AuthPrincipal principal,
                                                        @Valid @RequestBody CwPrefRequest req) {
         return ApiResponse.ok(service.setUserCwPreference(principal.userId(), req.cwTag(), req.action()));
@@ -106,11 +127,23 @@ public class CommunityCurationController {
         return ApiResponse.ok(service.listUserCwPreferences(principal.userId()));
     }
 
-    public record GuestbookRequest(@NotBlank String targetType, @NotNull Long targetId, @NotBlank String content) {}
-    public record CollectionRequest(@NotBlank String title, String description, String visibility) {}
-    public record CollectionItemRequest(@NotNull Long artworkId, String curatorNote, int sortOrder) {}
-    public record SocialCardRequest(@NotBlank String headline, String region, List<String> speciesTags,
-                                    List<String> interestTags, List<String> frequentConventions,
-                                    String externalContactHint, Boolean mutualOnlyContact, Integer ttlDays) {}
-    public record CwPrefRequest(@NotBlank String cwTag, @NotBlank String action) {}
+    public record GuestbookRequest(
+            @NotBlank @Pattern(regexp = "^(?i)(USER|FURSONA)$") String targetType,
+            @NotNull Long targetId,
+            @NotBlank @Size(max = 500) String content) {}
+    public record CollectionRequest(@NotBlank @Size(max = 120) String title,
+                                    @Size(max = 2000) String description,
+                                    @Pattern(regexp = "^(?i)(PUBLIC|PRIVATE)$") String visibility) {}
+    public record CollectionItemRequest(@NotNull Long artworkId,
+                                        @Size(max = 300) String curatorNote,
+                                        int sortOrder) {}
+    public record SocialCardRequest(@NotBlank @Size(max = 120) String headline,
+                                    @Size(max = 80) String region,
+                                    @Size(max = 10) List<@Size(max = 32) String> speciesTags,
+                                    @Size(max = 10) List<@Size(max = 32) String> interestTags,
+                                    @Size(max = 10) List<@Size(max = 32) String> frequentConventions,
+                                    @Size(max = 200) String externalContactHint,
+                                    Boolean mutualOnlyContact, Integer ttlDays) {}
+    public record CwPrefRequest(@NotBlank @Size(max = 48) String cwTag,
+                                @NotBlank @Pattern(regexp = "^(?i)(SHOW|BLUR|HIDE)$") String action) {}
 }

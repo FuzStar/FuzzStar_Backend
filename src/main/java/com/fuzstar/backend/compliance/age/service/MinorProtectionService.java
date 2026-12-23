@@ -86,6 +86,14 @@ public class MinorProtectionService {
         OffsetDateTime now = OffsetDateTime.now();
         UserAgeProfile profile = mapper.selectById(userId);
         boolean isNew = (profile == null);
+        if (!isNew && Boolean.TRUE.equals(profile.getTeenModeEnabled())) {
+            if (profile.getGuardianPinHash() == null
+                    || !passwordEncoder.matches(guardianPin, profile.getGuardianPinHash())) {
+                throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
+                        "Teen mode is already enabled; verify the current guardian PIN first");
+            }
+            return profile;
+        }
         if (isNew) {
             profile = new UserAgeProfile();
             profile.setUserId(userId);

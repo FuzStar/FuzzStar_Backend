@@ -58,7 +58,7 @@ public class PasswordPolicyService {
                 }
             }
         }
-        int historyCount = Math.max(0, configService.getInt("security.password.history_count"));
+        int historyCount = Math.min(10, Math.max(0, configService.getInt("security.password.history_count")));
         if (userId != null && historyCount > 0 && historyMapper != null) {
             List<UserPasswordHistory> recent = historyMapper.selectList(
                     new LambdaQueryWrapper<UserPasswordHistory>()

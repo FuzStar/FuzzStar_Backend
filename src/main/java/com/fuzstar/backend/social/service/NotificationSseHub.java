@@ -1,5 +1,7 @@
 package com.fuzstar.backend.social.service;
 
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.social.model.Notification;
 import org.springframework.stereotype.Component;
@@ -16,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 @Component
 public class NotificationSseHub {
+    private static final int MAX_CONNECTIONS_PER_USER = 5;
     private final Map<Long, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
     private final DynamicConfigService configService;
 
@@ -24,10 +27,19 @@ public class NotificationSseHub {
     }
 
     public SseEmitter subscribe(Long userId) {
-        long timeoutMs = Math.max(30_000L, configService.getLong("engagement.sse.timeout_ms"));
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        long timeoutMs = Math.min(1_800_000L,
+                Math.max(30_000L, configService.getLong("engagement.sse.timeout_ms")));
         SseEmitter emitter = new SseEmitter(timeoutMs);
         CopyOnWriteArrayList<SseEmitter> list = emitters.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
-        list.add(emitter);
+        synchronized (list) {
+            if (list.size() >= MAX_CONNECTIONS_PER_USER) {
+                throw new BusinessException(ErrorCode.RATE_LIMITED, "Too many active notification streams");
+            }
+            list.add(emitter);
+        }
         Runnable cleanup = () -> {
             list.remove(emitter);
             if (list.isEmpty()) {

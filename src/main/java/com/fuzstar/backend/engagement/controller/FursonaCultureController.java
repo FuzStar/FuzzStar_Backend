@@ -1,6 +1,7 @@
 package com.fuzstar.backend.engagement.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.engagement.model.*;
 import com.fuzstar.backend.engagement.service.FursonaCultureService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -9,6 +10,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,6 +29,7 @@ public class FursonaCultureController {
     }
 
     @PostMapping("/relationships")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Request a bidirectional fursona relationship")
     public ApiResponse<FursonaRelationship> requestRel(@AuthenticationPrincipal AuthPrincipal principal,
                                                        @Valid @RequestBody RelationshipRequest req) {
@@ -34,6 +38,7 @@ public class FursonaCultureController {
     }
 
     @PostMapping("/relationships/{id}/respond")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Accept or reject a pending fursona relationship")
     public ApiResponse<FursonaRelationship> respondRel(@AuthenticationPrincipal AuthPrincipal principal,
                                                        @PathVariable Long id,
@@ -42,11 +47,15 @@ public class FursonaCultureController {
     }
 
     @GetMapping("/fursonas/{fursonaId}/relationships")
-    public ApiResponse<List<FursonaRelationship>> listRels(@PathVariable Long fursonaId) {
-        return ApiResponse.ok(service.listAcceptedRelationships(fursonaId));
+    public ApiResponse<List<FursonaRelationship>> listRels(@AuthenticationPrincipal AuthPrincipal principal,
+                                                           @PathVariable Long fursonaId) {
+        return ApiResponse.ok(service.listAcceptedRelationships(
+                fursonaId, principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     @PostMapping("/gift-art")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Tag an artwork as gift art for a fursona")
     public ApiResponse<FursonaGiftArt> tagGiftArt(@AuthenticationPrincipal AuthPrincipal principal,
                                                   @Valid @RequestBody GiftArtRequest req) {
@@ -54,6 +63,7 @@ public class FursonaCultureController {
     }
 
     @PostMapping("/gift-art/{id}/respond")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Approve or reject gift art inclusion in a fursona gallery")
     public ApiResponse<FursonaGiftArt> respondGiftArt(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @PathVariable Long id,
@@ -62,23 +72,32 @@ public class FursonaCultureController {
     }
 
     @GetMapping("/fursonas/{fursonaId}/gift-art")
-    public ApiResponse<List<FursonaGiftArt>> listGiftArt(@PathVariable Long fursonaId) {
-        return ApiResponse.ok(service.listApprovedGiftArts(fursonaId));
+    public ApiResponse<List<FursonaGiftArt>> listGiftArt(@AuthenticationPrincipal AuthPrincipal principal,
+                                                         @PathVariable Long fursonaId) {
+        return ApiResponse.ok(service.listApprovedGiftArts(
+                fursonaId, principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     @PutMapping("/artworks/{artworkId}/slides")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Replace ordered slides and alt-text for a multi-image artwork")
-    public ApiResponse<List<ArtworkSlide>> replaceSlides(@PathVariable Long artworkId,
+    public ApiResponse<List<ArtworkSlide>> replaceSlides(@AuthenticationPrincipal AuthPrincipal principal,
+                                                         @PathVariable Long artworkId,
                                                          @RequestBody List<FursonaCultureService.SlideInput> slides) {
-        return ApiResponse.ok(service.replaceSlides(artworkId, slides));
+        return ApiResponse.ok(service.replaceSlides(artworkId, slides, principal.userId(), principal.role()));
     }
 
     @GetMapping("/artworks/{artworkId}/slides")
-    public ApiResponse<List<ArtworkSlide>> listSlides(@PathVariable Long artworkId) {
-        return ApiResponse.ok(service.listSlides(artworkId));
+    public ApiResponse<List<ArtworkSlide>> listSlides(@AuthenticationPrincipal AuthPrincipal principal,
+                                                      @PathVariable Long artworkId) {
+        return ApiResponse.ok(service.listSlides(
+                artworkId, principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     @PostMapping("/makers")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Create a non-commercial fursuit maker showcase profile")
     public ApiResponse<FursuitMaker> createMaker(@AuthenticationPrincipal AuthPrincipal principal,
                                                  @Valid @RequestBody MakerRequest req) {
@@ -92,6 +111,7 @@ public class FursonaCultureController {
     }
 
     @PostMapping("/fursuits/{fursuitId}/wip")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Append a WIP progress step to a fursuit timeline")
     public ApiResponse<FursuitWipStep> addWip(@AuthenticationPrincipal AuthPrincipal principal,
                                               @PathVariable Long fursuitId,
@@ -101,14 +121,25 @@ public class FursonaCultureController {
     }
 
     @GetMapping("/fursuits/{fursuitId}/wip")
-    public ApiResponse<List<FursuitWipStep>> listWip(@PathVariable Long fursuitId) {
-        return ApiResponse.ok(service.listWipSteps(fursuitId));
+    public ApiResponse<List<FursuitWipStep>> listWip(@AuthenticationPrincipal AuthPrincipal principal,
+                                                     @PathVariable Long fursuitId) {
+        return ApiResponse.ok(service.listWipSteps(
+                fursuitId, principal == null ? null : principal.userId(),
+                principal == null ? null : principal.role()));
     }
 
     public record RelationshipRequest(@NotNull Long sourceFursonaId, @NotNull Long targetFursonaId,
-                                      @NotBlank String relationType, String note) {}
-    public record GiftArtRequest(@NotNull Long artworkId, @NotNull Long fursonaId, String note) {}
-    public record MakerRequest(@NotBlank String studioName, List<String> styleTags,
-                               String statusLight, String externalUrl, String bio) {}
-    public record WipRequest(Long makerId, @NotBlank String stage, String note, Long mediaId) {}
+                                      @NotBlank @Pattern(regexp = "^(?i)(SIBLING|BEST_FRIEND|PARTNER|MENTOR|SAME_MAKER|LORE_ALLY)$") String relationType,
+                                      @Size(max = 200) String note) {}
+    public record GiftArtRequest(@NotNull Long artworkId, @NotNull Long fursonaId,
+                                 @Size(max = 200) String note) {}
+    public record MakerRequest(@NotBlank @Size(max = 120) String studioName,
+                               @Size(max = 10) List<@Size(max = 32) String> styleTags,
+                               @Pattern(regexp = "^(?i)(SHOWCASE_ONLY|CLOSED|OPEN_INFO)$") String statusLight,
+                               @Size(max = 300) String externalUrl,
+                               @Size(max = 2000) String bio) {}
+    public record WipRequest(Long makerId,
+                             @NotBlank @Pattern(regexp = "^(?i)(BASE|FURRING|SHAVING|DETAILS|FINISHED)$") String stage,
+                             @Size(max = 2000) String note,
+                             Long mediaId) {}
 }

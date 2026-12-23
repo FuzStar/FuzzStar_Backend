@@ -60,6 +60,8 @@ class FursonaCultureServiceTest {
 
         FursuitMaker maker = svc.createMakerProfile(10L, "StarPaws", List.of("Kemono"), "SHOWCASE_ONLY", "https://example.com", "Craft studio");
         assertThat(maker.getStudioName()).isEqualTo("StarPaws");
+        maker.setId(1L);
+        when(makerMapper.selectById(1L)).thenReturn(maker);
         FursuitWipStep wip = svc.addWipStep(8L, 1L, "furring", "Head furring done", 99L, 10L);
         assertThat(wip.getStage()).isEqualTo("FURRING");
     }

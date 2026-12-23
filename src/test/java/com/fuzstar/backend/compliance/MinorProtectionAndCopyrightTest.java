@@ -10,9 +10,12 @@ import com.fuzstar.backend.compliance.copyright.mapper.CopyrightTakedownMapper;
 import com.fuzstar.backend.compliance.copyright.model.CopyrightTakedown;
 import com.fuzstar.backend.compliance.copyright.service.CopyrightTakedownService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalTime;
 import java.time.YearMonth;
@@ -77,6 +80,12 @@ class MinorProtectionAndCopyrightTest {
         when(cfg.getBoolean("compliance.copyright.enabled")).thenReturn(true);
 
         CopyrightTakedownService svc = new CopyrightTakedownService(mapper, cfg, audit);
+        ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
+        Artwork artwork = new Artwork();
+        artwork.setId(777L);
+        artwork.setAuthorUserId(20L);
+        when(artworkMapper.selectById(777L)).thenReturn(artwork);
+        ReflectionTestUtils.setField(svc, "artworkMapper", artworkMapper);
         CopyrightTakedown claim = svc.submitClaim(
                 10L, "Fox Artist", "artist@example.com", "ARTWORK", 777L,
                 "https://orig.example/1", List.of(100L), "This is my original artwork");
@@ -87,7 +96,11 @@ class MinorProtectionAndCopyrightTest {
         CopyrightTakedown applied = svc.reviewClaim(88L, 2L, true, "Confirmed");
         assertThat(applied.getStatus()).isEqualTo("TAKEDOWN_APPLIED");
 
-        CopyrightTakedown countered = svc.submitCounterNotice(88L, 10L, "Licensed by author");
+        assertThatThrownBy(() -> svc.submitCounterNotice(88L, 30L, "Unrelated user"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.FORBIDDEN);
+        CopyrightTakedown countered = svc.submitCounterNotice(88L, 20L, "Licensed by author");
         assertThat(countered.getStatus()).isEqualTo("COUNTER_NOTICE_FILED");
 
         CopyrightTakedown restored = svc.restoreContent(88L, 2L, "Verified license");
