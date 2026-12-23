@@ -116,6 +116,9 @@ class FuzzStarCiIntegrationTest {
     @Autowired
     private com.fuzstar.backend.ecosystem.service.ProvenanceAndI18nService provenanceAndI18nService;
 
+    @Autowired
+    private com.fuzstar.backend.gallery.mapper.ArtworkMapper artworkMapper;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -655,9 +658,32 @@ class FuzzStarCiIntegrationTest {
         minorProtectionService.enableTeenMode(u1.getId(), "2468");
         assertThat(minorProtectionService.disableTeenMode(u1.getId(), "2468").getTeenModeEnabled()).isFalse();
 
+        // Insert a real public artwork owned by u1 (PR #7 verifies target existence & ownership)
+        com.fuzstar.backend.gallery.model.Artwork art = new com.fuzstar.backend.gallery.model.Artwork();
+        art.setAuthorUserId(u1.getId());
+        art.setKind("ARTWORK");
+        art.setTitle("CI V18 Art");
+        art.setDescription("desc");
+        art.setCreatorCredits("[]");
+        art.setIsHumanCreatedDeclared(true);
+        art.setTags(List.of("fox"));
+        art.setVisibility("PUBLIC");
+        art.setModerationStatus("APPROVED");
+        art.setPublishStatus("PUBLISHED");
+        art.setLicenseCode("ALL_RIGHTS_RESERVED");
+        art.setNoAiTraining(true);
+        art.setCommentsDisabled(false);
+        art.setLikeCount(0);
+        art.setBookmarkCount(0);
+        art.setCommentCount(0);
+        art.setPublishedAt(now);
+        art.setCreatedAt(now);
+        art.setUpdatedAt(now);
+        artworkMapper.insert(art);
+
         // Copyright takedown & counter-notice
         var claim = copyrightTakedownService.submitClaim(
-                u1.getId(), "CI Author", "ci@example.com", "ARTWORK", 123456L, "https://orig.example", List.of(), "mine");
+                u1.getId(), "CI Author", "ci@example.com", "ARTWORK", art.getId(), "https://orig.example", List.of(), "mine");
         assertThat(copyrightTakedownService.reviewClaim(claim.getId(), u2.getId(), true, "confirmed").getStatus())
                 .isEqualTo("TAKEDOWN_APPLIED");
         assertThat(copyrightTakedownService.submitCounterNotice(claim.getId(), u1.getId(), "licensed").getStatus())
@@ -671,7 +697,7 @@ class FuzzStarCiIntegrationTest {
         stepUpAuthService.requireStepUp(u1.getId());
 
         // i18n translation persistence
-        var tr = provenanceAndI18nService.upsertTranslation("CONVENTION", 1L, "en-US", "CI Con", "Desc", u1.getId());
+        var tr = provenanceAndI18nService.upsertTranslation("ARTWORK", art.getId(), "en-US", "CI Con", "Desc", u1.getId());
         assertThat(tr.getLocale()).isEqualTo("en-US");
     }
 }
