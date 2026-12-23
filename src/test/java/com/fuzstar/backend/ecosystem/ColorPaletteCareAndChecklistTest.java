@@ -5,6 +5,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.ecosystem.mapper.*;
 import com.fuzstar.backend.ecosystem.model.ConventionChecklistItem;
+import com.fuzstar.backend.ecosystem.model.ConventionChecklist;
 import com.fuzstar.backend.ecosystem.model.FursonaColorPalette;
 import com.fuzstar.backend.ecosystem.model.FursuitCareLog;
 import com.fuzstar.backend.ecosystem.service.ColorPaletteAndCareService;
@@ -60,10 +61,14 @@ class ColorPaletteCareAndChecklistTest {
         item.setId(50L);
         item.setChecklistId(9L);
         item.setChecked(false);
+        ConventionChecklist checklist = new ConventionChecklist();
+        checklist.setId(9L);
+        checklist.setUserId(10L);
+        when(listMapper.selectById(9L)).thenReturn(checklist);
         when(itemMapper.selectById(50L)).thenReturn(item);
-        svc.toggleChecklistItem(50L, true);
+        svc.toggleChecklistItem(50L, 10L, "USER", true);
         when(itemMapper.selectList(any())).thenReturn(List.of(item));
-        Map<String, Object> progress = svc.getChecklistProgress(9L);
+        Map<String, Object> progress = svc.getChecklistProgress(9L, 10L, "USER");
         assertThat(progress.get("completed")).isEqualTo(1L);
     }
 }
