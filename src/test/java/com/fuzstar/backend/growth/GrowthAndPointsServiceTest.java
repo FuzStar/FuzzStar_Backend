@@ -54,6 +54,7 @@ class GrowthAndPointsServiceTest {
         acc.setDailyStreak(6);
         acc.setLastCheckinDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
         when(accMapper.selectById(1L)).thenReturn(acc);
+        when(accMapper.update(any(), any())).thenReturn(1);
         when(ledgerMapper.selectList(any())).thenReturn(List.of());
 
         GrowthAndPointsService svc = new GrowthAndPointsService(accMapper, ledgerMapper, lvMapper, cfg);

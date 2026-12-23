@@ -50,7 +50,7 @@ public class DeveloperWebhookService {
         if (app.getWebhookUrl() == null || app.getWebhookUrl().isBlank()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Developer app has no webhookUrl configured");
         }
-        OpsWebhookService.validateSafeUrl(app.getWebhookUrl());
+        OpsWebhookService.validateSafeUrl(app.getWebhookUrl(), true);
 
         String body;
         try {

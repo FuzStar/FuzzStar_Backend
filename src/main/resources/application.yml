@@ -94,8 +94,10 @@ fuzzstar:
 
 springdoc:
   api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:false}
     path: /swagger-ui.html
 
 management:

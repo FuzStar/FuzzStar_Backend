@@ -100,7 +100,9 @@ public class DynamicConfigService {
         if (cached != null) return cached;
         List<SystemConfig> list = mapper.selectList(new LambdaQueryWrapper<SystemConfig>()
                 .eq(SystemConfig::getIsPublic, true));
-        Map<String, String> result = list.stream().collect(Collectors.toUnmodifiableMap(SystemConfig::getConfigKey, SystemConfig::getConfigValue));
+        Map<String, String> result = list.stream()
+                .filter(c -> !isSensitiveKey(c.getConfigKey()))
+                .collect(Collectors.toUnmodifiableMap(SystemConfig::getConfigKey, SystemConfig::getConfigValue));
         publicCache.put("public", result);
         return result;
     }

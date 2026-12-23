@@ -182,6 +182,9 @@ public class ConventionCommunityService {
         if (claim == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Organizer claim not found");
         }
+        if (!"PENDING_REVIEW".equals(claim.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Organizer claim is already reviewed");
+        }
         claim.setStatus(approve ? "APPROVED" : "REJECTED");
         claim.setReviewerId(reviewerId);
         claim.setReviewNote(note == null ? "" : note.trim());

@@ -33,19 +33,18 @@ public class NotificationSseHub {
         long timeoutMs = Math.min(1_800_000L,
                 Math.max(30_000L, configService.getLong("engagement.sse.timeout_ms")));
         SseEmitter emitter = new SseEmitter(timeoutMs);
-        CopyOnWriteArrayList<SseEmitter> list = emitters.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
-        synchronized (list) {
-            if (list.size() >= MAX_CONNECTIONS_PER_USER) {
+        CopyOnWriteArrayList<SseEmitter> list = emitters.compute(userId, (k, existing) -> {
+            CopyOnWriteArrayList<SseEmitter> target = existing != null ? existing : new CopyOnWriteArrayList<>();
+            if (target.size() >= MAX_CONNECTIONS_PER_USER) {
                 throw new BusinessException(ErrorCode.RATE_LIMITED, "Too many active notification streams");
             }
-            list.add(emitter);
-        }
-        Runnable cleanup = () -> {
-            list.remove(emitter);
-            if (list.isEmpty()) {
-                emitters.remove(userId, list);
-            }
-        };
+            target.add(emitter);
+            return target;
+        });
+        Runnable cleanup = () -> emitters.computeIfPresent(userId, (k, existing) -> {
+            existing.remove(emitter);
+            return existing.isEmpty() ? null : existing;
+        });
         emitter.onCompletion(cleanup);
         emitter.onTimeout(cleanup);
         emitter.onError(e -> cleanup.run());
@@ -63,7 +62,10 @@ public class NotificationSseHub {
                         .name("notification")
                         .data(notification));
             } catch (IOException | IllegalStateException e) {
-                list.remove(emitter);
+                emitters.computeIfPresent(userId, (k, existing) -> {
+                    existing.remove(emitter);
+                    return existing.isEmpty() ? null : existing;
+                });
             }
         }
     }

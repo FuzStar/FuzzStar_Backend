@@ -59,7 +59,7 @@ public class OpsWebhookService {
         validateSafeUrl(rawUrl, false);
     }
 
-    private static void validateSafeUrl(String rawUrl, boolean requireResolvable) {
+    public static void validateSafeUrl(String rawUrl, boolean requireResolvable) {
         if (rawUrl == null || rawUrl.isBlank() || rawUrl.trim().length() > 2048) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid webhook URL");
         }

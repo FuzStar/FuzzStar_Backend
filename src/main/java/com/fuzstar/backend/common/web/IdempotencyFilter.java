@@ -7,6 +7,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -22,6 +24,7 @@ import java.util.Set;
  * Deduplicates mutating API requests carrying an Idempotency-Key header using Redis setIfAbsent.
  */
 @Component
+@Order(Ordered.LOWEST_PRECEDENCE - 10)
 public class IdempotencyFilter extends OncePerRequestFilter {
     private static final String PREFIX = "fs:idem:";
     private static final Set<String> MUTATING_METHODS = Set.of("POST", "PUT", "PATCH");

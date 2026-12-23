@@ -61,7 +61,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 writeError(response, ErrorCode.ACCOUNT_DELETED);
                 return;
             }
-            if (!user.getSecurityVersion().equals(principal.securityVersion())) {
+            if (!java.util.Objects.equals(user.getSecurityVersion(), principal.securityVersion())) {
                 writeError(response, ErrorCode.TOKEN_INVALID, "Session invalidated by security version change");
                 return;
             }

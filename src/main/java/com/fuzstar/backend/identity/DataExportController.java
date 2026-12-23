@@ -81,15 +81,15 @@ public class DataExportController {
         profile.put("createdAt", u.getCreatedAt());
 
         List<Fursona> fursonas = fursonaMapper.selectList(new LambdaQueryWrapper<Fursona>()
-                .eq(Fursona::getOwnerUserId, u.getId()));
+                .eq(Fursona::getOwnerUserId, u.getId()).last("LIMIT 1000"));
         List<FursonaRevision> revisions = revisionMapper.selectList(new LambdaQueryWrapper<FursonaRevision>()
-                .eq(FursonaRevision::getCreatedBy, u.getId()));
+                .eq(FursonaRevision::getCreatedBy, u.getId()).last("LIMIT 1000"));
         List<Fursuit> fursuits = fursuitMapper.selectList(new LambdaQueryWrapper<Fursuit>()
-                .eq(Fursuit::getOwnerUserId, u.getId()));
+                .eq(Fursuit::getOwnerUserId, u.getId()).last("LIMIT 1000"));
         List<Artwork> artworks = artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
-                .eq(Artwork::getAuthorUserId, u.getId()));
+                .eq(Artwork::getAuthorUserId, u.getId()).last("LIMIT 1000"));
         List<ConventionCheckin> checkins = checkinMapper.selectList(new LambdaQueryWrapper<ConventionCheckin>()
-                .eq(ConventionCheckin::getUserId, u.getId()));
+                .eq(ConventionCheckin::getUserId, u.getId()).last("LIMIT 1000"));
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("exportedAt", OffsetDateTime.now());

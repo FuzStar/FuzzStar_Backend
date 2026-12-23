@@ -64,7 +64,10 @@ public class OEmbedShareController {
         Map<String, Object> out = new LinkedHashMap<>();
         if ("artwork".equalsIgnoreCase(type)) {
             Artwork a = artworkMapper.selectById(id);
-            if (a == null || !"PUBLIC".equalsIgnoreCase(a.getVisibility())) {
+            if (a == null || a.getDeletedAt() != null
+                    || !"PUBLIC".equalsIgnoreCase(a.getVisibility())
+                    || !"PUBLISHED".equalsIgnoreCase(a.getPublishStatus())
+                    || !"APPROVED".equalsIgnoreCase(a.getModerationStatus())) {
                 throw new BusinessException(ErrorCode.NOT_FOUND, "Public artwork not found");
             }
             List<String> cws = curationService == null ? List.of() : curationService.getArtworkWarnings(id);
@@ -77,7 +80,7 @@ public class OEmbedShareController {
         }
         if ("fursona".equalsIgnoreCase(type)) {
             Fursona f = fursonaMapper.selectById(id);
-            if (f == null) {
+            if (f == null || f.getDeletedAt() != null || !"PUBLIC".equalsIgnoreCase(f.getVisibility())) {
                 throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
             }
             out.put("title", f.getName());

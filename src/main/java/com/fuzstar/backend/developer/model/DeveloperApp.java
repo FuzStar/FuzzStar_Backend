@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fuzstar.backend.common.mybatis.StringArrayTypeHandler;
 
 import java.time.OffsetDateTime;
@@ -25,6 +26,7 @@ public class DeveloperApp {
     private String appType;
     private String status;
     private String webhookUrl;
+    @JsonIgnore
     private String webhookSecret;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;

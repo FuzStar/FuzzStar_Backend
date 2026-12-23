@@ -5,6 +5,11 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import com.fuzstar.backend.social.mapper.CommentMapper;
+import com.fuzstar.backend.social.model.Comment;
 import com.fuzstar.backend.convention.mapper.ConventionMapper;
 import com.fuzstar.backend.convention.model.Convention;
 import com.fuzstar.backend.engagement.mapper.*;
@@ -34,6 +39,13 @@ public class CommunityInteractionService {
     private final ConventionMeetupMapper meetupMapper;
     private final ContentReactionMapper reactionMapper;
     private final DynamicConfigService configService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AbacPolicyEngine abac;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ArtworkMapper artworkMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CommentMapper commentMapper;
 
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;
@@ -250,6 +262,7 @@ public class CommunityInteractionService {
         if (targetId == null || targetId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "targetId is required");
         }
+        assertReactionTargetVisible(type, targetId, userId);
         ContentReaction existing = reactionMapper.selectOne(new LambdaQueryWrapper<ContentReaction>()
                 .eq(ContentReaction::getTargetType, type)
                 .eq(ContentReaction::getTargetId, targetId)
@@ -334,5 +347,27 @@ public class CommunityInteractionService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, field + " exceeds maximum length");
         }
         return cleaned;
+    }
+
+    private void assertReactionTargetVisible(String type, Long targetId, Long userId) {
+        if ("ARTWORK".equals(type) && artworkMapper != null) {
+            Artwork artwork = artworkMapper.selectById(targetId);
+            if (artwork == null || artwork.getDeletedAt() != null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Artwork not found");
+            }
+            if (abac != null) {
+                abac.assertCanViewArtwork(userId, null, artwork.getAuthorUserId(),
+                        artwork.getVisibility(), artwork.getModerationStatus(), artwork.getPublishStatus());
+                abac.assertNotBlocked(userId, artwork.getAuthorUserId());
+            }
+        } else if ("COMMENT".equals(type) && commentMapper != null) {
+            Comment comment = commentMapper.selectById(targetId);
+            if (comment == null || comment.getDeletedAt() != null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Comment not found");
+            }
+            if (abac != null) {
+                abac.assertNotBlocked(userId, comment.getAuthorUserId());
+            }
+        }
     }
 }

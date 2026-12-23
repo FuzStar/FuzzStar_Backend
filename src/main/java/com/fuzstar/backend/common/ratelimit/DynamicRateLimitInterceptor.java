@@ -1,5 +1,7 @@
 package com.fuzstar.backend.common.ratelimit;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.security.ClientIpResolver;
@@ -30,7 +32,10 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
     private final DynamicConfigService configService;
     private final ProxyManager<String> proxyManager;
     private final ClientIpResolver clientIpResolver;
-    private final Map<String, BucketEntry> localFallbackBuckets = new ConcurrentHashMap<>();
+    private final Cache<String, BucketEntry> localFallbackBuckets = Caffeine.newBuilder()
+            .maximumSize(50_000)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .build();
 
     public DynamicRateLimitInterceptor(DynamicConfigService configService,
                                        ClientIpResolver clientIpResolver) {
@@ -81,7 +86,7 @@ public class DynamicRateLimitInterceptor implements HandlerInterceptor {
                     .build();
             return proxyManager.builder().build(key, () -> config);
         }
-        BucketEntry entry = localFallbackBuckets.compute(key, (k, existing) -> {
+        BucketEntry entry = localFallbackBuckets.asMap().compute(key, (k, existing) -> {
             if (existing == null || existing.limit != limitPerMinute) {
                 Bandwidth bandwidth = Bandwidth.builder()
                         .capacity(limitPerMinute)

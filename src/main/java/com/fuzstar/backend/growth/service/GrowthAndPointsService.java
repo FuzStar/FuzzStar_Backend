@@ -1,6 +1,7 @@
 package com.fuzstar.backend.growth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -58,10 +59,19 @@ public class GrowthAndPointsService {
                 ? Math.max(0L, configService.getLong("growth.reward.streak_bonus_points"))
                 : 0L;
 
+        int updatedRows = accountMapper.update(null, new UpdateWrapper<UserGrowthAccount>()
+                .eq("user_id", userId)
+                .and(w -> w.isNull("last_checkin_date")
+                        .or()
+                        .lt("last_checkin_date", today))
+                .set("daily_streak", streak)
+                .set("last_checkin_date", today)
+                .set("updated_at", OffsetDateTime.now()));
+        if (updatedRows == 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Already checked in today");
+        }
         acc.setDailyStreak(streak);
         acc.setLastCheckinDate(today);
-        acc.setUpdatedAt(OffsetDateTime.now());
-        accountMapper.updateById(acc);
 
         UserPointLedger ledger = awardAction(userId, "DAILY_CHECKIN", baseXp, basePts + bonusPts,
                 "CHECKIN", today.toString(), "streak=" + streak);

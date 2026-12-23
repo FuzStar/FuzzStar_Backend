@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.engagement.mapper.*;
 import com.fuzstar.backend.engagement.model.*;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
@@ -74,6 +75,9 @@ public class CommunityCurationService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "targetId is required");
         }
         assertGuestbookTargetVisible(type, targetId, authorId, "USER");
+        if (abac != null && "USER".equals(type)) {
+            abac.assertNotBlocked(authorId, targetId);
+        }
         GuestbookEntry entry = new GuestbookEntry();
         entry.setTargetType(type);
         entry.setTargetId(targetId);

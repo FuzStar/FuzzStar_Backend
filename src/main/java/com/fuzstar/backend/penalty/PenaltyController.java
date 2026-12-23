@@ -2,6 +2,7 @@ package com.fuzstar.backend.penalty;
 
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
+import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.penalty.model.PenaltyAppeal;
 import com.fuzstar.backend.penalty.model.UserPenalty;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -25,9 +26,11 @@ import java.util.Map;
 public class PenaltyController {
 
     private final PenaltyService penaltyService;
+    private final ClientIpResolver clientIpResolver;
 
-    public PenaltyController(PenaltyService penaltyService) {
+    public PenaltyController(PenaltyService penaltyService, ClientIpResolver clientIpResolver) {
         this.penaltyService = penaltyService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @GetMapping("/api/v1/penalties/me")
@@ -68,7 +71,7 @@ public class PenaltyController {
                                                 @AuthenticationPrincipal AuthPrincipal principal,
                                                 HttpServletRequest request) {
         return ApiResponse.ok(penaltyService.unbanByPledge(id, principal.userId(),
-                req.pledgeVersion(), req.signedText(), request.getRemoteAddr()));
+                req.pledgeVersion(), req.signedText(), clientIpResolver.resolve(request)));
     }
 
     @PostMapping("/api/v1/penalties/{id}/appeals")

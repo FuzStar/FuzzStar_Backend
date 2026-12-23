@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fuzstar.backend.common.mybatis.StringArrayTypeHandler;
 
 import java.time.OffsetDateTime;
@@ -16,6 +17,7 @@ public class DeveloperApiKey {
     private Long appId;
     private Long ownerUserId;
     private String keyPrefix;
+    @JsonIgnore
     private String keyHash;
     private String name;
     @TableField(typeHandler = StringArrayTypeHandler.class)
