@@ -529,4 +529,17 @@ class FuzzStarCiIntegrationTest {
         mockMvc.perform(get("/api/v1/engagement/curation/collections")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/engagement/curation/social-cards")).andExpect(status().isOk());
     }
+
+    @Test
+    void v16EcosystemProvenanceI18nAndOpenApiShouldWorkOnPostgres() throws Exception {
+        assertThat(configService.getBoolean("feature.clubs.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.art_exchange.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.provenance.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.i18n_translations.enabled")).isTrue();
+        assertThat(configService.getCsvList("i18n.supported_locales")).contains("zh-CN", "en-US");
+
+        mockMvc.perform(get("/api/v1/ecosystem/clubs")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/ecosystem/clubs/art-exchange/events")).andExpect(status().isOk());
+        mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+    }
 }

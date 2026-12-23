@@ -90,6 +90,7 @@ public class SecurityConfig {
                                 "/api/v1/engagement/culture/**",
                                 "/api/v1/engagement/curation/**",
                                 "/api/v1/engagement/interactions/**",
+                                "/api/v1/ecosystem/**",
                                 "/api/v1/fursonas/**", "/api/v1/fursuits/**",
                                 "/api/v1/artworks/**", "/api/v1/conventions/**",
                                 "/api/v1/albums/**", "/api/v1/worlds/**",
