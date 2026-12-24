@@ -96,12 +96,25 @@ public class CreatorVerificationService {
             throw new BusinessException(ErrorCode.CONFLICT, "Verification challenge code has expired");
         }
         int minProof = Math.max(0, configService.getInt("verification.creator.min_proof_media"));
-        List<Long> media = proofMediaIds == null ? List.of() : proofMediaIds;
+        List<Long> media = proofMediaIds == null ? List.of() : proofMediaIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (media.size() != (proofMediaIds == null ? 0 : proofMediaIds.size())
+                || media.stream().anyMatch(v -> v <= 0)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "proofMediaIds must contain unique positive IDs");
+        }
         if (media.size() < minProof) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "At least " + minProof + " proof media IDs required");
         }
+        List<String> urls = portfolioUrls == null ? List.of() : portfolioUrls.stream()
+                .map(u -> u == null ? "" : u.trim())
+                .toList();
+        for (String url : urls) {
+            validateHttpsUrl(url, "Portfolio URL must be a valid HTTPS URL");
+        }
         row.setProofMediaIds(media);
-        row.setPortfolioUrls(portfolioUrls == null ? List.of() : portfolioUrls);
+        row.setPortfolioUrls(urls);
         row.setNote(note == null ? "" : note.trim());
         row.setStatus("PENDING_REVIEW");
         mapper.updateById(row);
@@ -162,8 +175,24 @@ public class CreatorVerificationService {
     }
 
     private void validateHttpsUrl(String url) {
-        if (url == null || !url.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "External profile URL must use HTTPS");
+        validateHttpsUrl(url, "External profile URL must use HTTPS");
+    }
+
+    private void validateHttpsUrl(String url, String message) {
+        if (url == null || url.length() > 500) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, message);
+        }
+        String trimmed = url.trim();
+        try {
+            java.net.URI uri = java.net.URI.create(trimmed);
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    || uri.getHost() == null || uri.getHost().isBlank()
+                    || uri.getUserInfo() != null
+                    || uri.getRawUserInfo() != null) {
+                throw new IllegalArgumentException("invalid https url");
+            }
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, message);
         }
     }
 }

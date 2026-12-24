@@ -76,6 +76,7 @@ public class DeveloperWebhookService {
         for (int i = 1; i <= maxRetries; i++) {
             attempt = i;
             try {
+                OpsWebhookService.validateSafeUrl(app.getWebhookUrl(), true);
                 HttpRequest req = HttpRequest.newBuilder(URI.create(app.getWebhookUrl().trim()))
                         .timeout(Duration.ofSeconds(4))
                         .header("Content-Type", "application/json")

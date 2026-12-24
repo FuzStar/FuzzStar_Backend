@@ -11,10 +11,12 @@ import com.fuzstar.backend.growth.mapper.ConventionSubmissionMapper;
 import com.fuzstar.backend.growth.model.ConventionOrganizerClaim;
 import com.fuzstar.backend.growth.model.ConventionSubmission;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -33,6 +35,8 @@ public class ConventionCommunityService {
 
     @Autowired(required = false)
     private GrowthAndPointsService growthService;
+    @Autowired(required = false)
+    private SensitiveWordSafetyAdapter safety;
 
     public ConventionCommunityService(ConventionSubmissionMapper submissionMapper,
                                       ConventionOrganizerClaimMapper claimMapper,
@@ -54,22 +58,42 @@ public class ConventionCommunityService {
         if (!configService.getBoolean("convention.submission.enabled")) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Convention submissions are disabled");
         }
-        if (sourceProofUrl == null || !sourceProofUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Source proof URL must use HTTPS");
+        validateUrl(sourceProofUrl, true, "Source proof URL must be HTTPS");
+        String website = websiteUrl == null ? "" : websiteUrl.trim();
+        if (!website.isEmpty()) {
+            validateUrl(website, false, "Website URL must be HTTP(S)");
         }
+        String kind = "CORRECTION".equalsIgnoreCase(submissionType) ? "CORRECTION" : "NEW_CONVENTION";
+        String normalizedSlug = slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT);
+        if ("NEW_CONVENTION".equals(kind)) {
+            if (!normalizedSlug.matches("^[a-z0-9][a-z0-9-]{1,62}$")) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid convention slug");
+            }
+        }
+        if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "endDate must not be before startDate");
+        }
+        if (targetConventionId != null && conventionMapper.selectById(targetConventionId) == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Target convention not found");
+        }
+        String safeName = safety == null ? name.trim() : safety.sanitizePlainText(name);
+        String safeCity = city == null ? "" : (safety == null ? city.trim() : safety.sanitizePlainText(city));
+        String safeVenue = venue == null ? "" : (safety == null ? venue.trim() : safety.sanitizePlainText(venue));
+        String safeDescription = description == null ? ""
+                : (safety == null ? description.trim() : safety.sanitizeMarkdownText(description));
         OffsetDateTime now = OffsetDateTime.now();
         ConventionSubmission row = new ConventionSubmission();
-        row.setSubmissionType("CORRECTION".equalsIgnoreCase(submissionType) ? "CORRECTION" : "NEW_CONVENTION");
+        row.setSubmissionType(kind);
         row.setTargetConventionId(targetConventionId);
-        row.setSlug(slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT));
-        row.setName(name.trim());
-        row.setCity(city == null ? "" : city.trim());
-        row.setVenue(venue == null ? "" : venue.trim());
+        row.setSlug(normalizedSlug);
+        row.setName(safeName);
+        row.setCity(safeCity);
+        row.setVenue(safeVenue);
         row.setStartDate(startDate);
         row.setEndDate(endDate);
-        row.setWebsiteUrl(websiteUrl == null ? "" : websiteUrl.trim());
+        row.setWebsiteUrl(website);
         row.setSourceProofUrl(sourceProofUrl.trim());
-        row.setDescription(description == null ? "" : description.trim());
+        row.setDescription(safeDescription);
         row.setSubmittedBy(userId);
         row.setStatus("PENDING");
         row.setReviewNote("");
@@ -138,8 +162,10 @@ public class ConventionCommunityService {
         if (!configService.getBoolean("convention.claim.enabled")) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Convention organizer claims are disabled");
         }
-        if (profileUrl == null || !profileUrl.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Official profile URL must use HTTPS");
+        validateUrl(profileUrl, true, "Official profile URL must be HTTPS");
+        Convention convention = conventionMapper.selectById(conventionId);
+        if (convention == null || !"PUBLISHED".equals(convention.getStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Convention not found");
         }
         int ttlHours = Math.max(1, configService.getInt("convention.claim.challenge_ttl_hours"));
         String code = "FS-CON-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT);
@@ -195,5 +221,25 @@ public class ConventionCommunityService {
                     "CONVENTION", String.valueOf(claim.getConventionId()), Map.of("claimId", String.valueOf(claimId)));
         }
         return claim;
+    }
+
+    private void validateUrl(String raw, boolean requireHttps, String message) {
+        if (raw == null || raw.length() > 500) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, message);
+        }
+        String value = raw.trim();
+        try {
+            URI uri = URI.create(value);
+            String scheme = uri.getScheme();
+            boolean allowedScheme = requireHttps
+                    ? "https".equalsIgnoreCase(scheme)
+                    : ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme));
+            if (!allowedScheme || uri.getHost() == null || uri.getHost().isBlank()
+                    || uri.getUserInfo() != null || uri.getRawUserInfo() != null) {
+                throw new IllegalArgumentException("invalid url");
+            }
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, message);
+        }
     }
 }
