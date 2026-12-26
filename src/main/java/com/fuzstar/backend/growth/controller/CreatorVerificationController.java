@@ -46,8 +46,23 @@ public class CreatorVerificationController {
     }
 
     @GetMapping("/users/{userId}/badges")
-    public ApiResponse<List<CreatorVerification>> badges(@PathVariable Long userId) {
-        return ApiResponse.ok(service.listApprovedBadges(userId));
+    public ApiResponse<List<PublicCreatorBadge>> badges(@PathVariable Long userId) {
+        return ApiResponse.ok(service.listApprovedBadges(userId).stream()
+                .map(PublicCreatorBadge::from)
+                .toList());
+    }
+
+    public record PublicCreatorBadge(Long id,
+                                     Long userId,
+                                     String creatorType,
+                                     String externalPlatform,
+                                     String externalProfileUrl,
+                                     String status,
+                                     java.time.OffsetDateTime reviewedAt) {
+        static PublicCreatorBadge from(CreatorVerification v) {
+            return new PublicCreatorBadge(v.getId(), v.getUserId(), v.getCreatorType(),
+                    v.getExternalPlatform(), v.getExternalProfileUrl(), v.getStatus(), v.getReviewedAt());
+        }
     }
 
     @GetMapping("/admin/pending")

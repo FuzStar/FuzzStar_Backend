@@ -2,6 +2,8 @@ package com.fuzstar.backend.developer.service;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.BucketConfiguration;
@@ -12,8 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Per-API-key distributed rate limiter backed by Bucket4j + Redis (with in-memory fallback).
@@ -21,7 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DeveloperApiKeyRateLimiter {
     private final ProxyManager<String> proxyManager;
-    private final Map<String, BucketEntry> localBuckets = new ConcurrentHashMap<>();
+    private final Cache<String, BucketEntry> localBuckets = Caffeine.newBuilder()
+            .maximumSize(50_000)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .build();
 
     public DeveloperApiKeyRateLimiter() {
         this((ProxyManager<String>) null);
@@ -57,7 +60,7 @@ public class DeveloperApiKeyRateLimiter {
                     .build();
             return proxyManager.builder().build(key, () -> cfg);
         }
-        BucketEntry entry = localBuckets.compute(key, (k, existing) -> {
+        BucketEntry entry = localBuckets.asMap().compute(key, (k, existing) -> {
             if (existing == null || existing.limit != limit) {
                 Bucket b = Bucket.builder()
                         .addLimit(Bandwidth.builder()

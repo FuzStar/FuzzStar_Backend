@@ -757,6 +757,13 @@ class FuzzStarCiIntegrationTest {
         creatorVerificationService.submitProof(verif.getId(), u.getId(), List.of(1L), List.of("https://pixiv.net/1"), "WIP");
         assertThat(creatorVerificationService.review(verif.getId(), u.getId(), true, "ok").getStatus()).isEqualTo("APPROVED");
         assertThat(creatorVerificationService.listApprovedBadges(u.getId())).hasSize(1);
+        mockMvc.perform(get("/api/v1/verification/creators/users/" + u.getId() + "/badges"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].creatorType").value("ARTIST"))
+                .andExpect(jsonPath("$.data[0].challengeCode").doesNotExist())
+                .andExpect(jsonPath("$.data[0].proofMediaIds").doesNotExist())
+                .andExpect(jsonPath("$.data[0].reviewNote").doesNotExist())
+                .andExpect(jsonPath("$.data[0].note").doesNotExist());
         assertThat(creatorVerificationService.revoke(verif.getId(), u.getId(), "test revoke").getStatus()).isEqualTo("REVOKED");
 
         // Convention submission -> approve (auto-creates convention & awards XP/points)

@@ -7,6 +7,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
 import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
 import com.fuzstar.backend.platform.model.FursonaAltForm;
@@ -35,6 +36,8 @@ public class ProfileAndFormsController {
     private final FursonaMapper fursonaMapper;
     @Autowired(required = false)
     private AbacPolicyEngine abacPolicyEngine;
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
 
     public ProfileAndFormsController(FursonaAltFormMapper formMapper,
                                      UserProfileShowcaseMapper showcaseMapper,
@@ -61,6 +64,9 @@ public class ProfileAndFormsController {
         form.setFursonaId(fursonaId);
         form.setFormName(req.formName().trim());
         form.setDescription(req.description() == null ? "" : req.description().trim());
+        if (req.refMediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.refMediaId());
+        }
         form.setRefMediaId(req.refMediaId());
         form.setSortOrder(req.sortOrder());
         form.setCreatedAt(OffsetDateTime.now());
@@ -98,6 +104,16 @@ public class ProfileAndFormsController {
         List<Long> pinned = req.pinnedArtworkIds() == null ? List.of() : req.pinnedArtworkIds();
         if (pinned.size() > 6) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 6 pinned artworks allowed");
+        }
+        if (req.bannerMediaId() != null && mediaOwnershipGuard != null) {
+            mediaOwnershipGuard.assertOwned(principal.userId(), req.bannerMediaId());
+        }
+        if (req.featuredFursonaId() != null) {
+            Fursona featured = fursonaMapper.selectById(req.featuredFursonaId());
+            if (featured == null || featured.getDeletedAt() != null
+                    || !featured.getOwnerUserId().equals(principal.userId())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Featured fursona must belong to you");
+            }
         }
         UserProfileShowcase existing = showcaseMapper.selectById(principal.userId());
         UserProfileShowcase row = existing == null ? new UserProfileShowcase() : existing;

@@ -60,6 +60,7 @@ public class OpenApiController {
         int safe = Math.max(1, Math.min(50, limit));
         return ApiResponse.ok(artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
+                .eq(Artwork::getModerationStatus, "APPROVED")
                 .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .orderByDesc(Artwork::getCreatedAt)
@@ -89,6 +90,7 @@ public class OpenApiController {
         applyRateLimitHeaders(key, response);
         int safe = Math.max(1, Math.min(50, limit));
         return ApiResponse.ok(conventionMapper.selectList(new LambdaQueryWrapper<Convention>()
+                .eq(Convention::getStatus, "PUBLISHED")
                 .orderByDesc(Convention::getStartDate)
                 .last("LIMIT " + safe)));
     }
