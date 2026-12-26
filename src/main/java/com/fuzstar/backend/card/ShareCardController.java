@@ -90,8 +90,8 @@ public class ShareCardController {
         card.put("creatorRoles", u.getCreatorRoles() == null ? List.of() : u.getCreatorRoles());
         card.put("interestTags", u.getInterestTags() == null ? List.of() : u.getInterestTags());
         card.put("externalLinks", u.getExternalLinks() == null ? "[]" : u.getExternalLinks());
-        card.put("primaryFursona", primary);
-        card.put("sampleArtworks", samples);
+        card.put("primaryFursona", primary == null ? null : publicFursona(primary));
+        card.put("sampleArtworks", samples.stream().map(ShareCardController::publicArtwork).toList());
         return ApiResponse.ok(card);
     }
 
@@ -122,5 +122,49 @@ public class ShareCardController {
                 "currentVersion", f.getCurrentVersion(),
                 "referenceImages", refs
         ));
+    }
+
+    /** Public share-card projection: never serialize moderation/publish internals or soft-delete fields. */
+    private static Map<String, Object> publicFursona(Fursona f) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", f.getId());
+        out.put("ownerUserId", f.getOwnerUserId());
+        out.put("name", f.getName());
+        out.put("species", f.getSpecies());
+        out.put("subSpecies", f.getSubSpecies());
+        out.put("genderLabel", f.getGenderLabel());
+        out.put("tagline", f.getTagline());
+        out.put("loreMarkdown", f.getLoreMarkdown());
+        out.put("colorPalette", f.getColorPalette());
+        out.put("tags", f.getTags() == null ? List.of() : f.getTags());
+        out.put("visibility", f.getVisibility());
+        out.put("watermarkPolicy", f.getWatermarkPolicy());
+        out.put("designerCredit", f.getDesignerCredit());
+        out.put("currentVersion", f.getCurrentVersion());
+        out.put("createdAt", f.getCreatedAt());
+        return out;
+    }
+
+    private static Map<String, Object> publicArtwork(Artwork a) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", a.getId());
+        out.put("authorUserId", a.getAuthorUserId());
+        out.put("kind", a.getKind());
+        out.put("title", a.getTitle());
+        out.put("description", a.getDescription());
+        out.put("creatorCredits", a.getCreatorCredits());
+        out.put("isHumanCreatedDeclared", a.getIsHumanCreatedDeclared());
+        out.put("conventionId", a.getConventionId());
+        out.put("tags", a.getTags() == null ? List.of() : a.getTags());
+        out.put("visibility", a.getVisibility());
+        out.put("likeCount", a.getLikeCount());
+        out.put("bookmarkCount", a.getBookmarkCount());
+        out.put("commentCount", a.getCommentCount());
+        out.put("licenseCode", a.getLicenseCode());
+        out.put("noAiTraining", a.getNoAiTraining());
+        out.put("commentsDisabled", a.getCommentsDisabled());
+        out.put("publishedAt", a.getPublishedAt());
+        out.put("createdAt", a.getCreatedAt());
+        return out;
     }
 }

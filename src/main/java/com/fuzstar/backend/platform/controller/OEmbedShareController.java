@@ -9,6 +9,10 @@ import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
+import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +33,10 @@ public class OEmbedShareController {
 
     @Autowired(required = false)
     private CommunityCurationService curationService;
+    @Autowired(required = false)
+    private UserMapper userMapper;
+    @Autowired(required = false)
+    private UserPrivacySettingMapper privacyMapper;
 
     public OEmbedShareController(ArtworkMapper artworkMapper,
                                  FursonaMapper fursonaMapper,
@@ -82,6 +90,23 @@ public class OEmbedShareController {
             Fursona f = fursonaMapper.selectById(id);
             if (f == null || f.getDeletedAt() != null || !"PUBLIC".equalsIgnoreCase(f.getVisibility())) {
                 throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+            }
+            if (userMapper != null) {
+                User owner = userMapper.selectById(f.getOwnerUserId());
+                if (owner == null || owner.getDeletedAt() != null
+                        || "DELETED".equals(owner.getStatus()) || "PENDING_DELETION".equals(owner.getStatus())) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+                }
+                String profileVisibility = "PUBLIC";
+                if (privacyMapper != null) {
+                    UserPrivacySetting privacy = privacyMapper.selectById(owner.getId());
+                    if (privacy != null && privacy.getProfileVisibility() != null) {
+                        profileVisibility = privacy.getProfileVisibility();
+                    }
+                }
+                if (!"PUBLIC".equalsIgnoreCase(profileVisibility)) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
+                }
             }
             out.put("title", f.getName());
             out.put("description", f.getSpecies() == null ? "" : f.getSpecies());

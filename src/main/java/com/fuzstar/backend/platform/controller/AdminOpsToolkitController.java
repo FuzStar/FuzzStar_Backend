@@ -54,7 +54,7 @@ public class AdminOpsToolkitController {
         data.put("role", u.getRole());
         data.put("activeSessionCount", refreshTokenService.listActiveFamilies(userId).size());
         data.put("lastLoginAt", u.getLastLoginAt());
-        data.put("recentAudits", auditLogService.listRecent(null, 5));
+        data.put("recentAudits", auditLogService.listRecentForUser(userId, 5));
         return ApiResponse.ok(data);
     }
 
