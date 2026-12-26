@@ -7,6 +7,8 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
 import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
@@ -38,6 +40,12 @@ public class ProfileAndFormsController {
     private AbacPolicyEngine abacPolicyEngine;
     @Autowired(required = false)
     private MediaOwnershipGuard mediaOwnershipGuard;
+    @Autowired(required = false)
+    private ArtworkMapper artworkMapper;
+
+    void setArtworkMapper(ArtworkMapper artworkMapper) {
+        this.artworkMapper = artworkMapper;
+    }
 
     public ProfileAndFormsController(FursonaAltFormMapper formMapper,
                                      UserProfileShowcaseMapper showcaseMapper,
@@ -104,6 +112,26 @@ public class ProfileAndFormsController {
         List<Long> pinned = req.pinnedArtworkIds() == null ? List.of() : req.pinnedArtworkIds();
         if (pinned.size() > 6) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 6 pinned artworks allowed");
+        }
+        List<Long> distinctPinned = pinned.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctPinned.size() != pinned.size() || distinctPinned.stream().anyMatch(id -> id <= 0)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "pinnedArtworkIds must contain unique positive IDs");
+        }
+        if (artworkMapper != null) {
+            for (Long artworkId : distinctPinned) {
+                Artwork art = artworkMapper.selectById(artworkId);
+                if (art == null || art.getDeletedAt() != null
+                        || !principal.userId().equals(art.getAuthorUserId())
+                        || !"PUBLIC".equalsIgnoreCase(art.getVisibility())
+                        || !"PUBLISHED".equalsIgnoreCase(art.getPublishStatus())
+                        || !"APPROVED".equalsIgnoreCase(art.getModerationStatus())) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN,
+                            "Pinned artworks must be your own published public artworks");
+                }
+            }
         }
         if (req.bannerMediaId() != null && mediaOwnershipGuard != null) {
             mediaOwnershipGuard.assertOwned(principal.userId(), req.bannerMediaId());

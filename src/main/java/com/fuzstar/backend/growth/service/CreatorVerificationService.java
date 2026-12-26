@@ -6,7 +6,9 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.growth.mapper.CreatorVerificationMapper;
 import com.fuzstar.backend.growth.model.CreatorVerification;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,13 @@ public class CreatorVerificationService {
     private final CreatorVerificationMapper mapper;
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
+
+    @Autowired(required = false)
+    private MediaOwnershipGuard mediaOwnershipGuard;
+
+    void setMediaOwnershipGuard(MediaOwnershipGuard mediaOwnershipGuard) {
+        this.mediaOwnershipGuard = mediaOwnershipGuard;
+    }
 
     public CreatorVerificationService(CreatorVerificationMapper mapper,
                                       DynamicConfigService configService,
@@ -112,6 +121,11 @@ public class CreatorVerificationService {
                 .toList();
         for (String url : urls) {
             validateHttpsUrl(url, "Portfolio URL must be a valid HTTPS URL");
+        }
+        if (mediaOwnershipGuard != null) {
+            for (Long mediaId : media) {
+                mediaOwnershipGuard.assertOwned(userId, mediaId);
+            }
         }
         row.setProofMediaIds(media);
         row.setPortfolioUrls(urls);

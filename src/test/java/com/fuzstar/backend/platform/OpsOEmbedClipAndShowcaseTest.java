@@ -3,8 +3,18 @@ package com.fuzstar.backend.platform;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.media.pipeline.ShortClipValidator;
+import com.fuzstar.backend.platform.controller.ProfileAndFormsController;
+import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
+import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
+import com.fuzstar.backend.security.auth.AuthPrincipal;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,5 +47,72 @@ class OpsOEmbedClipAndShowcaseTest {
         assertThatThrownBy(() -> validator.validate(mp4, 5000, 60))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void showcasePinnedArtworksShouldRequireUniqueOwnedPublicPublishedApproved() {
+        FursonaAltFormMapper formMapper = mock(FursonaAltFormMapper.class);
+        UserProfileShowcaseMapper showcaseMapper = mock(UserProfileShowcaseMapper.class);
+        FursonaMapper fursonaMapper = mock(FursonaMapper.class);
+        ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
+
+        ProfileAndFormsController controller = new ProfileAndFormsController(formMapper, showcaseMapper, fursonaMapper);
+        ReflectionTestUtils.setField(controller, "artworkMapper", artworkMapper);
+
+        AuthPrincipal user = new AuthPrincipal(10L, "fox", "USER", 1, "test-jti");
+
+        Artwork validArt = new Artwork();
+        validArt.setId(1L);
+        validArt.setAuthorUserId(10L);
+        validArt.setVisibility("PUBLIC");
+        validArt.setPublishStatus("PUBLISHED");
+        validArt.setModerationStatus("APPROVED");
+
+        Artwork foreignArt = new Artwork();
+        foreignArt.setId(2L);
+        foreignArt.setAuthorUserId(99L);
+        foreignArt.setVisibility("PUBLIC");
+        foreignArt.setPublishStatus("PUBLISHED");
+        foreignArt.setModerationStatus("APPROVED");
+
+        Artwork privateArt = new Artwork();
+        privateArt.setId(3L);
+        privateArt.setAuthorUserId(10L);
+        privateArt.setVisibility("PRIVATE");
+        privateArt.setPublishStatus("PUBLISHED");
+        privateArt.setModerationStatus("APPROVED");
+
+        Artwork draftArt = new Artwork();
+        draftArt.setId(4L);
+        draftArt.setAuthorUserId(10L);
+        draftArt.setVisibility("PUBLIC");
+        draftArt.setPublishStatus("DRAFT");
+        draftArt.setModerationStatus("APPROVED");
+
+        when(artworkMapper.selectById(1L)).thenReturn(validArt);
+        when(artworkMapper.selectById(2L)).thenReturn(foreignArt);
+        when(artworkMapper.selectById(3L)).thenReturn(privateArt);
+        when(artworkMapper.selectById(4L)).thenReturn(draftArt);
+
+        assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(1L, 1L), List.of(), null, "#5B8DEF")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(0L), List.of(), null, "#5B8DEF")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        for (Long badId : List.of(2L, 3L, 4L)) {
+            assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                    new ProfileAndFormsController.ShowcaseRequest(null, List.of(badId), List.of(), null, "#5B8DEF")))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        }
+
+        var ok = controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(1L), List.of("ARTIST"), null, "#5B8DEF"));
+        assertThat(ok.data().getPinnedArtworkIds()).containsExactly(1L);
     }
 }

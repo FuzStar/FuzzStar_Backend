@@ -14,8 +14,10 @@ import com.fuzstar.backend.growth.model.ConventionSubmission;
 import com.fuzstar.backend.growth.model.CreatorVerification;
 import com.fuzstar.backend.growth.service.ConventionCommunityService;
 import com.fuzstar.backend.growth.service.CreatorVerificationService;
+import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -43,6 +45,8 @@ class CreatorVerificationAndConventionClaimTest {
         when(mapper.selectOne(any())).thenReturn(null);
 
         CreatorVerificationService svc = new CreatorVerificationService(mapper, cfg, audit);
+        MediaOwnershipGuard mediaGuard = mock(MediaOwnershipGuard.class);
+        ReflectionTestUtils.setField(svc, "mediaOwnershipGuard", mediaGuard);
 
         assertThatThrownBy(() -> svc.issueChallenge(1L, "UNKNOWN", "BILIBILI", "https://space.bilibili.com/1"))
                 .isInstanceOf(BusinessException.class)
@@ -73,7 +77,14 @@ class CreatorVerificationAndConventionClaimTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
 
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN, "Cannot reference another user's media asset"))
+                .when(mediaGuard).assertOwned(1L, 999L);
+        assertThatThrownBy(() -> svc.submitProof(10L, 1L, List.of(999L), List.of("https://pixiv.net/1"), "stolen"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
         CreatorVerification pending = svc.submitProof(10L, 1L, List.of(100L), List.of("https://pixiv.net/1"), "wip attached");
+        verify(mediaGuard).assertOwned(1L, 100L);
         assertThat(pending.getStatus()).isEqualTo("PENDING_REVIEW");
 
         CreatorVerification approved = svc.review(10L, 2L, true, "verified WIP");
@@ -111,6 +122,18 @@ class CreatorVerificationAndConventionClaimTest {
         assertThatThrownBy(() -> svc.submit(1L, "NEW_CONVENTION", null, "furry-con-2027", "FurryCon 2027",
                 "Shanghai", "Expo", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 3),
                 "javascript:alert(1)", "https://bilibili.com/opus/1", "Pure info"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> svc.submit(1L, "CORRECTION", null, "", "FurryCon 2027",
+                "Shanghai", "Expo", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 3),
+                "https://con.example", "https://bilibili.com/opus/1", "Fix date"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> svc.submit(1L, "NEW_CONVENTION", null, "furry-con-2027", "   ",
+                "Shanghai", "Expo", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 3),
+                "https://con.example", "https://bilibili.com/opus/1", "Blank name"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
 

@@ -129,6 +129,9 @@ class FuzzStarCiIntegrationTest {
     private com.fuzstar.backend.growth.service.ConventionCommunityService conventionCommunityService;
 
     @Autowired
+    private com.fuzstar.backend.media.mapper.MediaAssetMapper mediaAssetMapper;
+
+    @Autowired
     private com.fuzstar.backend.mail.service.DynamicMailService dynamicMailService;
 
     @Autowired
@@ -752,9 +755,26 @@ class FuzzStarCiIntegrationTest {
         assertThat(growthAndPointsService.listLedger(u.getId(), 10)).hasSize(1);
 
         // Creator verification challenge -> submit -> approve -> revoke
+        com.fuzstar.backend.media.model.MediaAsset proofAsset = new com.fuzstar.backend.media.model.MediaAsset();
+        proofAsset.setOwnerUserId(u.getId());
+        proofAsset.setBucket("fuzzstar-media");
+        proofAsset.setOriginalKey("ci/v19/" + s + "/orig.png");
+        proofAsset.setDisplayKey("ci/v19/" + s + "/disp.png");
+        proofAsset.setThumbKey("ci/v19/" + s + "/thumb.png");
+        proofAsset.setMimeType("image/png");
+        proofAsset.setWidth(100);
+        proofAsset.setHeight(100);
+        proofAsset.setSizeBytes(1234L);
+        proofAsset.setSha256("0".repeat(64));
+        proofAsset.setExifStripped(true);
+        proofAsset.setWatermarkApplied(false);
+        proofAsset.setModerationStatus("APPROVED");
+        proofAsset.setCreatedAt(now);
+        mediaAssetMapper.insert(proofAsset);
+
         var verif = creatorVerificationService.issueChallenge(u.getId(), "ARTIST", "BILIBILI", "https://space.bilibili.com/1");
         assertThat(verif.getChallengeCode()).startsWith("FS-VERIFY-");
-        creatorVerificationService.submitProof(verif.getId(), u.getId(), List.of(1L), List.of("https://pixiv.net/1"), "WIP");
+        creatorVerificationService.submitProof(verif.getId(), u.getId(), List.of(proofAsset.getId()), List.of("https://pixiv.net/1"), "WIP");
         assertThat(creatorVerificationService.review(verif.getId(), u.getId(), true, "ok").getStatus()).isEqualTo("APPROVED");
         assertThat(creatorVerificationService.listApprovedBadges(u.getId())).hasSize(1);
         mockMvc.perform(get("/api/v1/verification/creators/users/" + u.getId() + "/badges"))

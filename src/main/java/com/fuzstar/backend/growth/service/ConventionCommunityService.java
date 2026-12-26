@@ -64,6 +64,10 @@ public class ConventionCommunityService {
             validateUrl(website, false, "Website URL must be HTTP(S)");
         }
         String kind = "CORRECTION".equalsIgnoreCase(submissionType) ? "CORRECTION" : "NEW_CONVENTION";
+        if ("CORRECTION".equals(kind) && targetConventionId == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    "targetConventionId is required for CORRECTION submissions");
+        }
         String normalizedSlug = slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT);
         if ("NEW_CONVENTION".equals(kind)) {
             if (!normalizedSlug.matches("^[a-z0-9][a-z0-9-]{1,62}$")) {
@@ -76,7 +80,12 @@ public class ConventionCommunityService {
         if (targetConventionId != null && conventionMapper.selectById(targetConventionId) == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Target convention not found");
         }
-        String safeName = safety == null ? name.trim() : safety.sanitizePlainText(name);
+        String rawName = name == null ? "" : name;
+        String safeName = (safety == null ? rawName : safety.sanitizePlainText(rawName));
+        safeName = safeName == null ? "" : safeName.trim();
+        if (safeName.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Convention name is required");
+        }
         String safeCity = city == null ? "" : (safety == null ? city.trim() : safety.sanitizePlainText(city));
         String safeVenue = venue == null ? "" : (safety == null ? venue.trim() : safety.sanitizePlainText(venue));
         String safeDescription = description == null ? ""
