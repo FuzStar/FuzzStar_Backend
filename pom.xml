@@ -31,6 +31,7 @@
         <shedlock.version>6.3.0</shedlock.version>
         <bouncycastle.version>1.85</bouncycastle.version>
         <tomcat.version>11.0.30</tomcat.version>
+        <app.requirement.id>FSB-2026-12-26-01</app.requirement.id>
     </properties>
 
     <dependencies>
@@ -191,6 +192,18 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Implementation-Version>${project.version}</Implementation-Version>
+                            <Build-Requirement>${app.requirement.id}</Build-Requirement>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

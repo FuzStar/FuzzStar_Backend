@@ -106,6 +106,13 @@ jobs:
           path: target/surefire-reports/
           if-no-files-found: ignore
 
+      - name: Upload executable JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzzstar-backend-jar
+          path: target/*.jar
+          if-no-files-found: error
+
   performance:
     name: Performance Regression Gate
     needs: unit-tests
@@ -161,6 +168,9 @@ jobs:
 
       - name: Run security & compliance unit test suite
         run: mvn -B test -Dtest="*Security*,*Compliance*,*Approval*,*Minor*,*StepUp*,*KeyRotation*,*RefreshCookie*"
+
+      - name: Static source security audit
+        run: node scripts/audit-code.mjs
 
       - name: Basic hardcoded secret check
         run: |

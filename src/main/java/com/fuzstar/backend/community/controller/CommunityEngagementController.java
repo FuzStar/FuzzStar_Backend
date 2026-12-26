@@ -203,17 +203,20 @@ public class CommunityEngagementController {
 
     @GetMapping("/api/v1/users/{userId}/badges")
     @RequireFeature(configKey = "feature.badges.enabled")
-    public ApiResponse<List<UserBadge>> listUserBadges(@PathVariable Long userId) {
+    public ApiResponse<List<PublicUserBadge>> listUserBadges(@PathVariable Long userId) {
         return ApiResponse.ok(userBadgeMapper.selectList(new LambdaQueryWrapper<UserBadge>()
                 .eq(UserBadge::getUserId, userId)
                 .orderByDesc(UserBadge::getPinned)
-                .orderByDesc(UserBadge::getGrantedAt)));
+                .orderByDesc(UserBadge::getGrantedAt))
+                .stream()
+                .map(CommunityEngagementController::toPublicBadge)
+                .toList());
     }
 
     @PutMapping("/api/v1/users/me/badges/{badgeId}/pin")
-    public ApiResponse<UserBadge> pinBadge(@PathVariable Long badgeId,
-                                           @RequestParam boolean pinned,
-                                           @AuthenticationPrincipal AuthPrincipal principal) {
+    public ApiResponse<PublicUserBadge> pinBadge(@PathVariable Long badgeId,
+                                                 @RequestParam boolean pinned,
+                                                 @AuthenticationPrincipal AuthPrincipal principal) {
         UserBadge ub = userBadgeMapper.selectOne(new LambdaQueryWrapper<UserBadge>()
                 .eq(UserBadge::getUserId, principal.userId())
                 .eq(UserBadge::getBadgeId, badgeId));
@@ -222,7 +225,13 @@ public class CommunityEngagementController {
         }
         ub.setPinned(pinned);
         userBadgeMapper.updateById(ub);
-        return ApiResponse.ok(ub);
+        return ApiResponse.ok(toPublicBadge(ub));
+    }
+
+    public static PublicUserBadge toPublicBadge(UserBadge ub) {
+        if (ub == null) return null;
+        return new PublicUserBadge(ub.getId(), ub.getUserId(), ub.getBadgeId(),
+                Boolean.TRUE.equals(ub.getPinned()), ub.getGrantedAt());
     }
 
     @PostMapping("/api/v1/admin/badges")
@@ -338,4 +347,6 @@ public class CommunityEngagementController {
     public record CreateBadgeRequest(@NotBlank String code, @NotBlank String name, String description, String iconKey, String category) {}
     public record GrantBadgeRequest(@NotNull Long userId, @NotNull Long badgeId, String reason) {}
     public record CreateAnnouncementRequest(@NotBlank String title, String contentMarkdown, String category, Boolean pinned, Boolean requireAck, Boolean published) {}
+    /** Public badge view: never expose moderator identity or internal grant reasons. */
+    public record PublicUserBadge(Long id, Long userId, Long badgeId, Boolean pinned, OffsetDateTime grantedAt) {}
 }
