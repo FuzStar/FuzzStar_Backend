@@ -33,6 +33,7 @@ public class PostgresSearchGateway implements SearchEngineGateway {
 
     @Override
     public List<Fursona> searchFursonas(String query, String species, int limit) {
+        int safe = Math.max(1, Math.min(100, limit));
         return fursonaMapper.selectList(new LambdaQueryWrapper<Fursona>()
                 .eq(Fursona::getVisibility, "PUBLIC")
                 .isNull(Fursona::getDeletedAt)
@@ -41,11 +42,12 @@ public class PostgresSearchGateway implements SearchEngineGateway {
                         .or().like(Fursona::getSpecies, query)
                         .or().like(Fursona::getTagline, query))
                 .orderByDesc(Fursona::getCreatedAt)
-                .last("LIMIT " + limit));
+                .last("LIMIT " + safe));
     }
 
     @Override
     public List<Artwork> searchArtworks(String query, String kind, int limit) {
+        int safe = Math.max(1, Math.min(100, limit));
         return artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
                 .eq(Artwork::getModerationStatus, "APPROVED")
@@ -55,11 +57,12 @@ public class PostgresSearchGateway implements SearchEngineGateway {
                 .and(query != null && !query.isBlank(), w -> w.like(Artwork::getTitle, query)
                         .or().like(Artwork::getDescription, query))
                 .orderByDesc(Artwork::getPublishedAt)
-                .last("LIMIT " + limit));
+                .last("LIMIT " + safe));
     }
 
     @Override
     public List<Convention> searchConventions(String query, String city, int limit) {
+        int safe = Math.max(1, Math.min(100, limit));
         return conventionMapper.selectList(new LambdaQueryWrapper<Convention>()
                 .eq(Convention::getStatus, "PUBLISHED")
                 .eq(city != null && !city.isBlank(), Convention::getCity, city)
@@ -67,6 +70,6 @@ public class PostgresSearchGateway implements SearchEngineGateway {
                         .or().like(Convention::getCity, query)
                         .or().like(Convention::getSummary, query))
                 .orderByDesc(Convention::getStartDate)
-                .last("LIMIT " + limit));
+                .last("LIMIT " + safe));
     }
 }

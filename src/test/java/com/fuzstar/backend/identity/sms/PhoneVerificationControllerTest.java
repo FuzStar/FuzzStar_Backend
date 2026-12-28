@@ -61,6 +61,7 @@ class PhoneVerificationControllerTest {
         verify(gateway, times(1)).sendCode(anyString(), anyString());
     }
 
+    @SuppressWarnings("unchecked")
     @Test
     void bindRejectsAfterMaxAttemptsAndBindsOnCorrectCode() {
         String phone = "+8613800138000";

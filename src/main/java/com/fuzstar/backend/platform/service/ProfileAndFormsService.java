@@ -39,9 +39,9 @@ public class ProfileAndFormsService {
     private final FursonaAltFormMapper formMapper;
     private final UserProfileShowcaseMapper showcaseMapper;
     private final FursonaMapper fursonaMapper;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abacPolicyEngine;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
     private ArtworkMapper artworkMapper;

@@ -58,7 +58,7 @@ public class ArtworkService {
     private final DynamicConfigService configService;
     private final UserMutedFilterMapper mutedFilterMapper;
     private final FeedRankingRouter rankingRouter;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
     private CommentMapper commentMapper;

@@ -29,7 +29,7 @@ public enum ErrorCode {
     INVITE_CODE_REQUIRED(HttpStatus.BAD_REQUEST, "Invite code is required"),
     INVITE_CODE_INVALID(HttpStatus.BAD_REQUEST, "Invite code is invalid or exhausted"),
     HUMAN_DECLARATION_REQUIRED(HttpStatus.BAD_REQUEST, "Human-created (non-AI) declaration is required"),
-    CONTENT_BLOCKED(HttpStatus.UNPROCESSABLE_ENTITY, "Content rejected by safety policy"),
+    CONTENT_BLOCKED(HttpStatus.UNPROCESSABLE_CONTENT, "Content rejected by safety policy"),
     UNSUPPORTED_MEDIA(HttpStatus.BAD_REQUEST, "Unsupported or invalid image format"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found"),
     CONFLICT(HttpStatus.CONFLICT, "Resource conflict"),

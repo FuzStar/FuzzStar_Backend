@@ -24,7 +24,7 @@ public class GlobalMuteAndMinorInterceptor implements HandlerInterceptor {
     private static final Set<String> MUTATING = Set.of("POST", "PUT", "PATCH", "DELETE");
 
     private final DynamicConfigService configService;
-    @Autowired(required = false)
+    @Autowired
     private PenaltyGuardService penaltyGuardService;
     @Autowired(required = false)
     private MinorProtectionService minorProtectionService;

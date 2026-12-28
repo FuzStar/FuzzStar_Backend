@@ -43,9 +43,9 @@ public class ColorPaletteAndCareService {
     private FursonaMapper fursonaMapper;
     @Autowired(required = false)
     private FursuitMapper fursuitMapper;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abac;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;

@@ -38,7 +38,7 @@ public class CultureFeatureService {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final AbacPolicyEngine abac;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;

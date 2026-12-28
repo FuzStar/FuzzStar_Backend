@@ -29,7 +29,7 @@ public class ContentAppealService {
     private final CommentMapper commentMapper;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public ContentAppealService(ContentAppealMapper appealMapper,

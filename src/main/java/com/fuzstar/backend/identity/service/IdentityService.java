@@ -47,7 +47,7 @@ public class IdentityService {
     private AuthStateCache authStateCache;
     @Autowired(required = false)
     private NotificationPreferenceService notificationPreferenceService;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public IdentityService(UserMapper userMapper,

@@ -35,7 +35,7 @@ public class ConventionService {
     private final SensitiveWordSafetyAdapter safety;
     private final FursonaMapper fursonaMapper;
     private final AbacPolicyEngine abac;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public ConventionService(ConventionMapper conventionMapper,

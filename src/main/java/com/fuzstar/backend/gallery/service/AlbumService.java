@@ -27,7 +27,7 @@ public class AlbumService {
     private final ArtworkMapper artworkMapper;
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public AlbumService(AlbumMapper albumMapper,

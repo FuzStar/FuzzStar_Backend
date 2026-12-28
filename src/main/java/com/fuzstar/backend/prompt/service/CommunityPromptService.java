@@ -22,7 +22,7 @@ public class CommunityPromptService {
     private final CommunityPromptMapper promptMapper;
     private final ArtworkMapper artworkMapper;
     private final SensitiveWordSafetyAdapter safety;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public CommunityPromptService(CommunityPromptMapper promptMapper,

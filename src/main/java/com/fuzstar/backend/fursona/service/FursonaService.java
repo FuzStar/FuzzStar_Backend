@@ -49,7 +49,7 @@ public class FursonaService {
     private final JsonMapper jsonMapper;
     @Autowired(required = false)
     private FursuitMapper fursuitMapper;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public FursonaService(FursonaMapper fursonaMapper,

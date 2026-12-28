@@ -39,9 +39,9 @@ public class ProvenanceAndI18nService {
     private ArtworkMapper artworkMapper;
     @Autowired(required = false)
     private FursonaMapper fursonaMapper;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abac;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;

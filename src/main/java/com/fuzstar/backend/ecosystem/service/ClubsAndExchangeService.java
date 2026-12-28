@@ -46,7 +46,7 @@ public class ClubsAndExchangeService {
     private FursonaMapper fursonaMapper;
     @Autowired(required = false)
     private ArtworkMapper artworkMapper;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abac;
 
     public ClubsAndExchangeService(CommunityClubMapper clubMapper,

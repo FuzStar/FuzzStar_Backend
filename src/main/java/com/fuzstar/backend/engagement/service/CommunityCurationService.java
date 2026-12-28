@@ -47,7 +47,7 @@ public class CommunityCurationService {
     private FursonaMapper fursonaMapper;
     @Autowired(required = false)
     private UserMapper userMapper;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abac;
     @Autowired(required = false)
     private UserFollowMapper userFollowMapper;

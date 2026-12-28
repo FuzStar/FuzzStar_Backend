@@ -23,7 +23,7 @@ public class CreatorVerificationService {
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
 
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
     private NotificationService notificationService;

@@ -45,9 +45,9 @@ public class FursonaCultureService {
     private FursuitMapper fursuitMapper;
     @Autowired(required = false)
     private ArtworkMapper artworkMapper;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
-    @Autowired(required = false)
+    @Autowired
     private AbacPolicyEngine abac;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;

@@ -29,7 +29,7 @@ public class WorldService {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final NotificationService notificationService;
-    @Autowired(required = false)
+    @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
 
     public WorldService(WorldMapper worldMapper,

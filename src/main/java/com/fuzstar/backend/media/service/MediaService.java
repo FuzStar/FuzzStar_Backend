@@ -39,7 +39,7 @@ public class MediaService {
     private final ImageSafetyRouter imageSafetyRouter;
     @Autowired(required = false)
     private BlockedMediaHashMapper blockedMediaHashMapper;
-    @Autowired(required = false)
+    @Autowired
     private MediaAccessGuard mediaAccessGuard;
     @Autowired(required = false)
     private ModerationTaskMapper moderationTaskMapper;
