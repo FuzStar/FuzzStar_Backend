@@ -13,7 +13,7 @@
 | 穿麦拉片 | 隔离边界、权限控制、沙箱 | `SecurityConfig`、`AbacPolicyEngine`、`@PreAuthorize`、`@RequireFeature`、CORS 动态白名单 |
 | 点胶 | 兜底容错、异常捕获 | `BusinessException` + `GlobalExceptionHandler`，审计日志失败不阻断主流程，邮件配置兜底 |
 | 装壳 | 收拢统一入口 | `ApiResponse<T>` 统一响应、公开 DTO（如 `PublicCreatorBadge`、`PublicUserBadge`）、分享卡投影 |
-| 冲压 | 固化配置、锁定参数 | `pom.xml` 锁定依赖版本与 JDK 21；`application.yml` 默认安全配置；Supabase/Redis/Flyway 迁移固定 |
+| 冲压 | 固化配置、锁定参数 | `pom.xml` 锁定依赖版本与 JDK 21；`application.yml` 默认安全配置；PostgreSQL/Redis/Flyway 迁移固定 |
 | 合盖 | 全量集成 | `mvn -B clean test`（单元）+ `mvn -B test -Dtest=FuzzStarCiIntegrationTest`（PostgreSQL 17 + Redis 7） |
 | 半成品测试 | 冒烟测试 | `FuzzStarCiIntegrationTest` 通过 MockMvc 冒烟登录、搜索、徽章、开发者 API、健康检查等主流程 |
 | 超声 | 核心链路绑定、持久化 | MyBatis-Plus + Flyway + PostgreSQL、Redis 会话/刷新令牌、审计哈希链、S3 媒体元数据 |

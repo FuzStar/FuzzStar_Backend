@@ -69,15 +69,14 @@ public class FacetedSearchController {
             wrapper.like(Artwork::getTitle, query.length() > 100 ? query.substring(0, 100) : query);
         }
         int safe = Math.max(1, Math.min(50, limit));
-        List<Artwork> rows = artworkMapper.selectList(wrapper.orderByDesc(Artwork::getCreatedAt).last("LIMIT 200"));
-        if (tag != null && !tag.isBlank()) {
+        boolean hasTag = tag != null && !tag.isBlank();
+        List<Artwork> rows = artworkMapper.selectList(wrapper.orderByDesc(Artwork::getCreatedAt).last("LIMIT " + (hasTag ? 200 : safe)));
+        if (hasTag) {
             String target = tag.trim().toLowerCase(Locale.ROOT);
             rows = rows.stream()
                     .filter(a -> a.getTags() != null && a.getTags().stream().anyMatch(t -> target.equalsIgnoreCase(t)))
                     .limit(safe)
                     .toList();
-        } else {
-            rows = rows.stream().limit(safe).toList();
         }
         return ApiResponse.ok(rows);
     }

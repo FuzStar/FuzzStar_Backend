@@ -31,7 +31,7 @@
         <shedlock.version>6.3.0</shedlock.version>
         <bouncycastle.version>1.85</bouncycastle.version>
         <tomcat.version>11.0.30</tomcat.version>
-        <app.requirement.id>FSB-2026-12-26-01</app.requirement.id>
+        <app.requirement.id>dev</app.requirement.id>
     </properties>
 
     <dependencies>

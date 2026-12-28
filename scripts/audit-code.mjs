@@ -38,7 +38,7 @@ for (const file of files) {
   for (const [re, label] of secretPatterns) if (re.test(text)) add(file, label)
   if (file.endsWith('.java')) {
     for (const [re, label] of forbidden) if (re.test(text)) add(file, label)
-    if (/@RequestMapping\(["']\/api\/v1\/admin/.test(text) && !/@PreAuthorize/.test(text)) {
+    if (/@(?:Request|Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:value\s*=\s*|path\s*=\s*)?["']\/api\/v1\/admin/.test(text) && !/@PreAuthorize/.test(text)) {
       add(file, 'admin controller missing @PreAuthorize')
     }
   }

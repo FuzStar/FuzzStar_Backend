@@ -200,7 +200,9 @@ public class AuditLogService {
         int safeLimit = Math.max(1, Math.min(200, limit));
         String uid = String.valueOf(userId);
         return auditLogMapper.selectList(new LambdaQueryWrapper<AuditLog>()
-                .and(w -> w.eq(AuditLog::getTargetId, uid).or().eq(AuditLog::getActorId, userId))
+                .and(w -> w.and(t -> t.eq(AuditLog::getTargetType, "USER").eq(AuditLog::getTargetId, uid))
+                        .or()
+                        .eq(AuditLog::getActorId, userId))
                 .orderByDesc(AuditLog::getCreatedAt)
                 .last("LIMIT " + safeLimit));
     }
