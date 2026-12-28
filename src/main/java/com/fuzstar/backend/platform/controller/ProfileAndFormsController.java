@@ -9,6 +9,10 @@ import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
+import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
 import com.fuzstar.backend.platform.mapper.UserProfileShowcaseMapper;
@@ -27,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/v1/profile-showcase")
@@ -42,6 +47,10 @@ public class ProfileAndFormsController {
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
     private ArtworkMapper artworkMapper;
+    @Autowired(required = false)
+    private UserMapper userMapper;
+    @Autowired(required = false)
+    private UserPrivacySettingMapper privacyMapper;
 
     void setArtworkMapper(ArtworkMapper artworkMapper) {
         this.artworkMapper = artworkMapper;
@@ -157,8 +166,54 @@ public class ProfileAndFormsController {
     }
 
     @GetMapping("/users/{userId}")
-    public ApiResponse<UserProfileShowcase> getShowcase(@PathVariable Long userId) {
-        return ApiResponse.ok(showcaseMapper.selectById(userId));
+    public ApiResponse<UserProfileShowcase> getShowcase(@PathVariable Long userId,
+                                                        @AuthenticationPrincipal AuthPrincipal principal) {
+        Long viewerId = principal == null ? null : principal.userId();
+        String viewerRole = principal == null ? null : principal.role();
+        if (userMapper != null) {
+            User target = userMapper.selectById(userId);
+            if (target == null || target.getDeletedAt() != null
+                    || "DELETED".equals(target.getStatus()) || "PENDING_DELETION".equals(target.getStatus())) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
+            }
+            String visibility = "PUBLIC";
+            if (privacyMapper != null) {
+                UserPrivacySetting privacy = privacyMapper.selectById(userId);
+                if (privacy != null && privacy.getProfileVisibility() != null) {
+                    visibility = privacy.getProfileVisibility();
+                }
+            }
+            if (abacPolicyEngine != null) {
+                abacPolicyEngine.assertCanView(viewerId, viewerRole, userId, visibility, "APPROVED");
+            }
+        }
+        UserProfileShowcase row = showcaseMapper.selectById(userId);
+        if (row == null) return ApiResponse.ok(null);
+        if (abacPolicyEngine != null) {
+            if (row.getFeaturedFursonaId() != null) {
+                Fursona featured = fursonaMapper.selectById(row.getFeaturedFursonaId());
+                if (featured == null || featured.getDeletedAt() != null
+                        || !abacPolicyEngine.canView(viewerId, viewerRole, featured.getOwnerUserId(),
+                        featured.getVisibility(), "APPROVED")) {
+                    row.setFeaturedFursonaId(null);
+                }
+            }
+            if (row.getPinnedArtworkIds() != null && artworkMapper != null) {
+                List<Long> visiblePins = row.getPinnedArtworkIds().stream()
+                        .filter(Objects::nonNull)
+                        .filter(artworkId -> {
+                            Artwork art = artworkMapper.selectById(artworkId);
+                            return art != null && art.getDeletedAt() == null
+                                    && abacPolicyEngine.canViewArtwork(viewerId, viewerRole, art.getAuthorUserId(),
+                                    art.getVisibility(), art.getModerationStatus(), art.getPublishStatus());
+                        })
+                        .distinct()
+                        .limit(6)
+                        .toList();
+                row.setPinnedArtworkIds(visiblePins);
+            }
+        }
+        return ApiResponse.ok(row);
     }
 
     public record FormRequest(@NotBlank @Size(max = 100) String formName,

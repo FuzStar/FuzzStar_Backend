@@ -195,6 +195,16 @@ public class AuditLogService {
                 .last("LIMIT " + safeLimit));
     }
 
+    /** Audits relevant to a single user support/360 view: entries targeting the user or performed by them. */
+    public List<AuditLog> listRecentForUser(Long userId, int limit) {
+        int safeLimit = Math.max(1, Math.min(200, limit));
+        String uid = String.valueOf(userId);
+        return auditLogMapper.selectList(new LambdaQueryWrapper<AuditLog>()
+                .and(w -> w.eq(AuditLog::getTargetId, uid).or().eq(AuditLog::getActorId, userId))
+                .orderByDesc(AuditLog::getCreatedAt)
+                .last("LIMIT " + safeLimit));
+    }
+
     private String resolveClientIp() {
         if (clientIpResolver == null) return null;
         var attrs = RequestContextHolder.getRequestAttributes();

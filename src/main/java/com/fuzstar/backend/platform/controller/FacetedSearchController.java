@@ -26,6 +26,7 @@ public class FacetedSearchController {
     public ApiResponse<List<Map<String, Object>>> trendingTags(@RequestParam(defaultValue = "20") int limit) {
         List<Artwork> recent = artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
+                .eq(Artwork::getModerationStatus, "APPROVED")
                 .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
                 .orderByDesc(Artwork::getCreatedAt)
@@ -57,21 +58,26 @@ public class FacetedSearchController {
                                               @RequestParam(defaultValue = "20") int limit) {
         LambdaQueryWrapper<Artwork> wrapper = new LambdaQueryWrapper<Artwork>()
                 .eq(Artwork::getVisibility, "PUBLIC")
+                .eq(Artwork::getModerationStatus, "APPROVED")
                 .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt);
         if (kind != null && !kind.isBlank()) {
             wrapper.eq(Artwork::getKind, kind.trim().toUpperCase(Locale.ROOT));
         }
         if (q != null && !q.isBlank()) {
-            wrapper.like(Artwork::getTitle, q.trim());
+            String query = q.trim();
+            wrapper.like(Artwork::getTitle, query.length() > 100 ? query.substring(0, 100) : query);
         }
         int safe = Math.max(1, Math.min(50, limit));
-        List<Artwork> rows = artworkMapper.selectList(wrapper.orderByDesc(Artwork::getCreatedAt).last("LIMIT " + safe));
+        List<Artwork> rows = artworkMapper.selectList(wrapper.orderByDesc(Artwork::getCreatedAt).last("LIMIT 200"));
         if (tag != null && !tag.isBlank()) {
             String target = tag.trim().toLowerCase(Locale.ROOT);
             rows = rows.stream()
                     .filter(a -> a.getTags() != null && a.getTags().stream().anyMatch(t -> target.equalsIgnoreCase(t)))
+                    .limit(safe)
                     .toList();
+        } else {
+            rows = rows.stream().limit(safe).toList();
         }
         return ApiResponse.ok(rows);
     }

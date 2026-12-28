@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+// 静态代码安全审计（AOI）：不执行任何外部命令，仅扫描源码与配置。
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const roots = ['src/main/java', 'src/main/resources']
+const files = []
+for (const dir of roots) walk(join(root, dir))
+function walk(dir) {
+  let entries = []
+  try { entries = readdirSync(dir) } catch { return }
+  for (const name of entries) {
+    const full = join(dir, name)
+    const st = statSync(full)
+    if (st.isDirectory()) walk(full)
+    else if (/\.(java|yml|yaml|properties|xml|sql)$/.test(name)) files.push(full)
+  }
+}
+
+const findings = []
+const add = (file, message) => findings.push(`${relative(root, file)}: ${message}`)
+const secretPatterns = [
+  [/AKIA[0-9A-Z]{16}/, 'hardcoded AWS access key'],
+  [/-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, 'hardcoded private key'],
+  [/(?<![?&])(?:password|passwd|secret|api[_-]?key)\s*=\s*"[^"\n]{8,}"/i, 'possible hardcoded credential']
+]
+const forbidden = [
+  [/Runtime\.getRuntime\(\)\.exec\s*\(/, 'Runtime.exec must not be used with dynamic input'],
+  [/\bnew\s+ProcessBuilder\s*\(/, 'ProcessBuilder usage needs explicit security review'],
+  [/\$\{\s*(?:[^}]*request\.|param|q|query|sort|order)[^}]*\}/i, 'possible SQL string interpolation with request data'],
+  [/anyRequest\(\)\.permitAll\(\)/, 'global permitAll security rule'],
+  [/@CrossOrigin\s*\(\s*origins\s*=\s*["']\*["']/, 'wildcard CORS origin']
+]
+
+for (const file of files) {
+  const text = readFileSync(file, 'utf8')
+  for (const [re, label] of secretPatterns) if (re.test(text)) add(file, label)
+  if (file.endsWith('.java')) {
+    for (const [re, label] of forbidden) if (re.test(text)) add(file, label)
+    if (/@RequestMapping\(["']\/api\/v1\/admin/.test(text) && !/@PreAuthorize/.test(text)) {
+      add(file, 'admin controller missing @PreAuthorize')
+    }
+  }
+}
+
+if (findings.length) {
+  console.error('Static source audit failed:')
+  for (const f of findings) console.error(' - ' + f)
+  process.exit(1)
+}
+console.log(`Static source audit passed: ${files.length} files checked, 0 findings`)
