@@ -48,17 +48,19 @@ class UserProfileExtensionTest {
         SensitiveWordSafetyAdapter safety = mock(SensitiveWordSafetyAdapter.class);
         when(safety.sanitizePlainText(any())).thenAnswer(i -> i.getArgument(0));
 
-        controller = new IdentityController(
-                userMapper,
-                mock(UserPrivacySettingMapper.class),
-                mock(UserBlockMapper.class),
-                mock(InviteCodeMapper.class),
-                cfg,
-                mock(AbacPolicyEngine.class),
-                JsonMapper.builder().build(),
-                fursonaMapper,
-                safety
-        );
+        com.fuzstar.backend.identity.service.IdentityService service =
+                new com.fuzstar.backend.identity.service.IdentityService(
+                        userMapper,
+                        mock(UserPrivacySettingMapper.class),
+                        mock(UserBlockMapper.class),
+                        mock(InviteCodeMapper.class),
+                        cfg,
+                        mock(AbacPolicyEngine.class),
+                        JsonMapper.builder().build(),
+                        fursonaMapper,
+                        safety
+                );
+        controller = new IdentityController(service);
     }
 
     @Test

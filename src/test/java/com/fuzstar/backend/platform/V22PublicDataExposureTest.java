@@ -68,11 +68,13 @@ class V22PublicDataExposureTest {
         ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
         UserMapper userMapper = mock(UserMapper.class);
         UserPrivacySettingMapper privacyMapper = mock(UserPrivacySettingMapper.class);
-        ProfileAndFormsController controller = new ProfileAndFormsController(formMapper, showcaseMapper, fursonaMapper);
-        ReflectionTestUtils.setField(controller, "artworkMapper", artworkMapper);
-        ReflectionTestUtils.setField(controller, "userMapper", userMapper);
-        ReflectionTestUtils.setField(controller, "privacyMapper", privacyMapper);
-        ReflectionTestUtils.setField(controller, "abacPolicyEngine", abac());
+        com.fuzstar.backend.platform.service.ProfileAndFormsService service =
+                new com.fuzstar.backend.platform.service.ProfileAndFormsService(formMapper, showcaseMapper, fursonaMapper);
+        ReflectionTestUtils.setField(service, "artworkMapper", artworkMapper);
+        ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        ReflectionTestUtils.setField(service, "privacyMapper", privacyMapper);
+        ReflectionTestUtils.setField(service, "abacPolicyEngine", abac());
+        ProfileAndFormsController controller = new ProfileAndFormsController(service);
 
         when(userMapper.selectById(77L)).thenReturn(activeUser(77L));
         UserPrivacySetting privateSetting = new UserPrivacySetting();

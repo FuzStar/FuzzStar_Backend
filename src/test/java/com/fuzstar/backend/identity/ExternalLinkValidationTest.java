@@ -26,15 +26,17 @@ class ExternalLinkValidationTest {
         when(cfg.getCsvList("moderation.external_link_allowed_domains"))
                 .thenReturn(List.of("bilibili.com", "weibo.com"));
 
-        IdentityController controller = new IdentityController(
-                mock(UserMapper.class),
-                mock(UserPrivacySettingMapper.class),
-                mock(UserBlockMapper.class),
-                mock(InviteCodeMapper.class),
-                cfg,
-                mock(AbacPolicyEngine.class),
-                JsonMapper.builder().build()
-        );
+        com.fuzstar.backend.identity.service.IdentityService service =
+                new com.fuzstar.backend.identity.service.IdentityService(
+                        mock(UserMapper.class),
+                        mock(UserPrivacySettingMapper.class),
+                        mock(UserBlockMapper.class),
+                        mock(InviteCodeMapper.class),
+                        cfg,
+                        mock(AbacPolicyEngine.class),
+                        JsonMapper.builder().build()
+                );
+        IdentityController controller = new IdentityController(service);
 
         assertThatCode(() -> controller.validateExternalLinks(List.of(
                 new IdentityController.ExternalLink("Bilibili", "https://space.bilibili.com/12345"),

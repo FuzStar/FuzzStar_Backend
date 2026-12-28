@@ -176,12 +176,14 @@ class BusinessLoopClosureTest {
         mf.setFilterValue("spam");
         when(mutedMapper.selectList(any())).thenReturn(List.of(mf));
 
-        CommunityEngagementController controller = new CommunityEngagementController(
-                artworkMapper, mock(ArtworkCoauthorMapper.class),
-                followMapper, blockMapper, mutedMapper,
-                mock(CommunityBadgeMapper.class), mock(UserBadgeMapper.class),
-                mock(AnnouncementMapper.class), mock(AnnouncementAckMapper.class),
-                mock(NotificationService.class), mock(AbacPolicyEngine.class));
+        com.fuzstar.backend.community.service.CommunityEngagementService service =
+                new com.fuzstar.backend.community.service.CommunityEngagementService(
+                        artworkMapper, mock(ArtworkCoauthorMapper.class),
+                        followMapper, blockMapper, mutedMapper,
+                        mock(CommunityBadgeMapper.class), mock(UserBadgeMapper.class),
+                        mock(AnnouncementMapper.class), mock(AnnouncementAckMapper.class),
+                        mock(NotificationService.class), mock(AbacPolicyEngine.class));
+        CommunityEngagementController controller = new CommunityEngagementController(service);
 
         AuthPrincipal user = new AuthPrincipal(1L, "viewer", "USER", 1, "jti");
         var res = controller.followingFeed(null, 1, user).data();

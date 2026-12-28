@@ -67,8 +67,10 @@ class OpsOEmbedClipAndShowcaseTest {
         FursonaMapper fursonaMapper = mock(FursonaMapper.class);
         ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
 
-        ProfileAndFormsController controller = new ProfileAndFormsController(formMapper, showcaseMapper, fursonaMapper);
-        ReflectionTestUtils.setField(controller, "artworkMapper", artworkMapper);
+        com.fuzstar.backend.platform.service.ProfileAndFormsService service =
+                new com.fuzstar.backend.platform.service.ProfileAndFormsService(formMapper, showcaseMapper, fursonaMapper);
+        ReflectionTestUtils.setField(service, "artworkMapper", artworkMapper);
+        ProfileAndFormsController controller = new ProfileAndFormsController(service);
 
         AuthPrincipal user = new AuthPrincipal(10L, "fox", "USER", 1, "test-jti");
 
@@ -137,11 +139,13 @@ class OpsOEmbedClipAndShowcaseTest {
         CreatorVerificationService creatorVerificationService = mock(CreatorVerificationService.class);
         UserMapper userMapper = mock(UserMapper.class);
 
-        ProfileAndFormsController controller = new ProfileAndFormsController(formMapper, showcaseMapper, fursonaMapper);
-        ReflectionTestUtils.setField(controller, "userBadgeMapper", userBadgeMapper);
-        ReflectionTestUtils.setField(controller, "communityBadgeMapper", communityBadgeMapper);
-        ReflectionTestUtils.setField(controller, "creatorVerificationService", creatorVerificationService);
-        ReflectionTestUtils.setField(controller, "userMapper", userMapper);
+        com.fuzstar.backend.platform.service.ProfileAndFormsService service =
+                new com.fuzstar.backend.platform.service.ProfileAndFormsService(formMapper, showcaseMapper, fursonaMapper);
+        ReflectionTestUtils.setField(service, "userBadgeMapper", userBadgeMapper);
+        ReflectionTestUtils.setField(service, "communityBadgeMapper", communityBadgeMapper);
+        ReflectionTestUtils.setField(service, "creatorVerificationService", creatorVerificationService);
+        ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        ProfileAndFormsController controller = new ProfileAndFormsController(service);
 
         AuthPrincipal user = new AuthPrincipal(10L, "fox", "USER", 1, "test-jti");
 
