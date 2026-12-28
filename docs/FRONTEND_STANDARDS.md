@@ -25,10 +25,11 @@
 | 构建与路由 | **Vite + React Router v7**（按页面懒加载） | 禁止手写 Hash 路由或巨型 `switch` 渲染页面 |
 | 服务端状态 | **TanStack Query v5** | 禁止在 `useEffect` 里手写 `fetch` + `useState` 管理接口数据 |
 | 客户端状态 | **Zustand**（仅纯 UI 状态 & 内存态 Auth Session） | 禁止把接口列表/详情塞进 Zustand/Redux 或 Context |
-| 样式与组件 | **Tailwind CSS v4 + shadcn/ui (Radix UI)** | 禁止重复造 Modal/Dropdown/Tooltip/Tabs 轮子；禁止手写内联 `style={{}}` 堆积 |
+| 样式与组件 | **Tailwind CSS v4 + HeroUI v3**（Apache 2.0，免费核心；样式包 `@heroui/styles` 与行为包 `@heroui/react` 解耦，可按需降级 headless） | 禁止重复造 Modal/Dropdown/Tooltip/Tabs 轮子；禁止手写内联 `style={{}}` 堆积；禁止引入 HeroUI Pro 付费组件 |
 | 表单与校验 | **React Hook Form + Zod** | 禁止手写几十个 `useState` 管理表单字段与校验 |
 | API 类型契约 | **`openapi-typescript`**（从后端 `GET /v3/api-docs` 生成 `src/shared/api/schema.d.ts`） | 禁止手写与后端 DTO 漂移的重复 interface |
 | 图标 | **Lucide React** | 禁止用 Emoji 充当导航/按钮/状态图标 |
+| 装饰背景 | **轻量 WebGL shader 背景**（单引 `three` 画全屏 plane，不引 React Three Fiber / Drei 整套管线） | 禁止为纯装饰背景引入完整 3D 管线；首屏零阻塞、移动端弱网降级为静态渐变；禁止炫光粒子堆砌（反 AI 廉价 UI） |
 
 ---
 
@@ -57,7 +58,7 @@ src/
     ├── api/                # httpClient（Single-Flight 刷新/DPoP/错误码拦截）、schema.d.ts
     ├── auth/               # memoryTokenStore、dpop.ts（WebCrypto + IndexedDB）
     ├── config/             # bootstrap capability hooks
-    ├── ui/                 # shadcn/ui 基础原子组件
+    ├── ui/                 # HeroUI v3 基础原子组件 + 背景 shader 模块
     └── lib/                # 纯工具函数（日期、格式化、安全 URL 校验）
 ```
 
