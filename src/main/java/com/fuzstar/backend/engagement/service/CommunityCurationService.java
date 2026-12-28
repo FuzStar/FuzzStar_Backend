@@ -5,6 +5,7 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import com.fuzstar.backend.social.mapper.UserFollowMapper;
 import com.fuzstar.backend.engagement.mapper.*;
 import com.fuzstar.backend.engagement.model.*;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
@@ -16,6 +17,7 @@ import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import com.fuzstar.backend.social.mapper.UserFollowMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,8 @@ public class CommunityCurationService {
     private UserMapper userMapper;
     @Autowired(required = false)
     private AbacPolicyEngine abac;
+    @Autowired(required = false)
+    private UserFollowMapper userFollowMapper;
 
     public CommunityCurationService(GuestbookEntryMapper guestbookMapper,
                                     CuratedCollectionMapper collectionMapper,
@@ -252,7 +256,13 @@ public class CommunityCurationService {
         for (SocialCard c : cards) {
             if (Boolean.TRUE.equals(c.getMutualOnlyContact())
                     && (viewerUserId == null || !viewerUserId.equals(c.getUserId()))) {
-                c.setExternalContactHint("");
+                boolean mutual = viewerUserId != null
+                        && userFollowMapper != null
+                        && userFollowMapper.isFollowing(viewerUserId, c.getUserId())
+                        && userFollowMapper.isFollowing(c.getUserId(), viewerUserId);
+                if (!mutual) {
+                    c.setExternalContactHint("");
+                }
             }
         }
         return cards;

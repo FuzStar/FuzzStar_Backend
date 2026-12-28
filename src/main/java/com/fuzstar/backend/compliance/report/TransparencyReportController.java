@@ -1,6 +1,8 @@
 package com.fuzstar.backend.compliance.report;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.compliance.copyright.mapper.CopyrightTakedownMapper;
 import com.fuzstar.backend.compliance.copyright.model.CopyrightTakedown;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,6 +31,10 @@ public class TransparencyReportController {
     private final ContentAppealMapper appealMapper;
     private final CopyrightTakedownMapper copyrightMapper;
     private final AuditLogService auditLogService;
+    private final Cache<String, Map<String, Object>> reportCache = Caffeine.newBuilder()
+            .maximumSize(1)
+            .expireAfterWrite(Duration.ofSeconds(60))
+            .build();
 
     public TransparencyReportController(ReportMapper reportMapper,
                                         ContentAppealMapper appealMapper,
@@ -42,6 +49,10 @@ public class TransparencyReportController {
     @GetMapping("/transparency-report")
     @Operation(summary = "Public anonymized community governance and compliance transparency report")
     public ApiResponse<Map<String, Object>> report() {
+        Map<String, Object> cached = reportCache.getIfPresent("latest");
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
         long totalReports = reportMapper.selectCount(new LambdaQueryWrapper<Report>());
         long totalAppeals = appealMapper.selectCount(new LambdaQueryWrapper<ContentAppeal>());
         long approvedAppeals = appealMapper.selectCount(new LambdaQueryWrapper<ContentAppeal>()
@@ -63,6 +74,7 @@ public class TransparencyReportController {
         data.put("appliedCopyrightTakedowns", appliedTakedowns);
         data.put("restoredAfterCounterNotice", restoredCopyrights);
         data.put("auditChainValid", auditIntegrity.get("valid"));
+        reportCache.put("latest", Map.copyOf(data));
         return ApiResponse.ok(data);
     }
 }

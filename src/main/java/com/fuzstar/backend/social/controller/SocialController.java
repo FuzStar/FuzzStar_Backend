@@ -7,8 +7,11 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.feature.RequireFeature;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.engagement.service.CommunityInteractionService;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.mapper.ModerationTaskMapper;
 import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
@@ -25,6 +28,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -47,6 +51,9 @@ public class SocialController {
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
     private final DynamicConfigService configService;
+
+    @Autowired(required = false)
+    private UserMapper userMapper;
 
     public SocialController(UserFollowMapper followMapper,
                             CommentMapper commentMapper,
@@ -186,8 +193,9 @@ public class SocialController {
         String status = (check.decision() == ContentSafetyGateway.Decision.REVIEW || "REVIEW_THEN_POST".equals(modMode))
                 ? "PENDING" : "APPROVED";
 
+        Comment parent = null;
         if (req.parentCommentId() != null) {
-            Comment parent = commentMapper.selectById(req.parentCommentId());
+            parent = commentMapper.selectById(req.parentCommentId());
             if (parent == null || parent.getDeletedAt() != null || !artworkId.equals(parent.getArtworkId())
                     || !"APPROVED".equals(parent.getModerationStatus())) {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Parent comment does not belong to this artwork or is not visible");
@@ -214,6 +222,29 @@ public class SocialController {
             interactionMapper.adjustCommentCount(artworkId, 1);
             notificationService.notifyUser(a.getAuthorUserId(), principal.userId(), "COMMENT",
                     "ARTWORK", artworkId, Map.of("commentId", c.getId()));
+            Long parentAuthorId = parent == null ? null : parent.getAuthorUserId();
+            if (parent != null && parentAuthorId != null
+                    && !principal.userId().equals(parentAuthorId)
+                    && !parentAuthorId.equals(a.getAuthorUserId())) {
+                notificationService.notifyUser(parentAuthorId, principal.userId(), "COMMENT_REPLY",
+                        "ARTWORK", artworkId, Map.of("commentId", c.getId(), "parentCommentId", parent.getId()));
+            }
+            if (userMapper != null) {
+                java.util.Set<String> mentions = CommunityInteractionService.extractMentionedUsernames(clean);
+                int count = 0;
+                for (String uname : mentions) {
+                    if (count >= 10) break;
+                    User mentioned = userMapper.findByUsernameActive(uname);
+                    if (mentioned == null) continue;
+                    Long mid = mentioned.getId();
+                    if (mid.equals(principal.userId()) || mid.equals(a.getAuthorUserId()) || mid.equals(parentAuthorId)) {
+                        continue;
+                    }
+                    notificationService.notifyUser(mid, principal.userId(), "MENTION",
+                            "ARTWORK", artworkId, Map.of("commentId", c.getId()));
+                    count++;
+                }
+            }
         }
         return ApiResponse.ok(c);
     }
@@ -238,6 +269,7 @@ public class SocialController {
 
     @GetMapping("/artworks/{artworkId}/comments")
     public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId,
+                                                   @RequestParam(defaultValue = "50") int limit,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);
         if (a == null || a.getDeletedAt() != null) {
@@ -245,11 +277,13 @@ public class SocialController {
         }
         abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
                 a.getModerationStatus(), a.getPublishStatus());
+        int safeLimit = Math.max(1, Math.min(100, limit));
         return ApiResponse.ok(commentMapper.selectList(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getArtworkId, artworkId)
                 .eq(Comment::getModerationStatus, "APPROVED")
                 .isNull(Comment::getDeletedAt)
-                .orderByAsc(Comment::getCreatedAt)));
+                .orderByAsc(Comment::getCreatedAt)
+                .last("LIMIT " + safeLimit)));
     }
 
     public record CreateCommentRequest(@NotBlank @Size(max = 1000) String content, Long parentCommentId) {}

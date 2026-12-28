@@ -99,7 +99,7 @@ public class CommunityEngagementController {
         int safeLimit = Math.max(1, Math.min(50, limit));
         List<Artwork> rows = artworkMapper.selectList(new LambdaQueryWrapper<Artwork>()
                 .in(Artwork::getAuthorUserId, allowed)
-                .eq(Artwork::getVisibility, "PUBLIC")
+                .in(Artwork::getVisibility, List.of("PUBLIC", "FOLLOWERS_ONLY"))
                 .eq(Artwork::getModerationStatus, "APPROVED")
                 .eq(Artwork::getPublishStatus, "PUBLISHED")
                 .isNull(Artwork::getDeletedAt)
@@ -108,12 +108,13 @@ public class CommunityEngagementController {
                 .last("LIMIT " + (safeLimit + 1)));
         boolean hasMore = rows.size() > safeLimit;
         List<Artwork> page = hasMore ? rows.subList(0, safeLimit) : rows;
+        Long rawLastId = page.isEmpty() ? null : page.get(page.size() - 1).getId();
         List<UserMutedFilter> muted = mutedFilterMapper.selectList(new LambdaQueryWrapper<UserMutedFilter>()
                 .eq(UserMutedFilter::getUserId, principal.userId()));
         if (muted != null && !muted.isEmpty()) {
             page = page.stream().filter(a -> !isMuted(a, muted)).toList();
         }
-        String nextCursor = (hasMore && !page.isEmpty()) ? String.valueOf(page.get(page.size() - 1).getId()) : null;
+        String nextCursor = (hasMore && rawLastId != null) ? String.valueOf(rawLastId) : null;
         return ApiResponse.ok(CursorPage.of(page, nextCursor, hasMore));
     }
 
@@ -173,6 +174,14 @@ public class CommunityEngagementController {
         c.setStatus(req.approve() ? "APPROVED" : "REJECTED");
         c.setReviewedAt(OffsetDateTime.now());
         coauthorMapper.updateById(c);
+        if (notificationService != null) {
+            Artwork artwork = artworkMapper.selectById(c.getArtworkId());
+            if (artwork != null && !principal.userId().equals(artwork.getAuthorUserId())) {
+                notificationService.notifyUser(artwork.getAuthorUserId(), principal.userId(),
+                        req.approve() ? "COAUTHOR_APPROVED" : "COAUTHOR_REJECTED",
+                        "ARTWORK", c.getArtworkId(), Map.of("coauthorId", c.getId()));
+            }
+        }
         return ApiResponse.ok(c);
     }
 
@@ -267,6 +276,10 @@ public class CommunityEngagementController {
         ub.setPinned(false);
         ub.setGrantedAt(OffsetDateTime.now());
         userBadgeMapper.insert(ub);
+        if (notificationService != null) {
+            notificationService.notifyUser(req.userId(), principal.userId(), "BADGE_GRANTED",
+                    "BADGE", req.badgeId(), Map.of("badgeId", req.badgeId()));
+        }
         return ApiResponse.ok(ub);
     }
 

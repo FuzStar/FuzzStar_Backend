@@ -129,22 +129,39 @@ public class ConventionCommunityService {
         if (approve && "NEW_CONVENTION".equals(row.getSubmissionType()) && !row.getSlug().isBlank()) {
             Long existing = conventionMapper.selectCount(new LambdaQueryWrapper<Convention>()
                     .eq(Convention::getSlug, row.getSlug()));
-            if (existing == null || existing == 0) {
-                Convention con = new Convention();
-                con.setSlug(row.getSlug());
-                con.setName(row.getName());
-                con.setCity(row.getCity());
-                con.setVenueName(row.getVenue());
-                con.setStartDate(row.getStartDate());
-                con.setEndDate(row.getEndDate());
-                con.setOfficialInfoUrl(row.getWebsiteUrl());
-                con.setSummary(row.getDescription());
-                con.setDetailMarkdown(row.getDescription());
-                con.setStatus("PUBLISHED");
-                con.setCreatedBy(reviewerId);
-                con.setCreatedAt(OffsetDateTime.now());
+            if (existing != null && existing > 0) {
+                throw new BusinessException(ErrorCode.CONFLICT, "Convention slug already exists: " + row.getSlug());
+            }
+            Convention con = new Convention();
+            con.setSlug(row.getSlug());
+            con.setName(row.getName());
+            con.setCity(row.getCity());
+            con.setVenueName(row.getVenue());
+            con.setStartDate(row.getStartDate());
+            con.setEndDate(row.getEndDate());
+            con.setOfficialInfoUrl(row.getWebsiteUrl());
+            con.setSummary(row.getDescription());
+            con.setDetailMarkdown(row.getDescription());
+            con.setStatus("PUBLISHED");
+            con.setCreatedBy(reviewerId);
+            con.setCreatedAt(OffsetDateTime.now());
+            con.setUpdatedAt(OffsetDateTime.now());
+            conventionMapper.insert(con);
+        } else if (approve && "CORRECTION".equals(row.getSubmissionType()) && row.getTargetConventionId() != null) {
+            Convention con = conventionMapper.selectById(row.getTargetConventionId());
+            if (con != null) {
+                if (row.getName() != null && !row.getName().isBlank()) con.setName(row.getName());
+                if (row.getCity() != null && !row.getCity().isBlank()) con.setCity(row.getCity());
+                if (row.getVenue() != null && !row.getVenue().isBlank()) con.setVenueName(row.getVenue());
+                if (row.getStartDate() != null) con.setStartDate(row.getStartDate());
+                if (row.getEndDate() != null) con.setEndDate(row.getEndDate());
+                if (row.getWebsiteUrl() != null && !row.getWebsiteUrl().isBlank()) con.setOfficialInfoUrl(row.getWebsiteUrl());
+                if (row.getDescription() != null && !row.getDescription().isBlank()) {
+                    con.setSummary(row.getDescription());
+                    con.setDetailMarkdown(row.getDescription());
+                }
                 con.setUpdatedAt(OffsetDateTime.now());
-                conventionMapper.insert(con);
+                conventionMapper.updateById(con);
             }
         }
         if (approve && growthService != null && configService.getBoolean("growth.enabled")) {

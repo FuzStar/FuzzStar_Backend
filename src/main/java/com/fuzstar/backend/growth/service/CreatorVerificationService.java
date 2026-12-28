@@ -8,6 +8,7 @@ import com.fuzstar.backend.growth.mapper.CreatorVerificationMapper;
 import com.fuzstar.backend.growth.model.CreatorVerification;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.social.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,8 @@ public class CreatorVerificationService {
 
     @Autowired(required = false)
     private MediaOwnershipGuard mediaOwnershipGuard;
+    @Autowired(required = false)
+    private NotificationService notificationService;
 
     void setMediaOwnershipGuard(MediaOwnershipGuard mediaOwnershipGuard) {
         this.mediaOwnershipGuard = mediaOwnershipGuard;
@@ -154,6 +157,11 @@ public class CreatorVerificationService {
                     "USER", String.valueOf(row.getUserId()),
                     Map.of("verificationId", String.valueOf(id), "creatorType", row.getCreatorType()));
         }
+        if (notificationService != null) {
+            notificationService.notifyUser(row.getUserId(), reviewerId,
+                    "CREATOR_VERIFICATION_" + row.getStatus(), "CREATOR_VERIFICATION", id,
+                    Map.of("creatorType", row.getCreatorType(), "status", row.getStatus()));
+        }
         return row;
     }
 
@@ -162,6 +170,9 @@ public class CreatorVerificationService {
         CreatorVerification row = mapper.selectById(id);
         if (row == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Verification ticket not found");
+        }
+        if (!"APPROVED".equals(row.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Only APPROVED verification can be revoked");
         }
         row.setStatus("REVOKED");
         row.setReviewerId(reviewerId);
@@ -172,6 +183,11 @@ public class CreatorVerificationService {
             auditLogService.record(reviewerId, "CREATOR_VERIFICATION_REVOKED",
                     "USER", String.valueOf(row.getUserId()),
                     Map.of("verificationId", String.valueOf(id), "creatorType", row.getCreatorType()));
+        }
+        if (notificationService != null) {
+            notificationService.notifyUser(row.getUserId(), reviewerId,
+                    "CREATOR_VERIFICATION_REVOKED", "CREATOR_VERIFICATION", id,
+                    Map.of("creatorType", row.getCreatorType(), "reason", row.getRevokeReason()));
         }
         return row;
     }

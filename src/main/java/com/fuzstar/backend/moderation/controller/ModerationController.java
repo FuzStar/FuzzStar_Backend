@@ -95,6 +95,21 @@ public class ModerationController {
         r.setStatus("OPEN");
         r.setCreatedAt(OffsetDateTime.now());
         reportMapper.insert(r);
+        if (Set.of("ARTWORK", "COMMENT", "MEDIA").contains(req.targetType())) {
+            Long pendingCount = taskMapper.selectCount(new LambdaQueryWrapper<ModerationTask>()
+                    .eq(ModerationTask::getTargetType, req.targetType())
+                    .eq(ModerationTask::getTargetId, req.targetId())
+                    .eq(ModerationTask::getStatus, "PENDING"));
+            if (pendingCount == null || pendingCount == 0) {
+                ModerationTask task = new ModerationTask();
+                task.setTargetType(req.targetType());
+                task.setTargetId(req.targetId());
+                task.setStatus("PENDING");
+                task.setReason("REPORT:" + req.reason());
+                task.setCreatedAt(OffsetDateTime.now());
+                taskMapper.insert(task);
+            }
+        }
         return ApiResponse.ok(r);
     }
 
@@ -103,7 +118,8 @@ public class ModerationController {
     public ApiResponse<List<Report>> listReports(@RequestParam(defaultValue = "OPEN") String status) {
         return ApiResponse.ok(reportMapper.selectList(new LambdaQueryWrapper<Report>()
                 .eq(Report::getStatus, status)
-                .orderByDesc(Report::getCreatedAt)));
+                .orderByDesc(Report::getCreatedAt)
+                .last("LIMIT 200")));
     }
 
     @PostMapping("/api/v1/admin/reports/{id}/handle")
@@ -198,7 +214,8 @@ public class ModerationController {
     @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
     public ApiResponse<List<SensitiveWord>> listSensitiveWords() {
         return ApiResponse.ok(wordMapper.selectList(new LambdaQueryWrapper<SensitiveWord>()
-                .orderByDesc(SensitiveWord::getCreatedAt)));
+                .orderByDesc(SensitiveWord::getCreatedAt)
+                .last("LIMIT 200")));
     }
 
     @PostMapping("/api/v1/admin/sensitive-words")

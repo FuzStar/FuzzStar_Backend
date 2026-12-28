@@ -9,6 +9,8 @@ import com.fuzstar.backend.media.model.BlockedMediaHash;
 import com.fuzstar.backend.media.model.MediaAsset;
 import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
 import com.fuzstar.backend.media.storage.S3StorageService;
+import com.fuzstar.backend.moderation.mapper.ModerationTaskMapper;
+import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.ImageSafetyRouter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
@@ -36,6 +38,8 @@ public class MediaService {
     private BlockedMediaHashMapper blockedMediaHashMapper;
     @Autowired(required = false)
     private MediaAccessGuard mediaAccessGuard;
+    @Autowired(required = false)
+    private ModerationTaskMapper moderationTaskMapper;
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
@@ -147,6 +151,15 @@ public class MediaService {
         asset.setModerationStatus("REVIEW_THEN_POST".equals(modMode) ? "PENDING" : "APPROVED");
         asset.setCreatedAt(OffsetDateTime.now());
         mediaRepo.insert(asset);
+        if ("PENDING".equals(asset.getModerationStatus()) && moderationTaskMapper != null) {
+            ModerationTask task = new ModerationTask();
+            task.setTargetType("MEDIA");
+            task.setTargetId(asset.getId());
+            task.setStatus("PENDING");
+            task.setReason("Pre-publish media review");
+            task.setCreatedAt(OffsetDateTime.now());
+            moderationTaskMapper.insert(task);
+        }
         return asset;
     }
 

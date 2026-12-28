@@ -119,6 +119,9 @@ public class CopyrightTakedownService {
         row.setReviewNote(note == null ? "" : note.trim());
         row.setReviewedAt(OffsetDateTime.now());
         mapper.updateById(row);
+        if (approve) {
+            applyTargetVisibility(row, true);
+        }
 
         if (auditLogService != null) {
             auditLogService.record(reviewerId, approve ? "COPYRIGHT_TAKEDOWN_APPLIED" : "COPYRIGHT_CLAIM_REJECTED",
@@ -167,6 +170,7 @@ public class CopyrightTakedownService {
         row.setReviewNote(note == null ? "" : note.trim());
         row.setReviewedAt(OffsetDateTime.now());
         mapper.updateById(row);
+        applyTargetVisibility(row, false);
 
         if (auditLogService != null) {
             auditLogService.record(reviewerId, "COPYRIGHT_CONTENT_RESTORED",
@@ -174,6 +178,56 @@ public class CopyrightTakedownService {
                     Map.of("claimId", String.valueOf(claimId)));
         }
         return row;
+    }
+
+    private void applyTargetVisibility(CopyrightTakedown row, boolean takedown) {
+        if (row.getTargetType() == null || row.getTargetId() == null) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        switch (row.getTargetType().toUpperCase(Locale.ROOT)) {
+            case "ARTWORK" -> {
+                if (artworkMapper != null) {
+                    Artwork art = artworkMapper.selectById(row.getTargetId());
+                    if (art != null) {
+                        art.setModerationStatus(takedown ? "REJECTED" : "APPROVED");
+                        art.setUpdatedAt(now);
+                        artworkMapper.updateById(art);
+                    }
+                }
+            }
+            case "COMMENT" -> {
+                if (commentMapper != null) {
+                    Comment c = commentMapper.selectById(row.getTargetId());
+                    if (c != null) {
+                        c.setModerationStatus(takedown ? "REJECTED" : "APPROVED");
+                        commentMapper.updateById(c);
+                    }
+                }
+            }
+            case "FURSONA" -> {
+                if (fursonaMapper != null) {
+                    Fursona f = fursonaMapper.selectById(row.getTargetId());
+                    if (f != null) {
+                        f.setVisibility(takedown ? "PRIVATE" : "PUBLIC");
+                        f.setUpdatedAt(now);
+                        fursonaMapper.updateById(f);
+                    }
+                }
+            }
+            case "FURSUIT" -> {
+                if (fursuitMapper != null) {
+                    Fursuit s = fursuitMapper.selectById(row.getTargetId());
+                    if (s != null) {
+                        s.setVisibility(takedown ? "PRIVATE" : "PUBLIC");
+                        s.setUpdatedAt(now);
+                        fursuitMapper.updateById(s);
+                    }
+                }
+            }
+            default -> {
+            }
+        }
     }
 
     private static String requireText(String value, String field) {

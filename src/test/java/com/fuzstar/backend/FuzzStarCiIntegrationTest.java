@@ -649,8 +649,9 @@ class FuzzStarCiIntegrationTest {
         Map<String, Object> appRes = developerPortalService.createApp(
                 u1.getId(), "CI App", "desc", "https://ci.example",
                 List.of("https://ci.example/callback"), List.of("openid", "profile"),
-                "PUBLIC_SPA", "");
+                "PUBLIC_SPA", "https://1.1.1.1/webhook");
         var app = (com.fuzstar.backend.developer.model.DeveloperApp) appRes.get("app");
+        assertThat(appRes.get("webhookSecretOnce")).asString().isNotBlank();
         assertThat(registeredClientRepository.findByClientId(app.getOauthClientId())).isNotNull();
 
         Map<String, Object> keyRes = developerPortalService.issueApiKey(
@@ -707,10 +708,15 @@ class FuzzStarCiIntegrationTest {
                 u1.getId(), "CI Author", "ci@example.com", "ARTWORK", art.getId(), "https://orig.example", List.of(), "mine");
         assertThat(copyrightTakedownService.reviewClaim(claim.getId(), u2.getId(), true, "confirmed").getStatus())
                 .isEqualTo("TAKEDOWN_APPLIED");
+        assertThat(artworkMapper.selectById(art.getId()).getModerationStatus()).isEqualTo("REJECTED");
         assertThat(copyrightTakedownService.submitCounterNotice(claim.getId(), u1.getId(), "licensed").getStatus())
                 .isEqualTo("COUNTER_NOTICE_FILED");
         assertThat(copyrightTakedownService.restoreContent(claim.getId(), u2.getId(), "ok").getStatus())
                 .isEqualTo("RESTORED");
+        assertThat(artworkMapper.selectById(art.getId()).getModerationStatus()).isEqualTo("APPROVED");
+
+        developerPortalService.revokeApp(app.getId(), u1.getId());
+        assertThat(registeredClientRepository.findByClientId(app.getOauthClientId())).isNull();
 
         // Step-up authentication grant
         Map<String, Object> stepUp = stepUpAuthService.verifyAndGrant(u1.getId(), "Strong#2026", null);
@@ -794,6 +800,20 @@ class FuzzStarCiIntegrationTest {
                 "https://con.example", "https://bilibili.com/opus/99", "Pure info wiki");
         assertThat(conventionCommunityService.reviewSubmission(sub.getId(), u.getId(), true, "approved").getStatus())
                 .isEqualTo("APPROVED");
+
+        var createdCon = context.getBean(com.fuzstar.backend.convention.mapper.ConventionMapper.class)
+                .selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.fuzstar.backend.convention.model.Convention>()
+                        .eq(com.fuzstar.backend.convention.model.Convention::getSlug, slug));
+        assertThat(createdCon).isNotNull();
+        var fix = conventionCommunityService.submit(
+                u.getId(), "CORRECTION", createdCon.getId(), "", "CI V19 Con Updated", "Suzhou", "Hall B",
+                LocalDate.of(2027, 6, 1), LocalDate.of(2027, 6, 3),
+                "https://con.example", "https://bilibili.com/opus/100", "Updated info");
+        assertThat(conventionCommunityService.reviewSubmission(fix.getId(), u.getId(), true, "corrected").getStatus())
+                .isEqualTo("APPROVED");
+        var updatedCon = context.getBean(com.fuzstar.backend.convention.mapper.ConventionMapper.class).selectById(createdCon.getId());
+        assertThat(updatedCon.getCity()).isEqualTo("Suzhou");
+        assertThat(updatedCon.getVenueName()).isEqualTo("Hall B");
     }
 
     @Test

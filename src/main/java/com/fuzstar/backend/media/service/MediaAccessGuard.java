@@ -5,6 +5,10 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.convention.mapper.ConventionMapper;
 import com.fuzstar.backend.convention.model.Convention;
+import com.fuzstar.backend.ecosystem.mapper.FursonaColorPaletteMapper;
+import com.fuzstar.backend.ecosystem.model.FursonaColorPalette;
+import com.fuzstar.backend.engagement.mapper.ArtworkSlideMapper;
+import com.fuzstar.backend.engagement.model.ArtworkSlide;
 import com.fuzstar.backend.fursona.mapper.FursonaImageMapper;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.mapper.FursonaRefHotspotMapper;
@@ -22,11 +26,14 @@ import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import com.fuzstar.backend.media.model.MediaAsset;
+import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
+import com.fuzstar.backend.platform.model.FursonaAltForm;
 import com.fuzstar.backend.prompt.mapper.CommunityPromptMapper;
 import com.fuzstar.backend.prompt.model.CommunityPrompt;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.world.mapper.WorldMapper;
 import com.fuzstar.backend.world.model.World;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -53,6 +60,12 @@ public class MediaAccessGuard {
     private final CommunityPromptMapper promptMapper;
     private final UserMapper userMapper;
     private final UserPrivacySettingMapper privacyMapper;
+    @Autowired(required = false)
+    private ArtworkSlideMapper artworkSlideMapper;
+    @Autowired(required = false)
+    private FursonaAltFormMapper fursonaAltFormMapper;
+    @Autowired(required = false)
+    private FursonaColorPaletteMapper fursonaColorPaletteMapper;
 
     public MediaAccessGuard(AbacPolicyEngine abac,
                             ArtworkMediaMapper artworkMediaMapper,
@@ -181,6 +194,48 @@ public class MediaAccessGuard {
                         ? "PUBLIC" : privacy.getProfileVisibility();
                 if (abac.canView(viewerId, viewerRole, user.getId(), visibility, "APPROVED")) {
                     return;
+                }
+            }
+        }
+
+        if (artworkSlideMapper != null) {
+            List<ArtworkSlide> slides = artworkSlideMapper.selectList(new LambdaQueryWrapper<ArtworkSlide>()
+                    .eq(ArtworkSlide::getMediaId, mediaId)
+                    .last("LIMIT " + MAX_REFS_PER_TABLE));
+            if (slides != null) {
+                for (ArtworkSlide slide : slides) {
+                    Artwork art = artworkMapper.selectById(slide.getArtworkId());
+                    if (art != null && art.getDeletedAt() == null
+                            && abac.canViewArtwork(viewerId, viewerRole, art.getAuthorUserId(),
+                            art.getVisibility(), art.getModerationStatus(), art.getPublishStatus())) {
+                        return;
+                    }
+                }
+            }
+        }
+
+        if (fursonaAltFormMapper != null) {
+            List<FursonaAltForm> altForms = fursonaAltFormMapper.selectList(new LambdaQueryWrapper<FursonaAltForm>()
+                    .eq(FursonaAltForm::getRefMediaId, mediaId)
+                    .last("LIMIT " + MAX_REFS_PER_TABLE));
+            if (altForms != null) {
+                for (FursonaAltForm form : altForms) {
+                    if (canViewFursona(form.getFursonaId(), viewerId, viewerRole)) {
+                        return;
+                    }
+                }
+            }
+        }
+
+        if (fursonaColorPaletteMapper != null) {
+            List<FursonaColorPalette> palettes = fursonaColorPaletteMapper.selectList(new LambdaQueryWrapper<FursonaColorPalette>()
+                    .eq(FursonaColorPalette::getSourceMediaId, mediaId)
+                    .last("LIMIT " + MAX_REFS_PER_TABLE));
+            if (palettes != null) {
+                for (FursonaColorPalette palette : palettes) {
+                    if (canViewFursona(palette.getFursonaId(), viewerId, viewerRole)) {
+                        return;
+                    }
                 }
             }
         }

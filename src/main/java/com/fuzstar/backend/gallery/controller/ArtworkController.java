@@ -394,6 +394,7 @@ public class ArtworkController {
         List<Artwork> rows = artworkMapper.selectList(q);
         boolean hasMore = rows.size() > safeLimit;
         List<Artwork> page = hasMore ? rows.subList(0, safeLimit) : rows;
+        Long rawLastId = page.isEmpty() ? null : page.get(page.size() - 1).getId();
         if (principal != null && blockMapper != null) {
             List<Long> blocked = blockMapper.findBlockedIds(principal.userId());
             if (!blocked.isEmpty()) {
@@ -410,7 +411,7 @@ public class ArtworkController {
         if (rankingRouter != null) {
             page = rankingRouter.rank(page, principal == null ? null : principal.userId());
         }
-        String nextCursor = (hasMore && !page.isEmpty()) ? String.valueOf(page.get(page.size() - 1).getId()) : null;
+        String nextCursor = (hasMore && rawLastId != null) ? String.valueOf(rawLastId) : null;
         return ApiResponse.ok(CursorPage.of(page, nextCursor, hasMore));
     }
 

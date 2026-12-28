@@ -13,6 +13,7 @@ import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.ops.metrics.FuzzStarMetrics;
 import com.fuzstar.backend.ops.service.OpsWebhookService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -40,6 +41,8 @@ public class DeveloperPortalService {
 
     @Autowired(required = false)
     private FuzzStarMetrics metrics;
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     public DeveloperPortalService(DeveloperAppMapper appMapper,
                                   DeveloperApiKeyMapper apiKeyMapper,
@@ -147,6 +150,9 @@ public class DeveloperPortalService {
         if (rawSecret != null) {
             result.put("oauthClientSecretOnce", rawSecret);
         }
+        if (app.getWebhookSecret() != null && !app.getWebhookSecret().isBlank()) {
+            result.put("webhookSecretOnce", app.getWebhookSecret());
+        }
         return result;
     }
 
@@ -168,6 +174,9 @@ public class DeveloperPortalService {
         for (DeveloperApiKey k : keys) {
             k.setRevoked(true);
             apiKeyMapper.updateById(k);
+        }
+        if (jdbcTemplate != null && app.getOauthClientId() != null && !app.getOauthClientId().isBlank()) {
+            jdbcTemplate.update("DELETE FROM oauth2_registered_client WHERE client_id = ?", app.getOauthClientId());
         }
     }
 
