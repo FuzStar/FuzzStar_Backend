@@ -25,13 +25,20 @@ docker compose up -d
 # 2. 运行自动化测试
 mvn clean test
 
-# 3. 启动服务（自动执行 Flyway V1~V7 迁移）
-mvn spring-boot:run
+# 3. 启动服务（自动执行 Flyway V1~V24 迁移；dev profile 默认开启 Swagger UI）
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-- OpenAPI Swagger UI: `http://localhost:8080/swagger-ui.html`
-- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+- OpenAPI Swagger UI（`dev`）: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON（`dev`）: `http://localhost:8080/v3/api-docs`
 - OIDC Discovery: `http://localhost:8080/.well-known/openid-configuration`
 - JWKS: `http://localhost:8080/.well-known/jwks.json`
 - RustFS Console: `http://localhost:9001`
 - Mailpit UI: `http://localhost:8025`
+
+## 文档导航
+- [接手文档（人类 & AI 双读）](./docs/HANDOVER.md)
+- [全量 API 参考文档（自动生成）](./docs/API_REFERENCE.md)
+- [前端对接指南（含 DPoP）](./docs/FRONTEND_API_GUIDE.md)
+- [开放平台与 OAuth 2.1 指南](./docs/OPEN_PLATFORM_GUIDE.md)
+- [AI 工程约束 AGENTS.md](./AGENTS.md)

@@ -19,7 +19,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 
 - **Scope**: Only modify files inside `FuzzStar_Backend`. Never touch sibling repositories (e.g., `h:\Community\Backend`).
 - **Root package**: `com.fuzstar.backend`
-- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V20+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
+- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V24+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
 - **JSON library**: Use Jackson 3 (`tools.jackson.databind.json.JsonMapper`). Do not inject Jackson 2 `com.fasterxml.jackson.databind.ObjectMapper`.
 
 ---
@@ -56,11 +56,11 @@ This document defines mandatory rules for all AI coding agents and contributors 
 
 ## 5. Framework Gotchas (Avoid Repeat Bugs)
 
-- **MyBatis `@MapperScan`**: `FuzzStarApplication` scans `com.fuzstar.backend.**.mapper`. **Every `@Mapper` interface MUST reside in a `.mapper` subpackage.**
+- **MyBatis `@MapperScan`**: `FuzzStarApplication` scans `com.fuzstar.backend.**.mapper` and `com.fuzstar.backend.common.outbox` (legacy exception). **Every new `@Mapper` interface MUST reside in a `.mapper` subpackage.**
 - **PostgreSQL Array / JSONB Columns**: Annotate entities with `@TableName(value = "...", autoResultMap = true)` and use `StringArrayTypeHandler`, `LongArrayTypeHandler`, or `JsonbStringTypeHandler` as appropriate.
 - **ShedLock `@SchedulerLock`**: Every annotated scheduled method **MUST return `void`**, never a primitive (`int`, `boolean`, etc.).
 - **Spring Boot 4.2 `application.yml` Strict Binding**: Never add unverified properties under `ignoreUnknownFields=false` prefixes (e.g., Tomcat multipart part limit is `server.tomcat.max-part-count`, not `spring.servlet.multipart.max-file-count`).
-- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V20`). Always add a new strictly ascending version (`V21__...sql`).
+- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V24`). Always add a new strictly ascending version (`V25__...sql`).
 - **Map Construction**: Avoid `Map.of(...)` with potentially `null` values (e.g., mock entity IDs in unit tests); use `LinkedHashMap`.
 
 ---
@@ -80,12 +80,20 @@ This document defines mandatory rules for all AI coding agents and contributors 
 
 ## 7. Quick Reference Commands
 
+See [`docs/HANDOVER.md`](./docs/HANDOVER.md) for the full human/AI handover guide and architecture map.
+
 ```bash
 # Run unit tests (skips CI_INTEGRATION tests locally)
 mvn -B test
 
 # Run full CI integration suite (requires PostgreSQL 17 + Redis 7)
 CI_INTEGRATION=true mvn -B test -Dtest=FuzzStarCiIntegrationTest
+
+# Run static security/convention audit
+node scripts/audit-code.mjs
+
+# Regenerate full API reference doc after controller changes
+node scripts/generate-api-docs.mjs
 
 # Package executable JAR
 mvn -B package -DskipTests
