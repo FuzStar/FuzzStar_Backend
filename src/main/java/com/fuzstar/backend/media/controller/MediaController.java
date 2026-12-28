@@ -36,6 +36,35 @@ public class MediaController {
         return ApiResponse.ok(mediaService.uploadImage(principal.userId(), file, watermark, label));
     }
 
+    @PostMapping("/upload-clip")
+    @RequireFeature(configKey = "feature.media.upload_enabled", penaltyFeature = "UPLOAD_MEDIA", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.upload_per_minute")
+    @Operation(summary = "Upload short clip or animated image (GIF/WebM/MP4) validated via ShortClipValidator")
+    public ApiResponse<MediaAsset> uploadClip(@RequestParam("file") MultipartFile file,
+                                              @RequestParam(defaultValue = "0") int durationSeconds,
+                                              @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(mediaService.uploadShortClip(principal.userId(), file, durationSeconds));
+    }
+
+    @PostMapping("/direct-upload/presign")
+    @RequireFeature(configKey = "feature.media.upload_enabled", penaltyFeature = "UPLOAD_MEDIA", blockWhenMuted = true)
+    @RateLimit(configKey = "ratelimit.upload_per_minute")
+    @Operation(summary = "Issue a presigned S3 PUT URL for direct client upload")
+    public ApiResponse<Map<String, Object>> presignDirect(@RequestParam String mimeType,
+                                                          @RequestParam long sizeBytes,
+                                                          @RequestParam(defaultValue = "IMAGE") String kind,
+                                                          @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(mediaService.presignDirectUpload(principal.userId(), mimeType, sizeBytes, kind));
+    }
+
+    @PostMapping("/direct-upload/{uploadId}/complete")
+    @RequireFeature(configKey = "feature.media.upload_enabled", penaltyFeature = "UPLOAD_MEDIA", blockWhenMuted = true)
+    @Operation(summary = "Finalize a completed S3 direct upload and create a MediaAsset record")
+    public ApiResponse<MediaAsset> completeDirect(@PathVariable Long uploadId,
+                                                  @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(mediaService.completeDirectUpload(principal.userId(), uploadId));
+    }
+
     @GetMapping("/{mediaId}/urls")
     @Operation(summary = "Get short-lived presigned display & thumbnail URLs")
     public ApiResponse<Map<String, Object>> urls(@PathVariable Long mediaId,

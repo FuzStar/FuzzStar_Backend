@@ -17,12 +17,16 @@ import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
+import com.fuzstar.backend.identity.model.DataExportJob;
 import com.fuzstar.backend.identity.model.User;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
@@ -57,6 +61,9 @@ public class DataExportController {
         this.artworkMapper = artworkMapper;
         this.checkinMapper = checkinMapper;
     }
+
+    @Autowired(required = false)
+    private AsyncDataExportService asyncDataExportService;
 
     @GetMapping("/api/v1/account/data-export")
     @RateLimit(configKey = "ratelimit.default_per_minute")
@@ -101,5 +108,26 @@ public class DataExportController {
         payload.put("artworks", artworks);
         payload.put("conventionCheckins", checkins);
         return ApiResponse.ok(payload);
+    }
+
+    @PostMapping("/api/v1/account/data-export/async")
+    @RateLimit(configKey = "ratelimit.auth_per_minute")
+    @Operation(summary = "Create an async ZIP personal data export archive uploaded to private S3")
+    public ApiResponse<DataExportJob> createAsyncExport(@AuthenticationPrincipal AuthPrincipal principal) {
+        if (asyncDataExportService == null) {
+            throw new BusinessException(com.fuzstar.backend.common.api.ErrorCode.FEATURE_DISABLED, "Async export service unavailable");
+        }
+        Map<String, Object> payload = export(principal).data();
+        return ApiResponse.ok(asyncDataExportService.createZipExport(principal.userId(), payload));
+    }
+
+    @GetMapping("/api/v1/account/data-export/jobs/{jobId}")
+    @Operation(summary = "Get async data export job status and presigned download URL")
+    public ApiResponse<Map<String, Object>> getAsyncExportJob(@AuthenticationPrincipal AuthPrincipal principal,
+                                                              @PathVariable Long jobId) {
+        if (asyncDataExportService == null) {
+            throw new BusinessException(com.fuzstar.backend.common.api.ErrorCode.FEATURE_DISABLED, "Async export service unavailable");
+        }
+        return ApiResponse.ok(asyncDataExportService.getJobStatus(principal.userId(), jobId));
     }
 }

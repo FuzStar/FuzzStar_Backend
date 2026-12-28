@@ -93,6 +93,8 @@ public class SecurityConfig {
                                 "/api/v1/oembed",
                                 "/api/v1/share/og/**",
                                 "/api/v1/profile-showcase/**",
+                                "/api/v1/creators/boards/*",
+                                "/api/v1/creators/fursuits/*/claimed-photos",
                                 "/api/v1/verification/creators/users/*/badges",
                                 "/api/v1/growth/levels",
                                 "/api/v1/growth/leaderboard",

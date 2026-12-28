@@ -2,6 +2,8 @@ package com.fuzstar.backend.moderation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
+import com.fuzstar.backend.common.cluster.ClusterSyncBus;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
@@ -51,6 +53,8 @@ public class ModerationController {
     private final CommentMapper commentMapper;
     private final MediaAssetMapper mediaMapper;
     private final NotificationService notificationService;
+    @Autowired(required = false)
+    private ClusterSyncBus clusterSyncBus;
 
     public ModerationController(ReportMapper reportMapper,
                                 ModerationTaskMapper taskMapper,
@@ -236,6 +240,9 @@ public class ModerationController {
         sw.setCreatedAt(OffsetDateTime.now());
         wordMapper.insert(sw);
         safetyAdapter.reloadCustomWords();
+        if (clusterSyncBus != null) {
+            clusterSyncBus.publishSensitiveWordReload();
+        }
         auditLogService.record(principal.userId(), "SENSITIVE_WORD_ADDED", "SENSITIVE_WORD", sw.getId(),
                 Map.of("category", sw.getCategory(), "action", sw.getAction()), null);
         return ApiResponse.ok(sw);
@@ -247,6 +254,9 @@ public class ModerationController {
                                                  @AuthenticationPrincipal AuthPrincipal principal) {
         wordMapper.deleteById(id);
         safetyAdapter.reloadCustomWords();
+        if (clusterSyncBus != null) {
+            clusterSyncBus.publishSensitiveWordReload();
+        }
         auditLogService.record(principal.userId(), "SENSITIVE_WORD_DELETED", "SENSITIVE_WORD", id, Map.of(), null);
         return ApiResponse.ok();
     }

@@ -5,9 +5,12 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.media.mapper.BlockedMediaHashMapper;
 import com.fuzstar.backend.media.mapper.MediaAssetMapper;
+import com.fuzstar.backend.media.mapper.MediaDirectUploadMapper;
 import com.fuzstar.backend.media.model.BlockedMediaHash;
 import com.fuzstar.backend.media.model.MediaAsset;
+import com.fuzstar.backend.media.model.MediaDirectUpload;
 import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
+import com.fuzstar.backend.media.pipeline.ShortClipValidator;
 import com.fuzstar.backend.media.storage.S3StorageService;
 import com.fuzstar.backend.moderation.mapper.ModerationTaskMapper;
 import com.fuzstar.backend.moderation.model.ModerationTask;
@@ -40,6 +43,10 @@ public class MediaService {
     private MediaAccessGuard mediaAccessGuard;
     @Autowired(required = false)
     private ModerationTaskMapper moderationTaskMapper;
+    @Autowired(required = false)
+    private MediaDirectUploadMapper directUploadMapper;
+    @Autowired(required = false)
+    private ShortClipValidator shortClipValidator;
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
@@ -188,5 +195,154 @@ public class MediaService {
                 "expiresInSeconds", ttl,
                 "watermarkApplied", asset.getWatermarkApplied()
         );
+    }
+
+    @Transactional
+    public Map<String, Object> presignDirectUpload(Long ownerUserId, String mimeType, long sizeBytes, String kind) {
+        if (!configService.getBoolean("media.direct_upload.enabled")) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Direct uploads are disabled");
+        }
+        if (directUploadMapper == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Direct upload repository unavailable");
+        }
+        String normMime = mimeType == null ? "" : mimeType.trim().toLowerCase();
+        if (!java.util.Set.of("image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm").contains(normMime)) {
+            throw new BusinessException(ErrorCode.UNSUPPORTED_MEDIA, "Unsupported direct upload MIME type: " + normMime);
+        }
+        long maxBytes = Math.max(1L, configService.getLong("media.direct_upload.max_bytes"));
+        if (sizeBytes <= 0 || sizeBytes > maxBytes) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "File size must be between 1 and " + maxBytes + " bytes");
+        }
+        int ttl = Math.max(60, configService.getInt("media.direct_upload.presign_ttl_seconds"));
+        String ext = switch (normMime) {
+            case "image/png" -> ".png";
+            case "image/webp" -> ".webp";
+            case "image/gif" -> ".gif";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            default -> ".jpg";
+        };
+        String key = "direct/" + ownerUserId + "/" + UUID.randomUUID().toString().replace("-", "") + ext;
+        OffsetDateTime now = OffsetDateTime.now();
+        MediaDirectUpload session = new MediaDirectUpload();
+        session.setOwnerUserId(ownerUserId);
+        session.setObjectKey(key);
+        session.setMimeType(normMime);
+        session.setExpectedSizeBytes(sizeBytes);
+        session.setKind("CLIP".equalsIgnoreCase(kind) ? "CLIP" : "IMAGE");
+        session.setStatus("ISSUED");
+        session.setCreatedAt(now);
+        session.setExpiresAt(now.plusSeconds(ttl));
+        directUploadMapper.insert(session);
+
+        String putUrl = storage.presignPut(key, normMime, ttl);
+        return Map.of(
+                "uploadId", session.getId(),
+                "objectKey", key,
+                "putUrl", putUrl,
+                "expiresAt", session.getExpiresAt().toString(),
+                "expiresInSeconds", ttl
+        );
+    }
+
+    @Transactional
+    public MediaAsset completeDirectUpload(Long ownerUserId, Long uploadId) {
+        if (directUploadMapper == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Direct upload repository unavailable");
+        }
+        MediaDirectUpload session = directUploadMapper.selectById(uploadId);
+        if (session == null || !ownerUserId.equals(session.getOwnerUserId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Direct upload session not found");
+        }
+        if (!"ISSUED".equals(session.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Direct upload already processed");
+        }
+        if (session.getExpiresAt() != null && session.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            session.setStatus("EXPIRED");
+            directUploadMapper.updateById(session);
+            throw new BusinessException(ErrorCode.CONFLICT, "Direct upload URL expired");
+        }
+        session.setStatus("COMPLETED");
+        directUploadMapper.updateById(session);
+
+        MediaAsset asset = new MediaAsset();
+        asset.setOwnerUserId(ownerUserId);
+        asset.setBucket(storage.getBucket());
+        asset.setOriginalKey(session.getObjectKey());
+        asset.setDisplayKey(session.getObjectKey());
+        asset.setThumbKey(session.getObjectKey());
+        asset.setMimeType(session.getMimeType());
+        asset.setWidth(0);
+        asset.setHeight(0);
+        asset.setSizeBytes(session.getExpectedSizeBytes());
+        asset.setSha256(com.fuzstar.backend.common.util.HashUtils.sha256Hex(session.getObjectKey()));
+        asset.setDhash("");
+        asset.setExifStripped(false);
+        asset.setWatermarkApplied(false);
+        asset.setModerationStatus("PENDING");
+        asset.setCreatedAt(OffsetDateTime.now());
+        mediaRepo.insert(asset);
+
+        if (moderationTaskMapper != null) {
+            ModerationTask task = new ModerationTask();
+            task.setTargetType("MEDIA");
+            task.setTargetId(asset.getId());
+            task.setStatus("PENDING");
+            task.setReason("Direct upload review");
+            task.setCreatedAt(OffsetDateTime.now());
+            moderationTaskMapper.insert(task);
+        }
+        return asset;
+    }
+
+    @Transactional
+    public MediaAsset uploadShortClip(Long ownerUserId, MultipartFile file, int durationSeconds) {
+        if (shortClipValidator == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Short clip validator unavailable");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Failed to read uploaded clip");
+        }
+        String mime = shortClipValidator.validate(bytes, bytes.length, durationSeconds);
+        String ext = switch (mime) {
+            case "image/gif" -> ".gif";
+            case "video/webm" -> ".webm";
+            default -> ".mp4";
+        };
+        String key = "clips/" + ownerUserId + "/" + UUID.randomUUID().toString().replace("-", "") + ext;
+        storage.putObject(key, bytes, mime);
+
+        MediaAsset asset = new MediaAsset();
+        asset.setOwnerUserId(ownerUserId);
+        asset.setBucket(storage.getBucket());
+        asset.setOriginalKey(key);
+        asset.setDisplayKey(key);
+        asset.setThumbKey(key);
+        asset.setMimeType(mime);
+        asset.setWidth(0);
+        asset.setHeight(0);
+        asset.setSizeBytes((long) bytes.length);
+        asset.setSha256(com.fuzstar.backend.common.util.HashUtils.sha256Hex(key));
+        asset.setDhash("");
+        asset.setExifStripped(false);
+        asset.setWatermarkApplied(false);
+        String modMode = configService.getString("moderation.mode");
+        asset.setModerationStatus("REVIEW_THEN_POST".equals(modMode) ? "PENDING" : "APPROVED");
+        asset.setCreatedAt(OffsetDateTime.now());
+        mediaRepo.insert(asset);
+
+        if ("PENDING".equals(asset.getModerationStatus()) && moderationTaskMapper != null) {
+            ModerationTask task = new ModerationTask();
+            task.setTargetType("MEDIA");
+            task.setTargetId(asset.getId());
+            task.setStatus("PENDING");
+            task.setReason("Pre-publish clip review");
+            task.setCreatedAt(OffsetDateTime.now());
+            moderationTaskMapper.insert(task);
+        }
+        return asset;
     }
 }

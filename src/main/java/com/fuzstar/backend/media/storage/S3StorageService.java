@@ -9,6 +9,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.*;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.time.Duration;
 
@@ -57,6 +58,15 @@ public class S3StorageService {
                 .getObjectRequest(b -> b.bucket(props.getBucket()).key(key))
                 .build();
         return s3Presigner.presignGetObject(req).url().toString();
+    }
+
+    public String presignPut(String key, String contentType, int ttlSeconds) {
+        ensureBucket();
+        PutObjectPresignRequest req = PutObjectPresignRequest.builder()
+                .signatureDuration(Duration.ofSeconds(Math.max(30, ttlSeconds)))
+                .putObjectRequest(b -> b.bucket(props.getBucket()).key(key).contentType(contentType))
+                .build();
+        return s3Presigner.presignPutObject(req).url().toString();
     }
 
     private void ensureBucket() {

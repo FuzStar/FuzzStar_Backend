@@ -15,6 +15,7 @@ import com.fuzstar.backend.security.auth.EmailOtpService;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -137,6 +138,9 @@ public class AccountDeletionService {
         if (authStateCache != null) authStateCache.evictUser(user.getId());
     }
 
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
+
     @Scheduled(fixedDelay = 300_000L)
     @SchedulerLock(name = "executeAccountDeletionsJob", lockAtMostFor = "PT5M")
     @Transactional
@@ -170,8 +174,17 @@ public class AccountDeletionService {
                 user.setDeletedAt(now);
                 user.setUpdatedAt(now);
                 userMapper.updateById(user);
-        if (authStateCache != null) authStateCache.evictUser(user.getId());
+                if (authStateCache != null) authStateCache.evictUser(user.getId());
                 refreshTokenService.revokeAllForUser(user.getId());
+                if (jdbcTemplate != null) {
+                    jdbcTemplate.update("DELETE FROM user_mfa_totp WHERE user_id = ?", user.getId());
+                    jdbcTemplate.update("DELETE FROM user_recovery_codes WHERE user_id = ?", user.getId());
+                    jdbcTemplate.update("DELETE FROM user_webauthn_credentials WHERE user_id = ?", user.getId());
+                    jdbcTemplate.update("DELETE FROM user_password_history WHERE user_id = ?", user.getId());
+                    jdbcTemplate.update(
+                            "UPDATE artworks SET deleted_at = NOW() WHERE author_user_id = ? AND publish_status = 'DRAFT' AND deleted_at IS NULL",
+                            user.getId());
+                }
             }
             req.setStatus("COMPLETED");
             req.setCompletedAt(now);

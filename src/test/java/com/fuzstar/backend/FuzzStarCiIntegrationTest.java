@@ -919,4 +919,39 @@ class FuzzStarCiIntegrationTest {
                         .header("DPoP", freshSigned.serialize()))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void v23ProductionCommunitySuiteShouldWorkOnPostgresAndRedis() {
+        assertThat(configService.getBoolean("feature.commission_board.enabled")).isTrue();
+        assertThat(configService.getBoolean("feature.photo_claims.enabled")).isTrue();
+        assertThat(configService.getBoolean("media.direct_upload.enabled")).isTrue();
+
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_v23_" + s);
+        u.setNickname("V23 User");
+        u.setEmail("ci_v23_" + s + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio(""); u.setPronouns(""); u.setRegion("");
+        u.setCreatorRoles(List.of()); u.setInterestTags(List.of());
+        u.setShowBirthday(false); u.setExternalLinks("[]");
+        u.setStatus("ACTIVE"); u.setSecurityVersion(1); u.setRole("USER");
+        u.setLastLoginAt(now); u.setCreatedAt(now); u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        // Commission board + slot
+        var boardSvc = context.getBean(com.fuzstar.backend.creator.service.CommissionBoardService.class);
+        boardSvc.upsertBoard(u.getId(), "OPEN", "CI Board", "1 week", "https://mihuashi.com/ci", "SFW");
+        var slot = boardSvc.addSlot(u.getId(), "Slot #1", "QUEUED", 1, "headshot");
+        assertThat(boardSvc.updateSlotStage(u.getId(), slot.getId(), "SKETCH", "wip").getStage()).isEqualTo("SKETCH");
+
+        // Social binding
+        var bindSvc = context.getBean(com.fuzstar.backend.creator.service.SocialBindingService.class);
+        assertThat(bindSvc.bind(u.getId(), "BILIBILI", "1001", "https://space.bilibili.com/1001", "CI").getProvider())
+                .isEqualTo("BILIBILI");
+
+        // Real DB trending tag aggregation job
+        context.getBean(com.fuzstar.backend.platform.service.TrendingTagAggregationJob.class).refreshSnapshots();
+    }
 }

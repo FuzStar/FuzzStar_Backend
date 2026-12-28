@@ -4,7 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.community.mapper.CommunityBadgeMapper;
+import com.fuzstar.backend.community.mapper.UserBadgeMapper;
+import com.fuzstar.backend.community.model.CommunityBadge;
+import com.fuzstar.backend.community.model.UserBadge;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.growth.mapper.GrowthLevelConfigMapper;
 import com.fuzstar.backend.growth.mapper.UserGrowthAccountMapper;
 import com.fuzstar.backend.growth.mapper.UserPointLedgerMapper;
@@ -30,6 +35,10 @@ public class GrowthAndPointsService {
     private final UserPointLedgerMapper ledgerMapper;
     private final GrowthLevelConfigMapper levelMapper;
     private final DynamicConfigService configService;
+    @Autowired(required = false)
+    private CommunityBadgeMapper communityBadgeMapper;
+    @Autowired(required = false)
+    private UserBadgeMapper userBadgeMapper;
 
     public GrowthAndPointsService(UserGrowthAccountMapper accountMapper,
                                   UserPointLedgerMapper ledgerMapper,
@@ -112,6 +121,7 @@ public class GrowthAndPointsService {
         acc.setLevelTitle(level.getTitle());
         acc.setUpdatedAt(OffsetDateTime.now());
         accountMapper.updateById(acc);
+        maybeGrantLevelBadge(userId, level);
 
         UserPointLedger ledger = new UserPointLedger();
         ledger.setUserId(userId);
@@ -124,6 +134,33 @@ public class GrowthAndPointsService {
         ledger.setCreatedAt(OffsetDateTime.now());
         ledgerMapper.insert(ledger);
         return ledger;
+    }
+
+    private void maybeGrantLevelBadge(Long userId, GrowthLevelConfig level) {
+        if (level == null || level.getBadgeCode() == null || level.getBadgeCode().isBlank()
+                || communityBadgeMapper == null || userBadgeMapper == null) {
+            return;
+        }
+        CommunityBadge badge = communityBadgeMapper.selectOne(new LambdaQueryWrapper<CommunityBadge>()
+                .eq(CommunityBadge::getCode, level.getBadgeCode().trim().toUpperCase())
+                .eq(CommunityBadge::getEnabled, true)
+                .last("LIMIT 1"));
+        if (badge == null) {
+            return;
+        }
+        Long exists = userBadgeMapper.selectCount(new LambdaQueryWrapper<UserBadge>()
+                .eq(UserBadge::getUserId, userId)
+                .eq(UserBadge::getBadgeId, badge.getId()));
+        if (exists != null && exists > 0) {
+            return;
+        }
+        UserBadge ub = new UserBadge();
+        ub.setUserId(userId);
+        ub.setBadgeId(badge.getId());
+        ub.setGrantReason("AUTO_LEVEL_" + level.getLevelNo());
+        ub.setPinned(false);
+        ub.setGrantedAt(OffsetDateTime.now());
+        userBadgeMapper.insert(ub);
     }
 
     public UserGrowthAccount getOrCreateAccount(Long userId) {
