@@ -217,7 +217,7 @@ public class DirectMessageService {
         return CursorPage.of(items, nextCursor, hasMore);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public CursorPage<DmViews.MessageView> listMessages(Long userId, Long conversationId, String cursor, int limit) {
         requireEnabled();
         DmConversation conv = requireParticipant(conversationId, userId);
