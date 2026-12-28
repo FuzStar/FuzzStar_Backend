@@ -52,9 +52,11 @@ class ArtworkControllerTest {
         when(cfg.getBoolean("moderation.require_human_created_declaration")).thenReturn(true);
         when(cfg.getString("moderation.mode")).thenReturn("POST_THEN_REVIEW");
 
-        controller = new ArtworkController(
-                artworkMapper, tagMapper, fursonaMapper, privacyMapper,
-                mock(AbacPolicyEngine.class), safety, cfg);
+        com.fuzstar.backend.gallery.service.ArtworkService service =
+                new com.fuzstar.backend.gallery.service.ArtworkService(
+                        artworkMapper, tagMapper, fursonaMapper, privacyMapper,
+                        mock(AbacPolicyEngine.class), safety, cfg);
+        controller = new ArtworkController(service);
     }
 
     @Test

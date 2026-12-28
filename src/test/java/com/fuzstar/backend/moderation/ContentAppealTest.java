@@ -6,6 +6,7 @@ import com.fuzstar.backend.moderation.controller.ContentAppealController;
 import com.fuzstar.backend.moderation.mapper.ContentAppealMapper;
 import com.fuzstar.backend.moderation.model.ContentAppeal;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.moderation.service.ContentAppealService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.mapper.CommentMapper;
 import com.fuzstar.backend.social.service.NotificationService;
@@ -36,9 +37,10 @@ class ContentAppealTest {
         artwork.setModerationStatus("REJECTED");
         when(artworkMapper.selectById(200L)).thenReturn(artwork);
 
-        ContentAppealController ctrl = new ContentAppealController(
+        ContentAppealService service = new ContentAppealService(
                 appealMapper, artworkMapper, mock(CommentMapper.class),
                 mock(NotificationService.class), mock(AuditLogService.class));
+        ContentAppealController ctrl = new ContentAppealController(service);
         AuthPrincipal mod = new AuthPrincipal(1L, "mod", "MODERATOR", 1, "jti");
 
         ctrl.review(50L, new ContentAppealController.ReviewAppealRequest(true, "Verified WIP"), mod);

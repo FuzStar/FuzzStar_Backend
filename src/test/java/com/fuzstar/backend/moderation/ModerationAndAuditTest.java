@@ -14,6 +14,7 @@ import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.model.SensitiveWord;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
+import com.fuzstar.backend.moderation.service.ModerationService;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.mapper.CommentMapper;
@@ -69,10 +70,11 @@ class ModerationAndAuditTest {
         artwork.setModerationStatus("PENDING");
         when(artworkMapper.selectById(55L)).thenReturn(artwork);
 
-        ModerationController controller = new ModerationController(
+        ModerationService service = new ModerationService(
                 mock(ReportMapper.class), taskMapper, mock(SensitiveWordMapper.class),
                 mock(SensitiveWordSafetyAdapter.class), auditLogService,
                 artworkMapper, mock(CommentMapper.class), mock(MediaAssetMapper.class), notificationService);
+        ModerationController controller = new ModerationController(service);
 
         AuthPrincipal mod = new AuthPrincipal(1L, "mod", "MODERATOR", 1, "jti");
         controller.reviewTask(88L, new ModerationController.ReviewTaskRequest(true, "Looks safe"), mod);

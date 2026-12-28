@@ -42,17 +42,19 @@ class SocialAndNotificationTest {
         when(safety.sanitizePlainText(anyString())).thenAnswer(i -> i.getArgument(0));
         when(safety.checkText(anyString())).thenReturn(ContentSafetyGateway.SafetyCheckResult.pass());
 
-        controller = new SocialController(
-                mock(UserFollowMapper.class),
-                mock(CommentMapper.class),
-                interactionMapper,
-                artworkMapper,
-                taskMapper,
-                notificationService,
-                mock(AbacPolicyEngine.class),
-                safety,
-                cfg
-        );
+        com.fuzstar.backend.social.service.SocialService service =
+                new com.fuzstar.backend.social.service.SocialService(
+                        mock(UserFollowMapper.class),
+                        mock(CommentMapper.class),
+                        interactionMapper,
+                        artworkMapper,
+                        taskMapper,
+                        notificationService,
+                        mock(AbacPolicyEngine.class),
+                        safety,
+                        cfg
+                );
+        controller = new SocialController(service);
     }
 
     @Test

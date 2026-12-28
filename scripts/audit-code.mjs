@@ -33,13 +33,54 @@ const forbidden = [
   [/@CrossOrigin\s*\(\s*origins\s*=\s*["']\*["']/, 'wildcard CORS origin']
 ]
 
+const legacyControllerAllowlist = new Set([
+  'src/main/java/com/fuzstar/backend/admin/controller/AdminAnalyticsController.java',
+  'src/main/java/com/fuzstar/backend/audit/controller/AuditController.java',
+  'src/main/java/com/fuzstar/backend/card/ShareCardController.java',
+  'src/main/java/com/fuzstar/backend/community/controller/CommunityEngagementController.java',
+  'src/main/java/com/fuzstar/backend/community/controller/GuidelinesController.java',
+  'src/main/java/com/fuzstar/backend/community/controller/RssFeedController.java',
+  'src/main/java/com/fuzstar/backend/compliance/report/TransparencyReportController.java',
+  'src/main/java/com/fuzstar/backend/configcenter/BootstrapCapabilitiesController.java',
+  'src/main/java/com/fuzstar/backend/convention/controller/ConventionController.java',
+  'src/main/java/com/fuzstar/backend/convention/controller/ConventionScheduleController.java',
+  'src/main/java/com/fuzstar/backend/creator/controller/CreatorToolsController.java',
+  'src/main/java/com/fuzstar/backend/culture/controller/CultureFeatureController.java',
+  'src/main/java/com/fuzstar/backend/developer/controller/OpenApiController.java',
+  'src/main/java/com/fuzstar/backend/fursona/controller/FursonaController.java',
+  'src/main/java/com/fuzstar/backend/fursona/controller/FursuitLogController.java',
+  'src/main/java/com/fuzstar/backend/gallery/controller/AlbumController.java',
+  'src/main/java/com/fuzstar/backend/identity/DataExportController.java',
+  'src/main/java/com/fuzstar/backend/identity/IdentityController.java',
+  'src/main/java/com/fuzstar/backend/identity/sms/PhoneVerificationController.java',
+  'src/main/java/com/fuzstar/backend/media/controller/MediaHashAdminController.java',
+  'src/main/java/com/fuzstar/backend/ops/controller/OpsWebhookController.java',
+  'src/main/java/com/fuzstar/backend/platform/controller/AdminOpsToolkitController.java',
+  'src/main/java/com/fuzstar/backend/platform/controller/FacetedSearchController.java',
+  'src/main/java/com/fuzstar/backend/platform/controller/OEmbedShareController.java',
+  'src/main/java/com/fuzstar/backend/platform/controller/ProfileAndFormsController.java',
+  'src/main/java/com/fuzstar/backend/prompt/controller/CommunityPromptController.java',
+  'src/main/java/com/fuzstar/backend/security/mfa/MfaController.java',
+  'src/main/java/com/fuzstar/backend/social/controller/MutedFilterController.java',
+  'src/main/java/com/fuzstar/backend/world/controller/WorldController.java'
+])
+const controllerForbidden = [
+  [/\b(?:private|protected|public)\s+(?:final\s+)?[\w<>]*(?:Mapper|JdbcTemplate|RedisTemplate)\b/, 'controller must not inject Mapper/JdbcTemplate/RedisTemplate; delegate to a Service'],
+  [/@Transactional\b/, 'controller must not declare @Transactional; move transaction boundary to a Service'],
+  [/\b(?:LambdaQueryWrapper|UpdateWrapper)\b|\.(?:insert|updateById|deleteById|selectList|selectById|selectOne|selectCount)\s*\(/, 'controller must not execute direct database queries; delegate to a Service']
+]
+
 for (const file of files) {
+  const rel = relative(root, file).replace(/\\/g, '/')
   const text = readFileSync(file, 'utf8')
   for (const [re, label] of secretPatterns) if (re.test(text)) add(file, label)
   if (file.endsWith('.java')) {
     for (const [re, label] of forbidden) if (re.test(text)) add(file, label)
     if (/@(?:Request|Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:value\s*=\s*|path\s*=\s*)?["']\/api\/v1\/admin/.test(text) && !/@PreAuthorize/.test(text)) {
       add(file, 'admin controller missing @PreAuthorize')
+    }
+    if (rel.endsWith('Controller.java') && !legacyControllerAllowlist.has(rel)) {
+      for (const [re, label] of controllerForbidden) if (re.test(text)) add(file, label)
     }
   }
 }
@@ -49,4 +90,4 @@ if (findings.length) {
   for (const f of findings) console.error(' - ' + f)
   process.exit(1)
 }
-console.log(`Static source audit passed: ${files.length} files checked, 0 findings`)
+console.log(`Static source audit passed: ${files.length} files checked, 0 findings (legacy controller allowlist: ${legacyControllerAllowlist.size})`)

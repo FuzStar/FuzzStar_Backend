@@ -116,12 +116,14 @@ class BusinessLoopClosureTest {
         ModerationTaskMapper taskMapper = mock(ModerationTaskMapper.class);
         when(taskMapper.selectCount(any())).thenReturn(0L);
 
-        ModerationController controller = new ModerationController(
-                reportMapper, taskMapper, mock(SensitiveWordMapper.class),
-                mock(SensitiveWordSafetyAdapter.class), mock(AuditLogService.class),
-                mock(ArtworkMapper.class), mock(CommentMapper.class),
-                mock(com.fuzstar.backend.media.mapper.MediaAssetMapper.class),
-                mock(NotificationService.class));
+        com.fuzstar.backend.moderation.service.ModerationService service =
+                new com.fuzstar.backend.moderation.service.ModerationService(
+                        reportMapper, taskMapper, mock(SensitiveWordMapper.class),
+                        mock(SensitiveWordSafetyAdapter.class), mock(AuditLogService.class),
+                        mock(ArtworkMapper.class), mock(CommentMapper.class),
+                        mock(com.fuzstar.backend.media.mapper.MediaAssetMapper.class),
+                        mock(NotificationService.class));
+        ModerationController controller = new ModerationController(service);
 
         AuthPrincipal reporter = new AuthPrincipal(5L, "reporter", "USER", 1, "jti");
         controller.createReport(new ModerationController.CreateReportRequest("ARTWORK", 10L, "ART_THEFT", "stolen"), reporter);
@@ -197,11 +199,13 @@ class BusinessLoopClosureTest {
         DynamicConfigService cfg = mock(DynamicConfigService.class);
         UserMapper userMapper = mock(UserMapper.class);
 
-        SocialController controller = new SocialController(
-                mock(UserFollowMapper.class), commentMapper, mock(ArtworkInteractionMapper.class),
-                artworkMapper, mock(ModerationTaskMapper.class), notify,
-                mock(AbacPolicyEngine.class), safety, cfg);
-        ReflectionTestUtils.setField(controller, "userMapper", userMapper);
+        com.fuzstar.backend.social.service.SocialService service =
+                new com.fuzstar.backend.social.service.SocialService(
+                        mock(UserFollowMapper.class), commentMapper, mock(ArtworkInteractionMapper.class),
+                        artworkMapper, mock(ModerationTaskMapper.class), notify,
+                        mock(AbacPolicyEngine.class), safety, cfg);
+        ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        SocialController controller = new SocialController(service);
 
         Artwork art = new Artwork();
         art.setId(10L);

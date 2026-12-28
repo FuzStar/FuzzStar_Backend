@@ -118,12 +118,14 @@ class V24ProductionPolishAndMqTest {
         when(taskMapper.selectById(7L)).thenReturn(task);
         when(taskMapper.update(eq(null), any())).thenReturn(0);
 
-        ModerationController controller = new ModerationController(
-                mock(ReportMapper.class), taskMapper, mock(SensitiveWordMapper.class),
-                mock(SensitiveWordSafetyAdapter.class), mock(AuditLogService.class),
-                mock(ArtworkMapper.class), mock(CommentMapper.class),
-                mock(com.fuzstar.backend.media.mapper.MediaAssetMapper.class),
-                mock(NotificationService.class));
+        com.fuzstar.backend.moderation.service.ModerationService service =
+                new com.fuzstar.backend.moderation.service.ModerationService(
+                        mock(ReportMapper.class), taskMapper, mock(SensitiveWordMapper.class),
+                        mock(SensitiveWordSafetyAdapter.class), mock(AuditLogService.class),
+                        mock(ArtworkMapper.class), mock(CommentMapper.class),
+                        mock(com.fuzstar.backend.media.mapper.MediaAssetMapper.class),
+                        mock(NotificationService.class));
+        ModerationController controller = new ModerationController(service);
 
         AuthPrincipal mod2 = new AuthPrincipal(2L, "mod2", "MODERATOR", 1, "jti");
         assertThatThrownBy(() -> controller.claimTask(7L, mod2))
