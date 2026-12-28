@@ -36,7 +36,7 @@ public interface DmMessageMapper extends BaseMapper<DmMessage> {
 
     @Select("SELECT COUNT(*) FROM dm_messages WHERE conversation_id = #{conversationId} " +
             "AND sender_id <> #{userId} AND status = 'NORMAL' " +
-            "AND (#{afterId} IS NULL OR id > #{afterId})")
+            "AND (CAST(#{afterId} AS BIGINT) IS NULL OR id > CAST(#{afterId} AS BIGINT))")
     long countUnread(@Param("conversationId") Long conversationId,
                      @Param("userId") Long userId,
                      @Param("afterId") Long afterId);

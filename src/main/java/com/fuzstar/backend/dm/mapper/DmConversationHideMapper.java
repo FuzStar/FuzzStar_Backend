@@ -1,6 +1,5 @@
 package com.fuzstar.backend.dm.mapper;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.fuzstar.backend.dm.model.DmConversationHide;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -8,7 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 @Mapper
-public interface DmConversationHideMapper extends BaseMapper<DmConversationHide> {
+public interface DmConversationHideMapper {
 
     @Insert("INSERT INTO dm_conversation_hides (user_id, conversation_id, hidden_at, last_read_message_id) " +
             "VALUES (#{userId}, #{conversationId}, NOW(), #{lastReadMessageId}) " +
