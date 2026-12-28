@@ -2,10 +2,19 @@ package com.fuzstar.backend.platform;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.community.mapper.CommunityBadgeMapper;
+import com.fuzstar.backend.community.mapper.UserBadgeMapper;
+import com.fuzstar.backend.community.model.CommunityBadge;
+import com.fuzstar.backend.community.model.UserBadge;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.growth.model.CreatorVerification;
+import com.fuzstar.backend.growth.service.CreatorVerificationService;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.media.pipeline.ShortClipValidator;
 import com.fuzstar.backend.platform.controller.ProfileAndFormsController;
 import com.fuzstar.backend.platform.mapper.FursonaAltFormMapper;
@@ -18,7 +27,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OpsOEmbedClipAndShowcaseTest {
@@ -114,5 +125,71 @@ class OpsOEmbedClipAndShowcaseTest {
         var ok = controller.updateMyShowcase(user,
                 new ProfileAndFormsController.ShowcaseRequest(null, List.of(1L), List.of("ARTIST"), null, "#5B8DEF"));
         assertThat(ok.data().getPinnedArtworkIds()).containsExactly(1L);
+    }
+
+    @Test
+    void showcaseShouldValidateOwnedBadgesAndSyncUserProfile() {
+        FursonaAltFormMapper formMapper = mock(FursonaAltFormMapper.class);
+        UserProfileShowcaseMapper showcaseMapper = mock(UserProfileShowcaseMapper.class);
+        FursonaMapper fursonaMapper = mock(FursonaMapper.class);
+        UserBadgeMapper userBadgeMapper = mock(UserBadgeMapper.class);
+        CommunityBadgeMapper communityBadgeMapper = mock(CommunityBadgeMapper.class);
+        CreatorVerificationService creatorVerificationService = mock(CreatorVerificationService.class);
+        UserMapper userMapper = mock(UserMapper.class);
+
+        ProfileAndFormsController controller = new ProfileAndFormsController(formMapper, showcaseMapper, fursonaMapper);
+        ReflectionTestUtils.setField(controller, "userBadgeMapper", userBadgeMapper);
+        ReflectionTestUtils.setField(controller, "communityBadgeMapper", communityBadgeMapper);
+        ReflectionTestUtils.setField(controller, "creatorVerificationService", creatorVerificationService);
+        ReflectionTestUtils.setField(controller, "userMapper", userMapper);
+
+        AuthPrincipal user = new AuthPrincipal(10L, "fox", "USER", 1, "test-jti");
+
+        UserBadge ub = new UserBadge();
+        ub.setUserId(10L);
+        ub.setBadgeId(100L);
+        when(userBadgeMapper.selectList(any())).thenReturn(List.of(ub));
+
+        CommunityBadge cb = new CommunityBadge();
+        cb.setId(100L);
+        cb.setCode("EARLY_FOX");
+        cb.setEnabled(true);
+        when(communityBadgeMapper.selectList(any())).thenReturn(List.of(cb));
+
+        CreatorVerification cv = new CreatorVerification();
+        cv.setCreatorType("ARTIST");
+        cv.setStatus("APPROVED");
+        when(creatorVerificationService.listApprovedBadges(10L)).thenReturn(List.of(cv));
+
+        Fursona featured = new Fursona();
+        featured.setId(55L);
+        featured.setOwnerUserId(10L);
+        when(fursonaMapper.selectById(55L)).thenReturn(featured);
+
+        User profile = new User();
+        profile.setId(10L);
+        when(userMapper.selectById(10L)).thenReturn(profile);
+
+        assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(), List.of("EARLY_FOX", "EARLY_FOX"), null, "#5B8DEF")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(), List.of(" "), null, "#5B8DEF")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        assertThatThrownBy(() -> controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(null, List.of(), List.of("NOT_OWNED"), null, "#5B8DEF")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
+        var ok = controller.updateMyShowcase(user,
+                new ProfileAndFormsController.ShowcaseRequest(55L, List.of(), List.of("EARLY_FOX", "ARTIST"), 77L, "#5B8DEF"));
+        assertThat(ok.data().getPinnedBadgeCodes()).containsExactly("EARLY_FOX", "ARTIST");
+        assertThat(profile.getPrimaryFursonaId()).isEqualTo(55L);
+        assertThat(profile.getBannerMediaId()).isEqualTo(77L);
+        verify(userMapper).updateById(profile);
     }
 }

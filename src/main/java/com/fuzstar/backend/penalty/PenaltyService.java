@@ -1,11 +1,14 @@
 package com.fuzstar.backend.penalty;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.service.AuditLogService;
@@ -26,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +54,8 @@ public class PenaltyService {
     private final NotificationService notificationService;
     @Autowired(required = false)
     private AuthStateCache authStateCache;
+    @Autowired(required = false)
+    private ArtworkMapper artworkMapper;
     private static final Set<String> PENALTY_TYPES = Set.of("BAN", "MUTE", "FORCE_OFFLINE", "FEATURE_RESTRICTION");
     private static final Set<String> UNBAN_METHODS = Set.of(
             "VERIFICATION", "PASSWORD_RESET", "WAIT_EXPIRY", "APPEAL", "IRREVOCABLE", "PLEDGE");
@@ -95,6 +101,15 @@ public class PenaltyService {
     public UserPenalty issuePenalty(Long targetUserId, String penaltyType,
                                     List<String> restrictedFeatures, List<String> unbanMethods,
                                     String reason, String evidenceRef, OffsetDateTime expiresAt, Long operatorId) {
+        return issuePenalty(targetUserId, penaltyType, restrictedFeatures, unbanMethods,
+                reason, evidenceRef, expiresAt, operatorId, false);
+    }
+
+    @Transactional
+    public UserPenalty issuePenalty(Long targetUserId, String penaltyType,
+                                    List<String> restrictedFeatures, List<String> unbanMethods,
+                                    String reason, String evidenceRef, OffsetDateTime expiresAt,
+                                    Long operatorId, boolean hideRecentContent) {
         if (targetUserId == null || userMapper.selectById(targetUserId) == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Target user not found");
         }
@@ -127,20 +142,50 @@ public class PenaltyService {
         penaltyMapper.insert(penalty);
 
         if (authStateCache != null) authStateCache.evictPenalties(targetUserId);
+        int hiddenArtworks = 0;
         if ("FORCE_OFFLINE".equals(penaltyType) || "BAN".equals(penaltyType)) {
             userMapper.incrementSecurityVersion(targetUserId);
             refreshTokenService.revokeAllForUser(targetUserId);
             if (authStateCache != null) authStateCache.evictUser(targetUserId);
         }
+        if ("BAN".equals(penaltyType) && hideRecentContent) {
+            hiddenArtworks = hideRecentArtworksForBannedUser(targetUserId);
+        }
         if (auditLogService != null) {
+            Map<String, Object> auditDetail = new LinkedHashMap<>();
+            auditDetail.put("targetUserId", targetUserId);
+            auditDetail.put("penaltyType", penaltyType);
+            auditDetail.put("reason", reason);
+            if (hideRecentContent) {
+                auditDetail.put("hiddenArtworks", hiddenArtworks);
+            }
             auditLogService.record(operatorId, "PENALTY_ISSUED", "USER_PENALTY", penalty.getId(),
-                    Map.of("targetUserId", targetUserId, "penaltyType", penaltyType, "reason", reason), null);
+                    auditDetail, null);
         }
         if (notificationService != null) {
             notificationService.notifyUser(targetUserId, operatorId, "PENALTY", "USER_PENALTY", penalty.getId(),
                     Map.of("penaltyType", penaltyType, "reason", reason));
         }
         return penalty;
+    }
+
+    public int hideRecentArtworksForBannedUser(Long targetUserId) {
+        if (artworkMapper == null || targetUserId == null) {
+            return 0;
+        }
+        int days = configService.getInt("penalty.ban.auto_hide_recent_days");
+        if (days <= 0) {
+            return 0;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        UpdateWrapper<Artwork> uw = new UpdateWrapper<>();
+        uw.eq("author_user_id", targetUserId)
+                .eq("visibility", "PUBLIC")
+                .isNull("deleted_at")
+                .ge("created_at", now.minusDays(days))
+                .set("visibility", "PRIVATE")
+                .set("updated_at", now);
+        return artworkMapper.update(null, uw);
     }
 
     public List<UserPenalty> listMyPenalties(Long userId) {

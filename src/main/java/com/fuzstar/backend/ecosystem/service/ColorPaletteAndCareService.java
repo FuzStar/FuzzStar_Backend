@@ -10,6 +10,10 @@ import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.mapper.FursuitMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.fursona.model.Fursuit;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
+import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import com.fuzstar.backend.media.service.MediaOwnershipGuard;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
@@ -45,6 +49,10 @@ public class ColorPaletteAndCareService {
     private AbacPolicyEngine abac;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private UserMapper userMapper;
+    @Autowired(required = false)
+    private UserPrivacySettingMapper privacyMapper;
 
     public ColorPaletteAndCareService(FursonaColorPaletteMapper paletteMapper,
                                       FursuitCareLogMapper careLogMapper,
@@ -301,8 +309,9 @@ public class ColorPaletteAndCareService {
         if (fursona == null || fursona.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Fursona not found");
         }
+        assertOwnerProfileVisible(fursona.getOwnerUserId(), viewerId, viewerRole);
         if (abac != null) {
-            abac.assertCanView(viewerId, viewerRole, fursona.getOwnerUserId(), fursona.getVisibility(), null);
+            abac.assertCanView(viewerId, viewerRole, fursona.getOwnerUserId(), fursona.getVisibility(), "APPROVED");
         } else {
             boolean privileged = viewerRole != null && PRIVILEGED_ROLES.contains(viewerRole.toUpperCase(Locale.ROOT));
             boolean owner = viewerId != null && Objects.equals(viewerId, fursona.getOwnerUserId());
@@ -320,13 +329,41 @@ public class ColorPaletteAndCareService {
         if (fursuit == null || fursuit.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Fursuit not found");
         }
+        assertOwnerProfileVisible(fursuit.getOwnerUserId(), viewerId, viewerRole);
         if (abac != null) {
-            abac.assertCanView(viewerId, viewerRole, fursuit.getOwnerUserId(), fursuit.getVisibility(), null);
+            abac.assertCanView(viewerId, viewerRole, fursuit.getOwnerUserId(), fursuit.getVisibility(), "APPROVED");
         } else {
             boolean privileged = viewerRole != null && PRIVILEGED_ROLES.contains(viewerRole.toUpperCase(Locale.ROOT));
             boolean owner = viewerId != null && Objects.equals(viewerId, fursuit.getOwnerUserId());
             if (!privileged && !owner && !"PUBLIC".equalsIgnoreCase(fursuit.getVisibility())) {
                 throw new BusinessException(ErrorCode.FORBIDDEN, "Not allowed to view this fursuit");
+            }
+        }
+    }
+
+    private void assertOwnerProfileVisible(Long ownerUserId, Long viewerId, String viewerRole) {
+        if (ownerUserId == null) {
+            return;
+        }
+        boolean privileged = viewerRole != null && PRIVILEGED_ROLES.contains(viewerRole.toUpperCase(Locale.ROOT));
+        boolean isOwner = viewerId != null && Objects.equals(viewerId, ownerUserId);
+        if (userMapper != null) {
+            User owner = userMapper.selectById(ownerUserId);
+            if (owner == null || owner.getDeletedAt() != null
+                    || "DELETED".equals(owner.getStatus()) || "PENDING_DELETION".equals(owner.getStatus())) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "Owner not found");
+            }
+        }
+        if (!privileged && !isOwner && privacyMapper != null) {
+            UserPrivacySetting privacy = privacyMapper.selectById(ownerUserId);
+            String profileVisibility = (privacy != null && privacy.getProfileVisibility() != null)
+                    ? privacy.getProfileVisibility() : "PUBLIC";
+            if (!"PUBLIC".equalsIgnoreCase(profileVisibility)) {
+                if (abac != null) {
+                    abac.assertCanView(viewerId, viewerRole, ownerUserId, profileVisibility, "APPROVED");
+                } else {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Owner profile is restricted");
+                }
             }
         }
     }

@@ -9,7 +9,16 @@ import com.fuzstar.backend.ecosystem.model.ConventionChecklist;
 import com.fuzstar.backend.ecosystem.model.FursonaColorPalette;
 import com.fuzstar.backend.ecosystem.model.FursuitCareLog;
 import com.fuzstar.backend.ecosystem.service.ColorPaletteAndCareService;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.mapper.FursuitMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.fursona.model.Fursuit;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
+import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.identity.model.UserPrivacySetting;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -70,5 +79,70 @@ class ColorPaletteCareAndChecklistTest {
         when(itemMapper.selectList(any())).thenReturn(List.of(item));
         Map<String, Object> progress = svc.getChecklistProgress(9L, 10L, "USER");
         assertThat(progress.get("completed")).isEqualTo(1L);
+    }
+
+    @Test
+    void palettesAndCareLogsShouldEnforceOwnerPrivacyAndDeletedStatus() {
+        FursonaColorPaletteMapper paletteMapper = mock(FursonaColorPaletteMapper.class);
+        FursuitCareLogMapper careMapper = mock(FursuitCareLogMapper.class);
+        ConventionChecklistMapper listMapper = mock(ConventionChecklistMapper.class);
+        ConventionChecklistItemMapper itemMapper = mock(ConventionChecklistItemMapper.class);
+        DynamicConfigService cfg = mock(DynamicConfigService.class);
+        FursonaMapper fursonaMapper = mock(FursonaMapper.class);
+        FursuitMapper fursuitMapper = mock(FursuitMapper.class);
+        UserMapper userMapper = mock(UserMapper.class);
+        UserPrivacySettingMapper privacyMapper = mock(UserPrivacySettingMapper.class);
+
+        ColorPaletteAndCareService svc = new ColorPaletteAndCareService(
+                paletteMapper, careMapper, listMapper, itemMapper, cfg);
+        ReflectionTestUtils.setField(svc, "fursonaMapper", fursonaMapper);
+        ReflectionTestUtils.setField(svc, "fursuitMapper", fursuitMapper);
+        ReflectionTestUtils.setField(svc, "userMapper", userMapper);
+        ReflectionTestUtils.setField(svc, "privacyMapper", privacyMapper);
+
+        Fursona fursona = new Fursona();
+        fursona.setId(1L);
+        fursona.setOwnerUserId(10L);
+        fursona.setVisibility("PUBLIC");
+        when(fursonaMapper.selectById(1L)).thenReturn(fursona);
+
+        Fursuit fursuit = new Fursuit();
+        fursuit.setId(2L);
+        fursuit.setOwnerUserId(10L);
+        fursuit.setVisibility("PUBLIC");
+        when(fursuitMapper.selectById(2L)).thenReturn(fursuit);
+
+        User owner = new User();
+        owner.setId(10L);
+        owner.setStatus("ACTIVE");
+        when(userMapper.selectById(10L)).thenReturn(owner);
+
+        UserPrivacySetting privacy = new UserPrivacySetting();
+        privacy.setUserId(10L);
+        privacy.setProfileVisibility("PRIVATE");
+        when(privacyMapper.selectById(10L)).thenReturn(privacy);
+
+        assertThatThrownBy(() -> svc.listPalettes(1L, 99L, "USER"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> svc.listCareLogs(2L, 99L, "USER"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> svc.listDueReminders(2L, OffsetDateTime.now().plusDays(7), 99L, "USER"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
+        when(paletteMapper.selectList(any())).thenReturn(List.of());
+        when(careMapper.selectList(any())).thenReturn(List.of());
+        assertThat(svc.listPalettes(1L, 10L, "USER")).isEmpty();
+        assertThat(svc.listCareLogs(2L, 10L, "USER")).isEmpty();
+
+        owner.setStatus("DELETED");
+        assertThatThrownBy(() -> svc.listPalettes(1L, 10L, "USER"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+        assertThatThrownBy(() -> svc.listCareLogs(2L, 99L, "USER"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
     }
 }

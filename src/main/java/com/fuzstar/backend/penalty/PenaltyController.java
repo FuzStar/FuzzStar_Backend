@@ -90,7 +90,8 @@ public class PenaltyController {
                                           @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(penaltyService.issuePenalty(
                 req.userId(), req.penaltyType(), req.restrictedFeatures(), req.unbanMethods(),
-                req.reason(), req.evidenceRef(), req.expiresAt(), principal.userId()));
+                req.reason(), req.evidenceRef(), req.expiresAt(), principal.userId(),
+                Boolean.TRUE.equals(req.hideRecentContent())));
     }
 
     @PostMapping("/api/v1/admin/penalties/{id}/lift")
@@ -124,6 +125,7 @@ public class PenaltyController {
             @Size(max = 20) List<String> unbanMethods,
             @NotBlank @Size(max = 2000) String reason,
             @Size(max = 500) String evidenceRef,
-            OffsetDateTime expiresAt
+            OffsetDateTime expiresAt,
+            Boolean hideRecentContent
     ) {}
 }

@@ -5,10 +5,16 @@ import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
+import com.fuzstar.backend.community.mapper.CommunityBadgeMapper;
+import com.fuzstar.backend.community.mapper.UserBadgeMapper;
+import com.fuzstar.backend.community.model.CommunityBadge;
+import com.fuzstar.backend.community.model.UserBadge;
 import com.fuzstar.backend.fursona.mapper.FursonaMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
+import com.fuzstar.backend.growth.model.CreatorVerification;
+import com.fuzstar.backend.growth.service.CreatorVerificationService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.User;
@@ -30,8 +36,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/profile-showcase")
@@ -51,6 +60,12 @@ public class ProfileAndFormsController {
     private UserMapper userMapper;
     @Autowired(required = false)
     private UserPrivacySettingMapper privacyMapper;
+    @Autowired(required = false)
+    private UserBadgeMapper userBadgeMapper;
+    @Autowired(required = false)
+    private CommunityBadgeMapper communityBadgeMapper;
+    @Autowired(required = false)
+    private CreatorVerificationService creatorVerificationService;
 
     void setArtworkMapper(ArtworkMapper artworkMapper) {
         this.artworkMapper = artworkMapper;
@@ -152,16 +167,82 @@ public class ProfileAndFormsController {
                 throw new BusinessException(ErrorCode.FORBIDDEN, "Featured fursona must belong to you");
             }
         }
+        List<String> rawBadges = req.pinnedBadgeCodes() == null ? List.of() : req.pinnedBadgeCodes();
+        if (rawBadges.size() > 10) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 10 pinned badges allowed");
+        }
+        List<String> cleanBadges = rawBadges.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+        if (cleanBadges.size() != rawBadges.size()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "pinnedBadgeCodes must contain unique non-blank codes");
+        }
+        if (!cleanBadges.isEmpty() && (userBadgeMapper != null || creatorVerificationService != null)) {
+            Set<String> ownedCodes = new HashSet<>();
+            if (userBadgeMapper != null && communityBadgeMapper != null) {
+                List<Long> badgeIds = userBadgeMapper.selectList(new LambdaQueryWrapper<UserBadge>()
+                                .eq(UserBadge::getUserId, principal.userId()))
+                        .stream()
+                        .map(UserBadge::getBadgeId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                if (!badgeIds.isEmpty()) {
+                    for (CommunityBadge b : communityBadgeMapper.selectList(new LambdaQueryWrapper<CommunityBadge>()
+                            .in(CommunityBadge::getId, badgeIds))) {
+                        if (b != null && !Boolean.FALSE.equals(b.getEnabled())
+                                && b.getCode() != null && !b.getCode().isBlank()) {
+                            ownedCodes.add(b.getCode().trim().toUpperCase(Locale.ROOT));
+                        }
+                    }
+                }
+            }
+            if (creatorVerificationService != null) {
+                for (CreatorVerification v : creatorVerificationService.listApprovedBadges(principal.userId())) {
+                    if (v != null && v.getCreatorType() != null && !v.getCreatorType().isBlank()) {
+                        String upperType = v.getCreatorType().trim().toUpperCase(Locale.ROOT);
+                        ownedCodes.add(upperType);
+                        ownedCodes.add("CREATOR_" + upperType);
+                    }
+                }
+            }
+            for (String code : cleanBadges) {
+                if (!ownedCodes.contains(code.toUpperCase(Locale.ROOT))) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Pinned badge is not owned by you: " + code);
+                }
+            }
+        }
         UserProfileShowcase existing = showcaseMapper.selectById(principal.userId());
         UserProfileShowcase row = existing == null ? new UserProfileShowcase() : existing;
         row.setUserId(principal.userId());
         row.setFeaturedFursonaId(req.featuredFursonaId());
         row.setPinnedArtworkIds(pinned);
-        row.setPinnedBadgeCodes(req.pinnedBadgeCodes() == null ? List.of() : req.pinnedBadgeCodes());
+        row.setPinnedBadgeCodes(cleanBadges);
         row.setBannerMediaId(req.bannerMediaId());
         row.setThemeAccentHex(accent.toUpperCase());
         row.setUpdatedAt(OffsetDateTime.now());
         if (existing == null) showcaseMapper.insert(row); else showcaseMapper.updateById(row);
+        if (userMapper != null) {
+            User u = userMapper.selectById(principal.userId());
+            if (u != null) {
+                boolean changed = false;
+                if (req.featuredFursonaId() != null && !Objects.equals(u.getPrimaryFursonaId(), req.featuredFursonaId())) {
+                    u.setPrimaryFursonaId(req.featuredFursonaId());
+                    changed = true;
+                }
+                if (req.bannerMediaId() != null && !Objects.equals(u.getBannerMediaId(), req.bannerMediaId())) {
+                    u.setBannerMediaId(req.bannerMediaId());
+                    changed = true;
+                }
+                if (changed) {
+                    u.setUpdatedAt(OffsetDateTime.now());
+                    userMapper.updateById(u);
+                }
+            }
+        }
         return ApiResponse.ok(row);
     }
 
