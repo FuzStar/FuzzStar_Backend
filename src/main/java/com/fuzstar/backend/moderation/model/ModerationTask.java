@@ -15,6 +15,8 @@ public class ModerationTask {
     private String status; // PENDING, APPROVED, REJECTED
     private String reason;
     private Long reviewerId;
+    private Long claimedBy;
+    private OffsetDateTime claimedExpiresAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime reviewedAt;
 
@@ -30,6 +32,10 @@ public class ModerationTask {
     public void setReason(String reason) { this.reason = reason; }
     public Long getReviewerId() { return reviewerId; }
     public void setReviewerId(Long reviewerId) { this.reviewerId = reviewerId; }
+    public Long getClaimedBy() { return claimedBy; }
+    public void setClaimedBy(Long claimedBy) { this.claimedBy = claimedBy; }
+    public OffsetDateTime getClaimedExpiresAt() { return claimedExpiresAt; }
+    public void setClaimedExpiresAt(OffsetDateTime claimedExpiresAt) { this.claimedExpiresAt = claimedExpiresAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getReviewedAt() { return reviewedAt; }

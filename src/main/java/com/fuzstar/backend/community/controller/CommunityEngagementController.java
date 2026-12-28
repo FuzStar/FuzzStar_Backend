@@ -18,6 +18,8 @@ import com.fuzstar.backend.gallery.mapper.ArtworkCoauthorMapper;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.gallery.model.ArtworkCoauthor;
+import com.fuzstar.backend.growth.controller.CreatorVerificationController;
+import com.fuzstar.backend.growth.service.CreatorVerificationService;
 import com.fuzstar.backend.identity.mapper.UserBlockMapper;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -54,6 +56,8 @@ public class CommunityEngagementController {
     private final AnnouncementAckMapper announcementAckMapper;
     private final NotificationService notificationService;
     private final AbacPolicyEngine abac;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreatorVerificationService creatorVerificationService;
 
     public CommunityEngagementController(ArtworkMapper artworkMapper,
                                          ArtworkCoauthorMapper coauthorMapper,
@@ -220,6 +224,21 @@ public class CommunityEngagementController {
                 .stream()
                 .map(CommunityEngagementController::toPublicBadge)
                 .toList());
+    }
+
+    @GetMapping("/api/v1/users/{userId}/all-badges")
+    @Operation(summary = "Unified public badges view combining community badges and approved creator verification badges")
+    public ApiResponse<Map<String, Object>> listAllBadges(@PathVariable Long userId) {
+        List<PublicUserBadge> community = listUserBadges(userId).data();
+        List<CreatorVerificationController.PublicCreatorBadge> creator = creatorVerificationService == null
+                ? List.of()
+                : creatorVerificationService.listApprovedBadges(userId).stream()
+                .map(v -> new CreatorVerificationController.PublicCreatorBadge(
+                        v.getId(), v.getUserId(), v.getCreatorType(),
+                        v.getExternalPlatform(), v.getExternalProfileUrl(),
+                        v.getStatus(), v.getReviewedAt()))
+                .toList();
+        return ApiResponse.ok(Map.of("communityBadges", community, "creatorBadges", creator));
     }
 
     @PutMapping("/api/v1/users/me/badges/{badgeId}/pin")

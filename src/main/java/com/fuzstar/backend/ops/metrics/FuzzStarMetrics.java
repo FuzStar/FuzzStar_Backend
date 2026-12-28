@@ -12,6 +12,12 @@ public class FuzzStarMetrics {
     private final Counter openApiRequests;
     private final Counter devAppsCreated;
     private final Counter orphanMediaCleaned;
+    private final Counter outboxSent;
+    private final Counter outboxDead;
+    private final Counter counterFlushes;
+    private final Counter dpopRejected;
+    private final Counter authLoginSuccess;
+    private final Counter authLoginFailure;
 
     public FuzzStarMetrics(MeterRegistry registry) {
         this.openApiRequests = Counter.builder("fuzzstar_open_api_requests_total")
@@ -23,9 +29,35 @@ public class FuzzStarMetrics {
         this.orphanMediaCleaned = Counter.builder("fuzzstar_orphan_media_cleaned_total")
                 .description("Total orphan media records cleaned by scheduled GC")
                 .register(registry);
+        this.outboxSent = Counter.builder("fuzzstar_outbox_sent_total")
+                .description("Total transactional outbox events successfully dispatched")
+                .register(registry);
+        this.outboxDead = Counter.builder("fuzzstar_outbox_dead_total")
+                .description("Total transactional outbox events moved to dead-letter queue")
+                .register(registry);
+        this.counterFlushes = Counter.builder("fuzzstar_counter_flushes_total")
+                .description("Total Redis write-behind counter flushes to PostgreSQL")
+                .register(registry);
+        this.dpopRejected = Counter.builder("fuzzstar_dpop_rejected_total")
+                .description("Total rejected DPoP proof validations")
+                .register(registry);
+        this.authLoginSuccess = Counter.builder("fuzzstar_auth_login_total")
+                .tag("outcome", "success")
+                .description("Total successful login attempts")
+                .register(registry);
+        this.authLoginFailure = Counter.builder("fuzzstar_auth_login_total")
+                .tag("outcome", "failure")
+                .description("Total failed login attempts")
+                .register(registry);
     }
 
     public void incrementOpenApiRequests() { openApiRequests.increment(); }
     public void incrementDevAppsCreated() { devAppsCreated.increment(); }
     public void incrementOrphanMediaCleaned(long count) { if (count > 0) orphanMediaCleaned.increment(count); }
+    public void incrementOutboxSent() { outboxSent.increment(); }
+    public void incrementOutboxDead() { outboxDead.increment(); }
+    public void incrementCounterFlushes(long count) { if (count > 0) counterFlushes.increment(count); }
+    public void incrementDpopRejected() { dpopRejected.increment(); }
+    public void incrementAuthLoginSuccess() { authLoginSuccess.increment(); }
+    public void incrementAuthLoginFailure() { authLoginFailure.increment(); }
 }

@@ -15,6 +15,7 @@ public class Comment {
     private Long parentCommentId;
     private String content;
     private String moderationStatus;
+    private Integer likeCount;
     private OffsetDateTime createdAt;
     private OffsetDateTime deletedAt;
 
@@ -30,6 +31,8 @@ public class Comment {
     public void setContent(String content) { this.content = content; }
     public String getModerationStatus() { return moderationStatus; }
     public void setModerationStatus(String moderationStatus) { this.moderationStatus = moderationStatus; }
+    public Integer getLikeCount() { return likeCount; }
+    public void setLikeCount(Integer likeCount) { this.likeCount = likeCount; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getDeletedAt() { return deletedAt; }

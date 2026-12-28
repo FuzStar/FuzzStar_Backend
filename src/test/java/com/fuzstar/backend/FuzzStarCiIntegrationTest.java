@@ -954,4 +954,20 @@ class FuzzStarCiIntegrationTest {
         // Real DB trending tag aggregation job
         context.getBean(com.fuzstar.backend.platform.service.TrendingTagAggregationJob.class).refreshSnapshots();
     }
+
+    @Test
+    void v24OutboxMqProvidersNotificationAggregateAndRolloutShouldWorkOnPostgresAndRedis() {
+        assertThat(configService.getBoolean("notification.aggregate.enabled")).isTrue();
+        assertThat(configService.getString("mq.provider")).isEqualTo("LOCAL_OUTBOX");
+        assertThat(configService.isFeatureEnabledForUser("notification.aggregate.enabled", 1L)).isTrue();
+
+        var mqRouter = context.getBean(com.fuzstar.backend.common.mq.MessageQueueRouter.class);
+        assertThat(mqRouter.listProviders().get("activeProvider")).isEqualTo("LOCAL_OUTBOX");
+
+        var outbox = context.getBean(com.fuzstar.backend.common.outbox.OutboxService.class);
+        var row = outbox.enqueue("ci-events", "CI_TEST", "CI_TEST", Map.of("ok", true));
+        outbox.dispatchPending();
+        var reloaded = context.getBean(com.fuzstar.backend.common.outbox.DomainEventOutboxMapper.class).selectById(row.getId());
+        assertThat(reloaded.getStatus()).isEqualTo("SENT");
+    }
 }

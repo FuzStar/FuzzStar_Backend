@@ -77,6 +77,38 @@ public class DynamicConfigService {
         return Boolean.parseBoolean(getRequired(key).trim());
     }
 
+    /**
+     * Evaluates boolean or gradual-rollout feature flags:
+     * - "true" / "false"
+     * - "ALLOWLIST:1,2,3"
+     * - "ROLLOUT:25" (deterministic 0..99 bucket by key + userId)
+     */
+    public boolean isFeatureEnabledForUser(String key, Long userId) {
+        String raw = getRequired(key).trim();
+        if ("true".equalsIgnoreCase(raw)) return true;
+        if ("false".equalsIgnoreCase(raw)) return false;
+        if (raw.regionMatches(true, 0, "ALLOWLIST:", 0, 10)) {
+            if (userId == null) return false;
+            String uid = String.valueOf(userId);
+            return Arrays.stream(raw.substring(10).split(","))
+                    .map(String::trim)
+                    .anyMatch(uid::equals);
+        }
+        if (raw.regionMatches(true, 0, "ROLLOUT:", 0, 8)) {
+            if (userId == null) return false;
+            try {
+                int pct = Integer.parseInt(raw.substring(8).trim());
+                if (pct <= 0) return false;
+                if (pct >= 100) return true;
+                int bucket = Math.floorMod((key + ":" + userId).hashCode(), 100);
+                return bucket < pct;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        return Boolean.parseBoolean(raw);
+    }
+
     public List<String> getCsvList(String key) {
         String raw = getRequired(key);
         if (raw.isBlank()) {

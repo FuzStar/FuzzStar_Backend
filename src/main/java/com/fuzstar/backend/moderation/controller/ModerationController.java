@@ -1,8 +1,10 @@
 package com.fuzstar.backend.moderation.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.cluster.ClusterSyncBus;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -55,6 +57,8 @@ public class ModerationController {
     private final NotificationService notificationService;
     @Autowired(required = false)
     private ClusterSyncBus clusterSyncBus;
+    @Autowired(required = false)
+    private DynamicConfigService configService;
 
     public ModerationController(ReportMapper reportMapper,
                                 ModerationTaskMapper taskMapper,
@@ -156,6 +160,41 @@ public class ModerationController {
                 .eq(ModerationTask::getStatus, status)
                 .orderByAsc(ModerationTask::getCreatedAt)
                 .last("LIMIT 100")));
+    }
+
+    @PostMapping("/api/v1/admin/moderation/tasks/{id}/claim")
+    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @Operation(summary = "Atomically claim a pending moderation task to prevent double review")
+    public ApiResponse<ModerationTask> claimTask(@PathVariable Long id,
+                                                 @AuthenticationPrincipal AuthPrincipal principal) {
+        ModerationTask task = taskMapper.selectById(id);
+        if (task == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Moderation task not found");
+        }
+        int ttlMinutes = 10;
+        if (configService != null) {
+            try {
+                ttlMinutes = Math.max(1, configService.getInt("moderation.task.claim_ttl_minutes"));
+            } catch (Exception ignored) {
+                ttlMinutes = 10;
+            }
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime expires = now.plusMinutes(ttlMinutes);
+        int updated = taskMapper.update(null, new UpdateWrapper<ModerationTask>()
+                .eq("id", id)
+                .eq("status", "PENDING")
+                .and(w -> w.isNull("claimed_by")
+                        .or().eq("claimed_by", principal.userId())
+                        .or().lt("claimed_expires_at", now))
+                .set("claimed_by", principal.userId())
+                .set("claimed_expires_at", expires));
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Task is already claimed by another moderator or not pending");
+        }
+        task.setClaimedBy(principal.userId());
+        task.setClaimedExpiresAt(expires);
+        return ApiResponse.ok(task);
     }
 
     @PostMapping("/api/v1/admin/moderation/tasks/{id}/review")

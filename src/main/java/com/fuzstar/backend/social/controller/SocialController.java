@@ -19,6 +19,7 @@ import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.social.mapper.ArtworkInteractionMapper;
+import com.fuzstar.backend.social.mapper.CommentLikeMapper;
 import com.fuzstar.backend.social.mapper.CommentMapper;
 import com.fuzstar.backend.social.mapper.UserFollowMapper;
 import com.fuzstar.backend.social.model.Comment;
@@ -54,6 +55,8 @@ public class SocialController {
 
     @Autowired(required = false)
     private UserMapper userMapper;
+    @Autowired(required = false)
+    private CommentLikeMapper commentLikeMapper;
 
     public SocialController(UserFollowMapper followMapper,
                             CommentMapper commentMapper,
@@ -267,8 +270,47 @@ public class SocialController {
         return ApiResponse.ok();
     }
 
+    @PostMapping("/comments/{commentId}/like")
+    @Transactional
+    @Operation(summary = "Like a comment (updates like_count for HOT sorting)")
+    public ApiResponse<Void> likeComment(@PathVariable Long commentId, @AuthenticationPrincipal AuthPrincipal principal) {
+        if (commentLikeMapper == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Comment likes unavailable");
+        }
+        Comment c = commentMapper.selectById(commentId);
+        if (c == null || c.getDeletedAt() != null || !"APPROVED".equals(c.getModerationStatus())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Comment not found");
+        }
+        if (commentLikeMapper.like(commentId, principal.userId()) == 1) {
+            commentLikeMapper.adjustLikeCount(commentId, 1);
+            notificationService.notifyUser(c.getAuthorUserId(), principal.userId(), "LIKE",
+                    "COMMENT", commentId, Map.of("artworkId", c.getArtworkId()));
+        }
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/comments/{commentId}/like")
+    @Transactional
+    @Operation(summary = "Unlike a comment")
+    public ApiResponse<Void> unlikeComment(@PathVariable Long commentId, @AuthenticationPrincipal AuthPrincipal principal) {
+        if (commentLikeMapper == null) {
+            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Comment likes unavailable");
+        }
+        if (commentLikeMapper.unlike(commentId, principal.userId()) == 1) {
+            commentLikeMapper.adjustLikeCount(commentId, -1);
+        }
+        return ApiResponse.ok();
+    }
+
+    public ApiResponse<List<Comment>> listComments(Long artworkId, int limit, AuthPrincipal principal) {
+        return listComments(artworkId, null, "LATEST", null, limit, principal);
+    }
+
     @GetMapping("/artworks/{artworkId}/comments")
     public ApiResponse<List<Comment>> listComments(@PathVariable Long artworkId,
+                                                   @RequestParam(required = false) Long parentId,
+                                                   @RequestParam(defaultValue = "LATEST") String sort,
+                                                   @RequestParam(required = false) Long cursor,
                                                    @RequestParam(defaultValue = "50") int limit,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
         Artwork a = artworkMapper.selectById(artworkId);
@@ -278,12 +320,23 @@ public class SocialController {
         abac.assertCanViewArtwork(principal.userId(), principal.role(), a.getAuthorUserId(), a.getVisibility(),
                 a.getModerationStatus(), a.getPublishStatus());
         int safeLimit = Math.max(1, Math.min(100, limit));
-        return ApiResponse.ok(commentMapper.selectList(new LambdaQueryWrapper<Comment>()
+        LambdaQueryWrapper<Comment> q = new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getArtworkId, artworkId)
                 .eq(Comment::getModerationStatus, "APPROVED")
-                .isNull(Comment::getDeletedAt)
-                .orderByAsc(Comment::getCreatedAt)
-                .last("LIMIT " + safeLimit)));
+                .isNull(Comment::getDeletedAt);
+        if (parentId != null) {
+            q.eq(Comment::getParentCommentId, parentId);
+        }
+        if (cursor != null) {
+            q.lt("HOT".equalsIgnoreCase(sort), Comment::getId, cursor)
+             .gt(!"HOT".equalsIgnoreCase(sort), Comment::getId, cursor);
+        }
+        if ("HOT".equalsIgnoreCase(sort)) {
+            q.orderByDesc(Comment::getLikeCount).orderByDesc(Comment::getId);
+        } else {
+            q.orderByAsc(Comment::getCreatedAt);
+        }
+        return ApiResponse.ok(commentMapper.selectList(q.last("LIMIT " + safeLimit)));
     }
 
     public record CreateCommentRequest(@NotBlank @Size(max = 1000) String content, Long parentCommentId) {}
