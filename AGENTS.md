@@ -19,7 +19,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 
 - **Scope**: Only modify files inside `FuzzStar_Backend`. Never touch sibling repositories (e.g., `h:\Community\Backend`).
 - **Root package**: `com.fuzstar.backend`
-- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V24+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
+- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V27+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
 - **JSON library**: Use Jackson 3 (`tools.jackson.databind.json.JsonMapper`). Do not inject Jackson 2 `com.fasterxml.jackson.databind.ObjectMapper`.
 
 ---
@@ -60,7 +60,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 - **PostgreSQL Array / JSONB Columns**: Annotate entities with `@TableName(value = "...", autoResultMap = true)` and use `StringArrayTypeHandler`, `LongArrayTypeHandler`, or `JsonbStringTypeHandler` as appropriate.
 - **ShedLock `@SchedulerLock`**: Every annotated scheduled method **MUST return `void`**, never a primitive (`int`, `boolean`, etc.).
 - **Spring Boot 4.2 `application.yml` Strict Binding**: Never add unverified properties under `ignoreUnknownFields=false` prefixes (e.g., Tomcat multipart part limit is `server.tomcat.max-part-count`, not `spring.servlet.multipart.max-file-count`).
-- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V24`). Always add a new strictly ascending version (`V25__...sql`).
+- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V27`). Always add a new strictly ascending version (`V28__...sql`).
 - **Map Construction**: Avoid `Map.of(...)` with potentially `null` values (e.g., mock entity IDs in unit tests); use `LinkedHashMap`.
 
 ---

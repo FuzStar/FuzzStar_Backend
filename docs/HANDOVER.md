@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **仓库定位** | 兽圈（Furry Fandom）文化社区纯后端服务（聚焦「设子/兽装档案 + 返图关联闭环」） |
 | **根包** | `com.fuzstar.backend` |
-| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V24`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V27`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
 | **JSON 库** | **Jackson 3**（`tools.jackson.databind.json.JsonMapper`）— 禁止注入 Jackson 2 `ObjectMapper` |
 | **工作目录边界** | 仅修改 `FuzzStar_Backend`，**禁止修改兄弟仓库**（如 `h:\Community\Backend`） |
 | **在线文档** | Swagger UI / OpenAPI 3 在 `prod` 默认关闭，仅 `dev` profile 开启 |
@@ -68,6 +68,7 @@ flowchart LR
 | `developer` | 开放平台、开发者应用、API Key、Webhook 投递（SSRF 防护 + 重试）、`/api/open/v1/**` |
 | `ecosystem` | 兽设色卡（`ColorPaletteAndCareService`）、兽装养护日志、参展清单、社团、交换活动、作品溯源、多语言翻译 |
 | `engagement` | 内容警示（CW）、轮播图、投票、表态、合集、留言板、装师目录与 WIP、同好聚会 |
+| `forum` | 论坛套件（版块、版主、主题帖、楼层回帖、行级锁楼层分配、Markdown/HTML 富文本净化、信任等级 TL0–TL4、Wiki、投票、慢速模式、合并/拆分、匿名可溯源、RSS） |
 | `fursona` | 兽设（Fursona）与兽装（Fursuit）核心档案、热点图标注、版本历史、关系网 |
 | `gallery` | 作品发布、草稿/定时发布（ShedLock）、相册、批量导入、合创与兽设/兽装标签关联 |
 | `growth` | 动态等级曲线（`growth_level_configs`）、积分流水、每日签到、展会社区投稿/主办方认领、创作者认证中心 |
@@ -165,6 +166,9 @@ flowchart LR
 | `V22` | RFC 9449 DPoP（`user_session_families.dpop_jkt`）与令牌吊销配置 |
 | `V23` | `pg_trgm` + GIN 索引、约稿展示板、返图认领、社媒绑定、异步导出与热搜快照 |
 | `V24` | 通知聚合字段、`comment_likes`、审核工单抢锁认领、`domain_event_outbox` 与 MQ 动态配置 |
+| `V25` | 受限破冰私信（默认关闭 `feature.dm.enabled=false`、回复/回关解锁、未成年人隔离与举报） |
+| `V26` | 完整论坛套件（版块/版主/主题/楼层/信任等级 TL0–TL4/Wiki/投票/慢速模式/合并拆分/RSS/匿名可溯源） |
+| `V27` | 论坛双模式富文本支持（`content_format`：`HTML` + `MARKDOWN`，`jsoup` 白名单净化） |
 
 ---
 

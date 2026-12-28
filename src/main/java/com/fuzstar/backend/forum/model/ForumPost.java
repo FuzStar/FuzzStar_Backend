@@ -15,6 +15,7 @@ public class ForumPost {
     private Long authorUserId;
     private Boolean isAnonymous;
     private String anonymousAlias;
+    private String contentFormat;
     private String contentMd;
     private String contentHtml;
     private Integer replyToPostNumber;
@@ -41,6 +42,8 @@ public class ForumPost {
     public void setIsAnonymous(Boolean isAnonymous) { this.isAnonymous = isAnonymous; }
     public String getAnonymousAlias() { return anonymousAlias; }
     public void setAnonymousAlias(String anonymousAlias) { this.anonymousAlias = anonymousAlias; }
+    public String getContentFormat() { return contentFormat; }
+    public void setContentFormat(String contentFormat) { this.contentFormat = contentFormat; }
     public String getContentMd() { return contentMd; }
     public void setContentMd(String contentMd) { this.contentMd = contentMd; }
     public String getContentHtml() { return contentHtml; }

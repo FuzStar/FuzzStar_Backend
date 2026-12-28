@@ -19,6 +19,7 @@ import com.fuzstar.backend.growth.service.GrowthAndPointsService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
+import com.fuzstar.backend.ops.metrics.FuzzStarMetrics;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
 import com.fuzstar.backend.social.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +60,8 @@ public class ForumTopicService {
     private NotificationService notificationService;
     @Autowired(required = false)
     private AuditLogService auditLogService;
+    @Autowired(required = false)
+    private FuzzStarMetrics metrics;
 
     public ForumTopicService(ForumTopicMapper topicMapper,
                              ForumPostMapper postMapper,
@@ -86,6 +89,18 @@ public class ForumTopicService {
                                            boolean anonymous, boolean isWiki,
                                            String pollQuestion, List<String> pollOptions,
                                            boolean pollMultiple, OffsetDateTime pollClosesAt) {
+        return createTopic(boardId, authorUserId, title, prefix, contentMd,
+                ForumRichTextSanitizer.FORMAT_MARKDOWN, tags, embeddedRefs, anonymous, isWiki,
+                pollQuestion, pollOptions, pollMultiple, pollClosesAt);
+    }
+
+    @Transactional
+    public Map<String, Object> createTopic(Long boardId, Long authorUserId, String title, String prefix,
+                                           String content, String contentFormat,
+                                           List<String> tags, List<Map<String, Object>> embeddedRefs,
+                                           boolean anonymous, boolean isWiki,
+                                           String pollQuestion, List<String> pollOptions,
+                                           boolean pollMultiple, OffsetDateTime pollClosesAt) {
         boardService.assertForumEnabled();
         penaltyGuard.assertNotMuted(authorUserId);
         ForumBoard board = boardService.requireBoard(boardId);
@@ -98,8 +113,8 @@ public class ForumTopicService {
         int maxTitle = configService.getInt("forum.topic.title_max_length");
         String cleanTitle = cleanAndCheck(title, maxTitle, "title");
         int maxContent = configService.getInt("forum.post.content_max_length");
-        String cleanContent = cleanAndCheck(contentMd, maxContent, "contentMd");
-        assertLinkAllowed(authorUserId, cleanContent);
+        ForumRichTextSanitizer.SanitizedContent sanitized = sanitizePostContent(authorUserId, content, contentFormat, maxContent);
+        String cleanContent = sanitized.rawStored();
 
         String cleanPrefix = prefix == null ? "" : prefix.trim();
         if (!cleanPrefix.isEmpty() && board.getPrefixes() != null && !board.getPrefixes().isEmpty()
@@ -149,8 +164,9 @@ public class ForumTopicService {
         opPost.setAuthorUserId(authorUserId);
         opPost.setIsAnonymous(anonymous);
         opPost.setAnonymousAlias(alias);
-        opPost.setContentMd(cleanContent);
-        opPost.setContentHtml(escapeHtml(cleanContent));
+        opPost.setContentFormat(sanitized.format());
+        opPost.setContentMd(sanitized.rawStored());
+        opPost.setContentHtml(sanitized.safeHtml());
         opPost.setQuoteExcerpt("");
         opPost.setLikeCount(0);
         opPost.setIsWikiEditable(isWiki);
@@ -187,6 +203,7 @@ public class ForumTopicService {
                 .setSql("topic_count = topic_count + 1, post_count = post_count + 1")
                 .set("updated_at", now));
         trustLevelService.recordActivity(authorUserId, 1, 0, 1, 0);
+        if (metrics != null) metrics.incrementForumTopicsCreated();
 
         if (growthService != null) {
             long xp = Math.max(0L, configService.getLong("forum.reward.topic_created_xp"));
@@ -367,9 +384,21 @@ public class ForumTopicService {
         boardService.assertCanModerateBoard(operatorId, operatorRole, topic.getBoardId());
         boardService.requireBoard(targetBoardId);
         Long oldBoardId = topic.getBoardId();
+        int movedPosts = (topic.getReplyCount() == null ? 0 : topic.getReplyCount()) + 1;
+        OffsetDateTime now = OffsetDateTime.now();
         topic.setBoardId(targetBoardId);
-        topic.setUpdatedAt(OffsetDateTime.now());
+        topic.setUpdatedAt(now);
         topicMapper.updateById(topic);
+        if (!Objects.equals(oldBoardId, targetBoardId)) {
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", oldBoardId)
+                    .setSql("topic_count = GREATEST(0, topic_count - 1), post_count = GREATEST(0, post_count - " + movedPosts + ")")
+                    .set("updated_at", now));
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", targetBoardId)
+                    .setSql("topic_count = topic_count + 1, post_count = post_count + " + movedPosts)
+                    .set("updated_at", now));
+        }
         audit("FORUM_TOPIC_MOVED", operatorId, topicId, Map.of("fromBoardId", oldBoardId, "toBoardId", targetBoardId));
         return topic;
     }
@@ -414,8 +443,21 @@ public class ForumTopicService {
         if (Objects.equals(sourceTopicId, targetTopicId)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Cannot merge a topic into itself");
         }
+        // Lock both topics in deterministic ascending ID order to avoid deadlocks
+        Long firstId = sourceTopicId < targetTopicId ? sourceTopicId : targetTopicId;
+        Long secondId = sourceTopicId < targetTopicId ? targetTopicId : sourceTopicId;
+        ForumTopic lockedFirst = topicMapper.selectByIdForUpdate(firstId);
+        ForumTopic lockedSecond = topicMapper.selectByIdForUpdate(secondId);
         ForumTopic source = requireVisibleTopic(sourceTopicId, operatorId, operatorRole);
         ForumTopic target = requireVisibleTopic(targetTopicId, operatorId, operatorRole);
+        if (lockedFirst != null) {
+            if (Objects.equals(firstId, sourceTopicId)) source = lockedFirst;
+            else target = lockedFirst;
+        }
+        if (lockedSecond != null) {
+            if (Objects.equals(secondId, sourceTopicId)) source = lockedSecond;
+            else target = lockedSecond;
+        }
         boardService.assertCanModerateBoard(operatorId, operatorRole, source.getBoardId());
         boardService.assertCanModerateBoard(operatorId, operatorRole, target.getBoardId());
 
@@ -441,6 +483,17 @@ public class ForumTopicService {
         source.setIsSunk(true);
         source.setUpdatedAt(now);
         topicMapper.updateById(source);
+
+        if (!Objects.equals(source.getBoardId(), target.getBoardId()) && !moving.isEmpty()) {
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", source.getBoardId())
+                    .setSql("post_count = GREATEST(0, post_count - " + moving.size() + ")")
+                    .set("updated_at", now));
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", target.getBoardId())
+                    .setSql("post_count = post_count + " + moving.size())
+                    .set("updated_at", now));
+        }
 
         audit("FORUM_TOPIC_MERGED", operatorId, targetTopicId,
                 Map.of("sourceTopicId", sourceTopicId, "movedPosts", moving.size()));
@@ -525,6 +578,7 @@ public class ForumTopicService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "targetType must be TOPIC or POST");
         }
         audit("FORUM_ANONYMOUS_REVEAL", adminId, targetId, Map.of("targetType", type, "realAuthorId", realAuthorId));
+        if (metrics != null) metrics.incrementForumAnonymousRevealed();
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("targetType", type);
         res.put("targetId", targetId);
@@ -603,6 +657,7 @@ public class ForumTopicService {
         m.put("isAnonymous", anon);
         m.put("authorUserId", (anon || deleted) ? null : p.getAuthorUserId());
         m.put("anonymousAlias", (anon && !deleted) ? p.getAnonymousAlias() : "");
+        m.put("contentFormat", p.getContentFormat() == null ? ForumRichTextSanitizer.FORMAT_MARKDOWN : p.getContentFormat());
         m.put("contentMd", deleted ? "[该楼层已被删除]" : p.getContentMd());
         m.put("contentHtml", deleted ? "<p>[该楼层已被删除]</p>" : p.getContentHtml());
         m.put("replyToPostNumber", p.getReplyToPostNumber());
@@ -670,6 +725,38 @@ public class ForumTopicService {
             int minTl = configService.getInt("forum.trust.link_min_level");
             trustLevelService.assertTrustLevel(userId, minTl, "posting external links");
         }
+    }
+
+    ForumRichTextSanitizer.SanitizedContent sanitizePostContent(Long userId, String rawContent,
+                                                                String requestedFormat, int maxLen) {
+        String format = ForumRichTextSanitizer.normalizeFormat(requestedFormat);
+        if (ForumRichTextSanitizer.FORMAT_HTML.equals(format)) {
+            if (!configService.getBoolean("forum.rich_text.enabled")) {
+                throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Rich-text HTML posts are currently disabled");
+            }
+            List<String> allowedHosts = configService.getCsvList("forum.rich_text.allowed_image_hosts");
+            ForumRichTextSanitizer.SanitizedContent result =
+                    ForumRichTextSanitizer.sanitizeHtml(rawContent, maxLen, allowedHosts);
+            if (safety != null && !result.plainText().isBlank()) {
+                ContentSafetyGateway.SafetyCheckResult check = safety.checkText(result.plainText());
+                if (check != null && check.decision() == ContentSafetyGateway.Decision.BLOCK) {
+                    throw new BusinessException(ErrorCode.CONTENT_BLOCKED, check.reason());
+                }
+            }
+            if (result.containsExternalLink()) {
+                int minTl = configService.getInt("forum.trust.link_min_level");
+                trustLevelService.assertTrustLevel(userId, minTl, "posting external links");
+            }
+            return result;
+        }
+        String cleaned = cleanAndCheck(rawContent, maxLen, "contentMd");
+        assertLinkAllowed(userId, cleaned);
+        return new ForumRichTextSanitizer.SanitizedContent(
+                ForumRichTextSanitizer.FORMAT_MARKDOWN,
+                cleaned,
+                escapeHtml(cleaned),
+                cleaned,
+                cleaned.contains("http://") || cleaned.contains("https://"));
     }
 
     private String toJson(Object value) {

@@ -20,6 +20,7 @@ import com.fuzstar.backend.forum.model.ForumTopic;
 import com.fuzstar.backend.forum.model.ForumTopicSubscription;
 import com.fuzstar.backend.growth.service.GrowthAndPointsService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.ops.metrics.FuzzStarMetrics;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
 import com.fuzstar.backend.social.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +60,8 @@ public class ForumPostService {
     private NotificationService notificationService;
     @Autowired(required = false)
     private AuditLogService auditLogService;
+    @Autowired(required = false)
+    private FuzzStarMetrics metrics;
 
     public ForumPostService(ForumPostMapper postMapper,
                             ForumPostRevisionMapper revisionMapper,
@@ -91,6 +94,14 @@ public class ForumPostService {
     @Transactional
     public Map<String, Object> createPost(Long topicId, Long userId, String userRole,
                                           String contentMd, Integer replyToPostNumber, boolean anonymous) {
+        return createPost(topicId, userId, userRole, contentMd,
+                ForumRichTextSanitizer.FORMAT_MARKDOWN, replyToPostNumber, anonymous);
+    }
+
+    @Transactional
+    public Map<String, Object> createPost(Long topicId, Long userId, String userRole,
+                                          String contentMd, String contentFormat,
+                                          Integer replyToPostNumber, boolean anonymous) {
         boardService.assertForumEnabled();
         penaltyGuard.assertNotMuted(userId);
         ForumTopic topic = topicService.requireVisibleTopic(topicId, userId, userRole);
@@ -107,13 +118,13 @@ public class ForumPostService {
             String slowKey = "fs:forum:slow:" + topicId + ":" + userId;
             Boolean acquired = redis.opsForValue().setIfAbsent(slowKey, "1", Duration.ofSeconds(slowSeconds));
             if (Boolean.FALSE.equals(acquired)) {
+                if (metrics != null) metrics.incrementForumSlowModeRejected();
                 throw new BusinessException(ErrorCode.RATE_LIMITED,
                         "Slow mode is active: please wait before replying again");
             }
         }
         int maxContent = configService.getInt("forum.post.content_max_length");
-        String cleanContent = topicService.cleanAndCheck(contentMd, maxContent, "contentMd");
-        topicService.assertLinkAllowed(userId, cleanContent);
+        ForumRichTextSanitizer.SanitizedContent sanitized = topicService.sanitizePostContent(userId, contentMd, contentFormat, maxContent);
 
         String quoteExcerpt = "";
         ForumPost quoted = null;
@@ -122,12 +133,17 @@ public class ForumPostService {
                     .eq(ForumPost::getTopicId, topicId)
                     .eq(ForumPost::getPostNumber, replyToPostNumber)
                     .isNull(ForumPost::getDeletedAt));
-            if (quoted != null && quoted.getContentMd() != null) {
-                quoteExcerpt = quoted.getContentMd().length() > 140
-                        ? quoted.getContentMd().substring(0, 140) : quoted.getContentMd();
+            if (quoted != null) {
+                quoteExcerpt = ForumRichTextSanitizer.extractQuoteExcerpt(
+                        quoted.getContentFormat(), quoted.getContentMd(), 140);
             }
         }
 
+        // Serialize floor-number allocation per topic row to eliminate concurrent duplicate post_number races
+        ForumTopic lockedTopic = topicMapper.selectByIdForUpdate(topicId);
+        if (lockedTopic != null) {
+            topic = lockedTopic;
+        }
         int nextPostNum = (topic.getLastPostNumber() == null ? 1 : topic.getLastPostNumber()) + 1;
         OffsetDateTime now = OffsetDateTime.now();
         String alias = anonymous ? topicService.buildAnonymousAlias(userId) : "";
@@ -138,8 +154,9 @@ public class ForumPostService {
         post.setAuthorUserId(userId);
         post.setIsAnonymous(anonymous);
         post.setAnonymousAlias(alias);
-        post.setContentMd(cleanContent);
-        post.setContentHtml(ForumTopicService.escapeHtml(cleanContent));
+        post.setContentFormat(sanitized.format());
+        post.setContentMd(sanitized.rawStored());
+        post.setContentHtml(sanitized.safeHtml());
         post.setReplyToPostNumber(replyToPostNumber);
         post.setQuoteExcerpt(quoteExcerpt);
         post.setLikeCount(0);
@@ -165,6 +182,7 @@ public class ForumPostService {
                 .setSql("post_count = post_count + 1")
                 .set("updated_at", now));
         trustLevelService.recordActivity(userId, 0, 0, 1, 0);
+        if (metrics != null) metrics.incrementForumPostsCreated();
 
         if (growthService != null) {
             long xp = Math.max(0L, configService.getLong("forum.reward.post_created_xp"));
@@ -230,6 +248,12 @@ public class ForumPostService {
     @Transactional
     public Map<String, Object> editPost(Long postId, Long editorId, String editorRole,
                                         String newContentMd, String editReason) {
+        return editPost(postId, editorId, editorRole, newContentMd, null, editReason);
+    }
+
+    @Transactional
+    public Map<String, Object> editPost(Long postId, Long editorId, String editorRole,
+                                        String newContentMd, String contentFormat, String editReason) {
         ForumPost post = postMapper.selectById(postId);
         if (post == null || post.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Forum post not found");
@@ -253,8 +277,10 @@ public class ForumPostService {
             }
         }
         int maxContent = configService.getInt("forum.post.content_max_length");
-        String cleanContent = topicService.cleanAndCheck(newContentMd, maxContent, "contentMd");
-        topicService.assertLinkAllowed(editorId, cleanContent);
+        String effectiveFormat = (contentFormat == null || contentFormat.isBlank())
+                ? post.getContentFormat() : contentFormat;
+        ForumRichTextSanitizer.SanitizedContent sanitized =
+                topicService.sanitizePostContent(editorId, newContentMd, effectiveFormat, maxContent);
 
         int nextRev = (post.getEditCount() == null ? 0 : post.getEditCount()) + 1;
         OffsetDateTime now = OffsetDateTime.now();
@@ -263,13 +289,14 @@ public class ForumPostService {
         rev.setRevisionNumber(nextRev);
         rev.setEditorUserId(editorId);
         rev.setPreviousContentMd(post.getContentMd());
-        rev.setNewContentMd(cleanContent);
+        rev.setNewContentMd(sanitized.rawStored());
         rev.setEditReason(editReason == null ? "" : editReason.trim());
         rev.setCreatedAt(now);
         revisionMapper.insert(rev);
 
-        post.setContentMd(cleanContent);
-        post.setContentHtml(ForumTopicService.escapeHtml(cleanContent));
+        post.setContentFormat(sanitized.format());
+        post.setContentMd(sanitized.rawStored());
+        post.setContentHtml(sanitized.safeHtml());
         post.setEditCount(nextRev);
         post.setLastEditedBy(editorId);
         post.setLastEditedAt(now);

@@ -16,6 +16,7 @@ public class ForumDraft {
     private Long topicId;
     private String title;
     private String prefix;
+    private String contentFormat;
     private String contentMd;
     private OffsetDateTime updatedAt;
 
@@ -33,6 +34,8 @@ public class ForumDraft {
     public void setTitle(String title) { this.title = title; }
     public String getPrefix() { return prefix; }
     public void setPrefix(String prefix) { this.prefix = prefix; }
+    public String getContentFormat() { return contentFormat; }
+    public void setContentFormat(String contentFormat) { this.contentFormat = contentFormat; }
     public String getContentMd() { return contentMd; }
     public void setContentMd(String contentMd) { this.contentMd = contentMd; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }

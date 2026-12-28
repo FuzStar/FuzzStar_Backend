@@ -18,6 +18,10 @@ public class FuzzStarMetrics {
     private final Counter dpopRejected;
     private final Counter authLoginSuccess;
     private final Counter authLoginFailure;
+    private final Counter forumTopicsCreated;
+    private final Counter forumPostsCreated;
+    private final Counter forumSlowModeRejected;
+    private final Counter forumAnonymousRevealed;
 
     public FuzzStarMetrics(MeterRegistry registry) {
         this.openApiRequests = Counter.builder("fuzzstar_open_api_requests_total")
@@ -49,6 +53,18 @@ public class FuzzStarMetrics {
                 .tag("outcome", "failure")
                 .description("Total failed login attempts")
                 .register(registry);
+        this.forumTopicsCreated = Counter.builder("fuzzstar_forum_topics_created_total")
+                .description("Total forum topics created")
+                .register(registry);
+        this.forumPostsCreated = Counter.builder("fuzzstar_forum_posts_created_total")
+                .description("Total forum reply posts created")
+                .register(registry);
+        this.forumSlowModeRejected = Counter.builder("fuzzstar_forum_slow_mode_rejected_total")
+                .description("Total forum replies rejected by slow-mode limiter")
+                .register(registry);
+        this.forumAnonymousRevealed = Counter.builder("fuzzstar_forum_anonymous_revealed_total")
+                .description("Total admin/moderator reveals of anonymous forum authors")
+                .register(registry);
     }
 
     public void incrementOpenApiRequests() { openApiRequests.increment(); }
@@ -60,4 +76,8 @@ public class FuzzStarMetrics {
     public void incrementDpopRejected() { dpopRejected.increment(); }
     public void incrementAuthLoginSuccess() { authLoginSuccess.increment(); }
     public void incrementAuthLoginFailure() { authLoginFailure.increment(); }
+    public void incrementForumTopicsCreated() { forumTopicsCreated.increment(); }
+    public void incrementForumPostsCreated() { forumPostsCreated.increment(); }
+    public void incrementForumSlowModeRejected() { forumSlowModeRejected.increment(); }
+    public void incrementForumAnonymousRevealed() { forumAnonymousRevealed.increment(); }
 }

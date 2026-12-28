@@ -110,7 +110,7 @@ public class ForumController {
                                                         @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(topicService.createTopic(
                 req.boardId(), principal.userId(), req.title(), req.prefix(), req.contentMd(),
-                req.tags(), req.embeddedRefs(), Boolean.TRUE.equals(req.anonymous()),
+                req.contentFormat(), req.tags(), req.embeddedRefs(), Boolean.TRUE.equals(req.anonymous()),
                 Boolean.TRUE.equals(req.isWiki()), req.pollQuestion(), req.pollOptions(),
                 Boolean.TRUE.equals(req.pollMultiple()), req.pollClosesAt()));
     }
@@ -144,7 +144,7 @@ public class ForumController {
                                                        @Valid @RequestBody CreatePostRequest req,
                                                        @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(postService.createPost(topicId, principal.userId(), principal.role(),
-                req.contentMd(), req.replyToPostNumber(), Boolean.TRUE.equals(req.anonymous())));
+                req.contentMd(), req.contentFormat(), req.replyToPostNumber(), Boolean.TRUE.equals(req.anonymous())));
     }
 
     @PutMapping("/posts/{postId}")
@@ -154,7 +154,7 @@ public class ForumController {
                                                      @Valid @RequestBody EditPostRequest req,
                                                      @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(postService.editPost(postId, principal.userId(), principal.role(),
-                req.contentMd(), req.editReason()));
+                req.contentMd(), req.contentFormat(), req.editReason()));
     }
 
     @GetMapping("/posts/{postId}/revisions")
@@ -252,7 +252,7 @@ public class ForumController {
     public ApiResponse<ForumDraft> saveDraft(@Valid @RequestBody DraftRequest req,
                                              @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(engagementService.saveDraft(principal.userId(), req.draftKey(),
-                req.boardId(), req.topicId(), req.title(), req.prefix(), req.contentMd()));
+                req.boardId(), req.topicId(), req.title(), req.prefix(), req.contentFormat(), req.contentMd()));
     }
 
     @GetMapping("/drafts")
@@ -391,6 +391,7 @@ public class ForumController {
             @NotBlank @Size(max = 200) String title,
             @Size(max = 32) String prefix,
             @NotBlank @Size(max = 20000) String contentMd,
+            @Size(max = 16) String contentFormat,
             @Size(max = 8) List<@Size(max = 32) String> tags,
             @Size(max = 6) List<Map<String, Object>> embeddedRefs,
             Boolean anonymous,
@@ -403,12 +404,14 @@ public class ForumController {
 
     public record CreatePostRequest(
             @NotBlank @Size(max = 20000) String contentMd,
+            @Size(max = 16) String contentFormat,
             Integer replyToPostNumber,
             Boolean anonymous
     ) {}
 
     public record EditPostRequest(
             @NotBlank @Size(max = 20000) String contentMd,
+            @Size(max = 16) String contentFormat,
             @Size(max = 200) String editReason
     ) {}
 
@@ -425,6 +428,7 @@ public class ForumController {
             Long topicId,
             @Size(max = 200) String title,
             @Size(max = 32) String prefix,
+            @Size(max = 16) String contentFormat,
             @Size(max = 20000) String contentMd
     ) {}
 

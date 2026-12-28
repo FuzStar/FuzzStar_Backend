@@ -183,6 +183,14 @@ public class ForumEngagementService {
     @Transactional
     public ForumDraft saveDraft(Long userId, String draftKey, Long boardId, Long topicId,
                                 String title, String prefix, String contentMd) {
+        return saveDraft(userId, draftKey, boardId, topicId, title, prefix,
+                ForumRichTextSanitizer.FORMAT_MARKDOWN, contentMd);
+    }
+
+    @Transactional
+    public ForumDraft saveDraft(Long userId, String draftKey, Long boardId, Long topicId,
+                                String title, String prefix, String contentFormat, String contentMd) {
+        String normFormat = ForumRichTextSanitizer.normalizeFormat(contentFormat);
         String key = (draftKey == null || draftKey.isBlank()) ? "default" : draftKey.trim();
         ForumDraft existing = draftMapper.selectOne(new LambdaQueryWrapper<ForumDraft>()
                 .eq(ForumDraft::getUserId, userId)
@@ -193,6 +201,7 @@ public class ForumEngagementService {
             existing.setTopicId(topicId);
             existing.setTitle(title == null ? "" : title.trim());
             existing.setPrefix(prefix == null ? "" : prefix.trim());
+            existing.setContentFormat(normFormat);
             existing.setContentMd(contentMd == null ? "" : contentMd);
             existing.setUpdatedAt(now);
             draftMapper.updateById(existing);
@@ -211,6 +220,7 @@ public class ForumEngagementService {
         d.setTopicId(topicId);
         d.setTitle(title == null ? "" : title.trim());
         d.setPrefix(prefix == null ? "" : prefix.trim());
+        d.setContentFormat(normFormat);
         d.setContentMd(contentMd == null ? "" : contentMd);
         d.setUpdatedAt(now);
         draftMapper.insert(d);

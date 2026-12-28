@@ -25,7 +25,7 @@ docker compose up -d
 # 2. 运行自动化测试
 mvn clean test
 
-# 3. 启动服务（自动执行 Flyway V1~V24 迁移；dev profile 默认开启 Swagger UI）
+# 3. 启动服务（自动执行 Flyway V1~V27 迁移；dev profile 默认开启 Swagger UI）
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 

@@ -1095,6 +1095,15 @@ class FuzzStarCiIntegrationTest {
 
         var rss = topicSvc.buildRssXml("general");
         assertThat(rss).contains("CI Forum Topic " + s);
+
+        // V27 rich-text HTML sanitization & draft persistence
+        assertThat(configService.getBoolean("forum.rich_text.enabled")).isTrue();
+        var richReply = postSvc.createPost(topicId, replier.getId(), "USER",
+                "<p><strong>Rich</strong> reply</p><script>alert(1)</script>", "HTML", 1, false);
+        assertThat(richReply.get("contentFormat")).isEqualTo("HTML");
+        assertThat(String.valueOf(richReply.get("contentHtml")))
+                .contains("<strong>Rich</strong>")
+                .doesNotContain("<script");
     }
 
     private User insertCiUser(String username, OffsetDateTime now) {
