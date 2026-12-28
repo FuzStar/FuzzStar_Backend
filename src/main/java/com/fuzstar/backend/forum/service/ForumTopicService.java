@@ -6,6 +6,8 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.convention.mapper.ConventionMapper;
+import com.fuzstar.backend.convention.model.Convention;
 import com.fuzstar.backend.forum.mapper.ForumBoardMapper;
 import com.fuzstar.backend.forum.mapper.ForumPollMapper;
 import com.fuzstar.backend.forum.mapper.ForumPostMapper;
@@ -15,6 +17,14 @@ import com.fuzstar.backend.forum.model.ForumBoardSubscription;
 import com.fuzstar.backend.forum.model.ForumPoll;
 import com.fuzstar.backend.forum.model.ForumPost;
 import com.fuzstar.backend.forum.model.ForumTopic;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.mapper.FursuitMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.fursona.model.Fursuit;
+import com.fuzstar.backend.gallery.mapper.AlbumMapper;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.gallery.model.Album;
+import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.growth.service.GrowthAndPointsService;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
@@ -62,6 +72,28 @@ public class ForumTopicService {
     private AuditLogService auditLogService;
     @Autowired(required = false)
     private FuzzStarMetrics metrics;
+    @Autowired(required = false)
+    private FursonaMapper fursonaMapper;
+    @Autowired(required = false)
+    private FursuitMapper fursuitMapper;
+    @Autowired(required = false)
+    private ConventionMapper conventionMapper;
+    @Autowired(required = false)
+    private ArtworkMapper artworkMapper;
+    @Autowired(required = false)
+    private AlbumMapper albumMapper;
+
+    public void setEmbedMappers(FursonaMapper fursonaMapper,
+                                FursuitMapper fursuitMapper,
+                                ConventionMapper conventionMapper,
+                                ArtworkMapper artworkMapper,
+                                AlbumMapper albumMapper) {
+        this.fursonaMapper = fursonaMapper;
+        this.fursuitMapper = fursuitMapper;
+        this.conventionMapper = conventionMapper;
+        this.artworkMapper = artworkMapper;
+        this.albumMapper = albumMapper;
+    }
 
     public ForumTopicService(ForumTopicMapper topicMapper,
                              ForumPostMapper postMapper,
@@ -127,7 +159,7 @@ public class ForumTopicService {
         if (isWiki && !Boolean.TRUE.equals(board.getAllowWiki())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Wiki topics are disabled in this board");
         }
-        String refsJson = validateAndSerializeEmbeds(embeddedRefs);
+        String refsJson = validateAndSerializeEmbeds(embeddedRefs, authorUserId);
         String alias = anonymous ? buildAnonymousAlias(authorUserId) : "";
         OffsetDateTime now = OffsetDateTime.now();
 
@@ -506,7 +538,8 @@ public class ForumTopicService {
         if (postIds == null || postIds.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "postIds must not be empty");
         }
-        ForumTopic source = requireVisibleTopic(sourceTopicId, operatorId, operatorRole);
+        ForumTopic lockedSource = topicMapper.selectByIdForUpdate(sourceTopicId);
+        ForumTopic source = lockedSource != null ? lockedSource : requireVisibleTopic(sourceTopicId, operatorId, operatorRole);
         boardService.assertCanModerateBoard(operatorId, operatorRole, source.getBoardId());
         boardService.requireBoard(targetBoardId);
         int maxTitle = configService.getInt("forum.topic.title_max_length");
@@ -555,9 +588,29 @@ public class ForumTopicService {
             p.setUpdatedAt(now);
             postMapper.updateById(p);
         }
+        int movedCount = selected.size();
+        topicMapper.update(null, new UpdateWrapper<ForumTopic>()
+                .eq("id", sourceTopicId)
+                .setSql("reply_count = GREATEST(0, reply_count - " + movedCount + ")")
+                .set("updated_at", now));
+        if (!Objects.equals(source.getBoardId(), targetBoardId)) {
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", source.getBoardId())
+                    .setSql("post_count = GREATEST(0, post_count - " + movedCount + ")")
+                    .set("updated_at", now));
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", targetBoardId)
+                    .setSql("topic_count = topic_count + 1, post_count = post_count + " + movedCount)
+                    .set("updated_at", now));
+        } else {
+            boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                    .eq("id", targetBoardId)
+                    .setSql("topic_count = topic_count + 1")
+                    .set("updated_at", now));
+        }
         audit("FORUM_TOPIC_SPLIT", operatorId, newTopic.getId(),
-                Map.of("sourceTopicId", sourceTopicId, "movedPosts", selected.size()));
-        return Map.of("sourceTopicId", sourceTopicId, "newTopicId", newTopic.getId(), "movedPosts", selected.size());
+                Map.of("sourceTopicId", sourceTopicId, "movedPosts", movedCount));
+        return Map.of("sourceTopicId", sourceTopicId, "newTopicId", newTopic.getId(), "movedPosts", movedCount);
     }
 
     public Map<String, Object> revealAnonymousAuthor(String targetType, Long targetId, Long adminId) {
@@ -671,7 +724,7 @@ public class ForumTopicService {
         return m;
     }
 
-    private String validateAndSerializeEmbeds(List<Map<String, Object>> refs) {
+    private String validateAndSerializeEmbeds(List<Map<String, Object>> refs, Long authorUserId) {
         if (refs == null || refs.isEmpty()) {
             return "[]";
         }
@@ -681,19 +734,86 @@ public class ForumTopicService {
         List<Map<String, Object>> clean = new ArrayList<>();
         for (Map<String, Object> ref : refs) {
             String type = ref.get("type") == null ? "" : String.valueOf(ref.get("type")).trim().toUpperCase(Locale.ROOT);
-            Object id = ref.get("id");
-            if (!EMBED_TYPES.contains(type) || id == null || String.valueOf(id).isBlank()) {
+            Object rawId = ref.get("id");
+            if (!EMBED_TYPES.contains(type) || rawId == null || String.valueOf(rawId).isBlank()) {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid embedded reference card");
             }
+            Long targetId;
+            try {
+                targetId = Long.parseLong(String.valueOf(rawId).trim());
+            } catch (NumberFormatException e) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Embedded reference id must be numeric");
+            }
+            if (targetId <= 0) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Embedded reference id must be positive");
+            }
+            validateEmbedTarget(type, targetId, authorUserId);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("type", type);
-            item.put("id", String.valueOf(id));
+            item.put("id", String.valueOf(targetId));
             if (ref.get("label") != null) {
                 item.put("label", String.valueOf(ref.get("label")).trim());
             }
             clean.add(item);
         }
         return toJson(clean);
+    }
+
+    private void validateEmbedTarget(String type, Long targetId, Long authorUserId) {
+        switch (type) {
+            case "FURSONA" -> {
+                if (fursonaMapper == null) return;
+                Fursona f = fursonaMapper.selectById(targetId);
+                if (f == null || f.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded fursona not found");
+                }
+                if (!"PUBLIC".equalsIgnoreCase(f.getVisibility()) && !Objects.equals(f.getOwnerUserId(), authorUserId)) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded fursona is not publicly visible");
+                }
+            }
+            case "FURSUIT" -> {
+                if (fursuitMapper == null) return;
+                Fursuit s = fursuitMapper.selectById(targetId);
+                if (s == null || s.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded fursuit not found");
+                }
+                if (!"PUBLIC".equalsIgnoreCase(s.getVisibility()) && !Objects.equals(s.getOwnerUserId(), authorUserId)) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded fursuit is not publicly visible");
+                }
+            }
+            case "CONVENTION" -> {
+                if (conventionMapper == null) return;
+                Convention c = conventionMapper.selectById(targetId);
+                if (c == null || !"PUBLISHED".equalsIgnoreCase(c.getStatus())) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded convention not found");
+                }
+            }
+            case "ARTWORK" -> {
+                if (artworkMapper == null) return;
+                Artwork a = artworkMapper.selectById(targetId);
+                if (a == null || a.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded artwork not found");
+                }
+                boolean isOwner = Objects.equals(a.getAuthorUserId(), authorUserId);
+                boolean publiclyVisible = "PUBLIC".equalsIgnoreCase(a.getVisibility())
+                        && "APPROVED".equalsIgnoreCase(a.getModerationStatus())
+                        && (a.getPublishStatus() == null || "PUBLISHED".equalsIgnoreCase(a.getPublishStatus()));
+                if (!publiclyVisible && !isOwner) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded artwork is not publicly visible");
+                }
+            }
+            case "ALBUM" -> {
+                if (albumMapper == null) return;
+                Album al = albumMapper.selectById(targetId);
+                if (al == null || al.getDeletedAt() != null) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded album not found");
+                }
+                if (!"PUBLIC".equalsIgnoreCase(al.getVisibility()) && !Objects.equals(al.getOwnerUserId(), authorUserId)) {
+                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded album is not publicly visible");
+                }
+            }
+            default -> throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported embedded reference type");
+        }
     }
 
     String buildAnonymousAlias(Long userId) {
@@ -751,12 +871,8 @@ public class ForumTopicService {
         }
         String cleaned = cleanAndCheck(rawContent, maxLen, "contentMd");
         assertLinkAllowed(userId, cleaned);
-        return new ForumRichTextSanitizer.SanitizedContent(
-                ForumRichTextSanitizer.FORMAT_MARKDOWN,
-                cleaned,
-                escapeHtml(cleaned),
-                cleaned,
-                cleaned.contains("http://") || cleaned.contains("https://"));
+        List<String> allowedHosts = configService.getCsvList("forum.rich_text.allowed_image_hosts");
+        return ForumRichTextSanitizer.renderMarkdownToSafeHtml(cleaned, maxLen, allowedHosts);
     }
 
     private String toJson(Object value) {

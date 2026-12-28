@@ -1058,11 +1058,36 @@ class FuzzStarCiIntegrationTest {
         var postSvc = context.getBean(com.fuzstar.backend.forum.service.ForumPostService.class);
         var engSvc = context.getBean(com.fuzstar.backend.forum.service.ForumEngagementService.class);
 
+        var fursonaMapper = context.getBean(com.fuzstar.backend.fursona.mapper.FursonaMapper.class);
+        var ciSona = new com.fuzstar.backend.fursona.model.Fursona();
+        ciSona.setOwnerUserId(op.getId());
+        ciSona.setName("CI Sona " + s);
+        ciSona.setSpecies("Fox");
+        ciSona.setTags(List.of());
+        ciSona.setVisibility("PUBLIC");
+        ciSona.setWatermarkPolicy("NONE");
+        ciSona.setCurrentVersion(1);
+        ciSona.setCreatedAt(now);
+        ciSona.setUpdatedAt(now);
+        fursonaMapper.insert(ciSona);
+
         var board = boardSvc.getBoardBySlug("general");
+        assertThatThrownBy(() -> topicSvc.createTopic(
+                board.getId(), op.getId(), "Bad Embed " + s, "讨论", "OP body",
+                List.of(), List.of(Map.of("type", "FURSONA", "id", "999999999999")),
+                false, false, null, null, false, null))
+                .isInstanceOf(com.fuzstar.backend.common.exception.BusinessException.class)
+                .extracting("errorCode").isEqualTo(com.fuzstar.backend.common.api.ErrorCode.NOT_FOUND);
+
         var created = topicSvc.createTopic(
-                board.getId(), op.getId(), "CI Forum Topic " + s, "讨论", "OP body",
-                List.of("ci", "forum"), List.of(Map.of("type", "FURSONA", "id", "123")),
+                board.getId(), op.getId(), "CI Forum Topic " + s, "讨论", "OP **bold** ~~strike~~ body",
+                List.of("ci", "forum"), List.of(Map.of("type", "FURSONA", "id", String.valueOf(ciSona.getId()))),
                 true, true, "Pick one", List.of("A", "B"), false, null);
+        @SuppressWarnings("unchecked")
+        var firstPostMap = (Map<String, Object>) created.get("firstPost");
+        assertThat(String.valueOf(firstPostMap.get("contentHtml")))
+                .contains("<strong>bold</strong>")
+                .contains("<del>strike</del>");
         @SuppressWarnings("unchecked")
         var topicMap = (Map<String, Object>) created.get("topic");
         Long topicId = (Long) topicMap.get("id");

@@ -2,6 +2,12 @@ package com.fuzstar.backend.forum.service;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import org.commonmark.Extension;
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
+import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.node.Node;
+import org.commonmark.parser.Parser;
+import org.commonmark.renderer.html.HtmlRenderer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -49,6 +55,18 @@ public final class ForumRichTextSanitizer {
     private static final Document.OutputSettings OUTPUT_SETTINGS = new Document.OutputSettings()
             .prettyPrint(false);
 
+    private static final List<Extension> MARKDOWN_EXTENSIONS = List.of(
+            TablesExtension.create(),
+            StrikethroughExtension.create()
+    );
+    private static final Parser MARKDOWN_PARSER = Parser.builder()
+            .extensions(MARKDOWN_EXTENSIONS)
+            .build();
+    private static final HtmlRenderer MARKDOWN_RENDERER = HtmlRenderer.builder()
+            .extensions(MARKDOWN_EXTENSIONS)
+            .escapeHtml(true)
+            .build();
+
     private ForumRichTextSanitizer() {
     }
 
@@ -77,7 +95,30 @@ public final class ForumRichTextSanitizer {
         if (input.length() > maxLength) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "content exceeds maximum length");
         }
-        String cleaned = Jsoup.clean(input, "", RICH_TEXT_SAFELIST, OUTPUT_SETTINGS);
+        return sanitizeFragment(FORMAT_HTML, input, input, allowedImageHosts, true);
+    }
+
+    /**
+     * Renders CommonMark (+ GFM tables &amp; strikethrough) to HTML with raw HTML escaped,
+     * then runs the rendered HTML through the strict jsoup safelist sanitizer.
+     */
+    public static SanitizedContent renderMarkdownToSafeHtml(String rawMarkdown, int maxLength,
+                                                            List<String> allowedImageHosts) {
+        String input = rawMarkdown == null ? "" : rawMarkdown.trim();
+        if (input.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "content is required");
+        }
+        if (input.length() > maxLength) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "content exceeds maximum length");
+        }
+        Node document = MARKDOWN_PARSER.parse(input);
+        String rendered = MARKDOWN_RENDERER.render(document);
+        return sanitizeFragment(FORMAT_MARKDOWN, input, rendered, allowedImageHosts, false);
+    }
+
+    private static SanitizedContent sanitizeFragment(String format, String rawStored, String htmlCandidate,
+                                                     List<String> allowedImageHosts, boolean rejectEmpty) {
+        String cleaned = Jsoup.clean(htmlCandidate, "", RICH_TEXT_SAFELIST, OUTPUT_SETTINGS);
         Document doc = Jsoup.parseBodyFragment(cleaned);
         doc.outputSettings(OUTPUT_SETTINGS);
 
@@ -128,14 +169,17 @@ public final class ForumRichTextSanitizer {
         }
 
         String plainText = doc.body().text().trim();
-        if (plainText.isEmpty() && !hasImage) {
+        if (rejectEmpty && plainText.isEmpty() && !hasImage) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "content must not be empty");
         }
         String finalHtml = doc.body().html();
         if (!hasExternalLink && (plainText.contains("http://") || plainText.contains("https://"))) {
             hasExternalLink = true;
         }
-        return new SanitizedContent(FORMAT_HTML, finalHtml, finalHtml, plainText, hasExternalLink);
+        if (FORMAT_MARKDOWN.equals(format) && (rawStored.contains("http://") || rawStored.contains("https://"))) {
+            hasExternalLink = true;
+        }
+        return new SanitizedContent(format, rawStored, finalHtml, plainText, hasExternalLink);
     }
 
     public static String extractQuoteExcerpt(String contentFormat, String content, int maxChars) {

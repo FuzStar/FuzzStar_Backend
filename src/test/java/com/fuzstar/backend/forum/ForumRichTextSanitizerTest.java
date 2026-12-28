@@ -71,4 +71,30 @@ class ForumRichTextSanitizerTest {
         String excerpt = ForumRichTextSanitizer.extractQuoteExcerpt("HTML", "<p><strong>Hi</strong> there!</p>", 140);
         assertThat(excerpt).isEqualTo("Hi there!");
     }
+
+    @Test
+    void renderMarkdownToSafeHtmlShouldRenderGfmAndEscapeRawHtml() {
+        String md = "# Title\n\n"
+                + "**Bold** ~~old~~ [Guide](https://example.com) and <script>alert(1)</script>\n\n"
+                + "| Part | Cost |\n| --- | --- |\n| Head | 100 |\n\n"
+                + "![pic](https://cdn.fuzstar.org/a.webp) ![bad](https://evil.org/b.webp)";
+
+        ForumRichTextSanitizer.SanitizedContent result =
+                ForumRichTextSanitizer.renderMarkdownToSafeHtml(md, 20000, List.of("fuzstar.org"));
+
+        assertThat(result.format()).isEqualTo("MARKDOWN");
+        assertThat(result.rawStored()).isEqualTo(md.trim());
+        assertThat(result.safeHtml())
+                .contains("<h1>Title</h1>")
+                .contains("<strong>Bold</strong>")
+                .contains("<del>old</del>")
+                .contains("<table>")
+                .contains("target=\"_blank\"")
+                .contains("rel=\"noopener noreferrer nofollow\"")
+                .contains("cdn.fuzstar.org/a.webp")
+                .contains("loading=\"lazy\"")
+                .doesNotContain("evil.org")
+                .doesNotContain("<script>");
+        assertThat(result.containsExternalLink()).isTrue();
+    }
 }

@@ -3,9 +3,16 @@ package com.fuzstar.backend.forum;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.convention.mapper.ConventionMapper;
+import com.fuzstar.backend.convention.model.Convention;
 import com.fuzstar.backend.forum.mapper.*;
 import com.fuzstar.backend.forum.model.*;
 import com.fuzstar.backend.forum.service.*;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.mapper.FursuitMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.gallery.mapper.AlbumMapper;
+import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +48,11 @@ class V26ForumSuiteTest {
     private ForumPollMapper pollMapper;
     private ForumPollVoteMapper pollVoteMapper;
     private ForumUserTrustLevelMapper trustMapper;
+    private FursonaMapper fursonaMapper;
+    private FursuitMapper fursuitMapper;
+    private ConventionMapper conventionMapper;
+    private ArtworkMapper artworkMapper;
+    private AlbumMapper albumMapper;
     private DynamicConfigService config;
     private PenaltyGuardService penaltyGuard;
     private StringRedisTemplate redis;
@@ -100,6 +112,12 @@ class V26ForumSuiteTest {
         boardService = new ForumBoardService(boardMapper, modMapper, boardSubMapper, config);
         topicService = new ForumTopicService(topicMapper, postMapper, boardMapper, pollMapper,
                 boardService, trustService, config, penaltyGuard, jsonMapper);
+        fursonaMapper = mock(FursonaMapper.class);
+        fursuitMapper = mock(FursuitMapper.class);
+        conventionMapper = mock(ConventionMapper.class);
+        artworkMapper = mock(ArtworkMapper.class);
+        albumMapper = mock(AlbumMapper.class);
+        topicService.setEmbedMappers(fursonaMapper, fursuitMapper, conventionMapper, artworkMapper, albumMapper);
         postService = new ForumPostService(postMapper, revisionMapper, likeMapper, reactionMapper,
                 topicMapper, boardMapper, topicSubMapper, topicService, boardService,
                 trustService, config, penaltyGuard, redis);
@@ -135,6 +153,12 @@ class V26ForumSuiteTest {
             ((ForumPoll) inv.getArgument(0)).setId(idGen.incrementAndGet());
             return 1;
         }).when(pollMapper).insert(any(ForumPoll.class));
+
+        Fursona publicSona = new Fursona();
+        publicSona.setId(99L);
+        publicSona.setOwnerUserId(42L);
+        publicSona.setVisibility("PUBLIC");
+        when(fursonaMapper.selectById(99L)).thenReturn(publicSona);
 
         Map<String, Object> created = topicService.createTopic(
                 1L, 42L, "Test Anon Topic", "闲聊", "Hello furry world!",
@@ -298,5 +322,90 @@ class V26ForumSuiteTest {
         Map<String, Object> split = topicService.splitTopic(20L, List.of(101L, 102L), 1L, "Split Topic", 1L, "ADMIN");
         assertThat(split.get("newTopicId")).isEqualTo(30L);
         assertThat(split.get("movedPosts")).isEqualTo(2);
+    }
+
+    @Test
+    void embedValidationShouldRejectMissingDeletedAndPrivateTargets() {
+        ForumBoard board = new ForumBoard();
+        board.setId(1L);
+        board.setMinTrustLevel(0);
+        board.setIsArchived(false);
+        board.setPrefixes(List.of());
+        when(boardMapper.selectById(1L)).thenReturn(board);
+
+        // Non-numeric ID
+        assertThatThrownBy(() -> topicService.createTopic(
+                1L, 42L, "Bad ID", "", "body",
+                List.of(), List.of(Map.of("type", "FURSONA", "id", "abc")),
+                false, false, null, null, false, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        // Nonexistent target
+        when(fursonaMapper.selectById(404L)).thenReturn(null);
+        assertThatThrownBy(() -> topicService.createTopic(
+                1L, 42L, "Missing", "", "body",
+                List.of(), List.of(Map.of("type", "FURSONA", "id", "404")),
+                false, false, null, null, false, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+
+        // Private target owned by another user
+        Fursona privateSona = new Fursona();
+        privateSona.setId(77L);
+        privateSona.setOwnerUserId(999L);
+        privateSona.setVisibility("PRIVATE");
+        when(fursonaMapper.selectById(77L)).thenReturn(privateSona);
+        assertThatThrownBy(() -> topicService.createTopic(
+                1L, 42L, "Private", "", "body",
+                List.of(), List.of(Map.of("type", "FURSONA", "id", "77")),
+                false, false, null, null, false, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
+        // Unpublished convention
+        Convention draftCon = new Convention();
+        draftCon.setId(88L);
+        draftCon.setStatus("DRAFT");
+        when(conventionMapper.selectById(88L)).thenReturn(draftCon);
+        assertThatThrownBy(() -> topicService.createTopic(
+                1L, 42L, "DraftCon", "", "body",
+                List.of(), List.of(Map.of("type", "CONVENTION", "id", "88")),
+                false, false, null, null, false, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void deletePostAndSplitTopicShouldSyncBoardAndTopicCounts() {
+        ForumBoard board1 = new ForumBoard(); board1.setId(1L);
+        ForumBoard board2 = new ForumBoard(); board2.setId(2L);
+        when(boardMapper.selectById(1L)).thenReturn(board1);
+        when(boardMapper.selectById(2L)).thenReturn(board2);
+
+        ForumTopic topic = new ForumTopic();
+        topic.setId(50L); topic.setBoardId(1L); topic.setAuthorUserId(10L);
+        topic.setModerationStatus("APPROVED"); topic.setReplyCount(3);
+        when(topicMapper.selectById(50L)).thenReturn(topic);
+
+        ForumPost reply = new ForumPost();
+        reply.setId(201L); reply.setTopicId(50L); reply.setPostNumber(2); reply.setAuthorUserId(10L);
+        when(postMapper.selectById(201L)).thenReturn(reply);
+
+        postService.deletePost(201L, 10L, "USER");
+        verify(topicMapper, atLeastOnce()).update(isNull(), any());
+        verify(boardMapper, atLeastOnce()).update(isNull(), any());
+
+        clearInvocations(topicMapper, boardMapper);
+        ForumPost p2 = new ForumPost(); p2.setId(202L); p2.setTopicId(50L); p2.setPostNumber(3); p2.setAuthorUserId(10L);
+        when(postMapper.selectList(any())).thenReturn(List.of(p2));
+        doAnswer(inv -> {
+            ((ForumTopic) inv.getArgument(0)).setId(60L);
+            return 1;
+        }).when(topicMapper).insert(any(ForumTopic.class));
+
+        topicService.splitTopic(50L, List.of(202L), 2L, "Cross-board Split", 1L, "ADMIN");
+        verify(topicMapper, times(1)).update(isNull(), any());
+        verify(boardMapper, times(2)).update(isNull(), any());
     }
 }

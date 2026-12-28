@@ -331,6 +331,16 @@ public class ForumPostService {
         post.setDeletedAt(now);
         post.setUpdatedAt(now);
         postMapper.updateById(post);
+        if (post.getPostNumber() != null && post.getPostNumber() > 1) {
+            topicMapper.update(null, new UpdateWrapper<ForumTopic>()
+                    .eq("id", topic.getId())
+                    .setSql("reply_count = GREATEST(0, reply_count - 1)")
+                    .set("updated_at", now));
+        }
+        boardMapper.update(null, new UpdateWrapper<ForumBoard>()
+                .eq("id", topic.getBoardId())
+                .setSql("post_count = GREATEST(0, post_count - 1)")
+                .set("updated_at", now));
         if (auditLogService != null) {
             auditLogService.record(actorId, "FORUM_POST_DELETED", "FORUM_POST", postId,
                     Map.of("topicId", topic.getId(), "postNumber", post.getPostNumber()), null);

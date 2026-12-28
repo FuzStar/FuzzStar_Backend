@@ -26,6 +26,7 @@
         <thumbnailator.version>0.4.20</thumbnailator.version>
         <twelvemonkeys.version>3.12.0</twelvemonkeys.version>
         <jsoup.version>1.24.1</jsoup.version>
+        <commonmark.version>0.30.0</commonmark.version>
         <sensitive-word.version>0.24.0</sensitive-word.version>
         <bucket4j.version>8.14.0</bucket4j.version>
         <shedlock.version>6.3.0</shedlock.version>
@@ -163,6 +164,21 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
             <version>${jsoup.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark</artifactId>
+            <version>${commonmark.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark-ext-gfm-tables</artifactId>
+            <version>${commonmark.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark-ext-gfm-strikethrough</artifactId>
+            <version>${commonmark.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.houbb</groupId>
