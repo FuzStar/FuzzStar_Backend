@@ -40,5 +40,6 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev
 - [接手文档（人类 & AI 双读）](./docs/HANDOVER.md)
 - [全量 API 参考文档（自动生成）](./docs/API_REFERENCE.md)
 - [前端对接指南（含 DPoP）](./docs/FRONTEND_API_GUIDE.md)
+- [前端开发规范（反屎山 / AI 约束）](./docs/FRONTEND_STANDARDS.md)
 - [开放平台与 OAuth 2.1 指南](./docs/OPEN_PLATFORM_GUIDE.md)
 - [AI 工程约束 AGENTS.md](./AGENTS.md)

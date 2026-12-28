@@ -238,6 +238,7 @@ mvn -B package -DskipTests
 | [HANDOVER.md](./HANDOVER.md) | AI / 人类 | 本文档：架构、SPI、DB 账本、踩坑清单 |
 | [API_REFERENCE.md](./API_REFERENCE.md) | AI / 人类 | 自动生成的全量 API 与错误码手册 |
 | [FRONTEND_API_GUIDE.md](./FRONTEND_API_GUIDE.md) | 前端 / AI | React 跨域名对接与 DPoP 接入指南 |
+| [FRONTEND_STANDARDS.md](./FRONTEND_STANDARDS.md) | 前端 / AI | 前端开发规范（反屎山 / AI 强制约束） |
 | [OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md) | 第三方 / AI | 开放平台、API Key、Webhook 与 OAuth 2.1 指南 |
 | [PRODUCTION-LINE-WORKFLOW.md](./PRODUCTION-LINE-WORKFLOW.md) | 人类 / AI | 生产线审核与修复记录 |
 
