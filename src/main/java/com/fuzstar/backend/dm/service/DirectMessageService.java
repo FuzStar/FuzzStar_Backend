@@ -330,7 +330,6 @@ public class DirectMessageService {
         auditLogService.record(reporterId, "DM_MESSAGE_REPORTED", "DM_MESSAGE", messageId, details);
     }
 
-    @Transactional
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFollowBackEvent(DmFollowBackEvent event) {
         onFollowBack(event.followerId(), event.followeeId());
