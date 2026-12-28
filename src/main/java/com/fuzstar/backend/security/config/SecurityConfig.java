@@ -88,11 +88,21 @@ public class SecurityConfig {
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/artworks/drafts",
-                                "/api/v1/conventions/schedules/my-bookmarks").authenticated()
+                                "/api/v1/conventions/schedules/my-bookmarks",
+                                "/api/v1/forum/drafts/**",
+                                "/api/v1/forum/bookmarks/**",
+                                "/api/v1/forum/me/**").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/oembed",
                                 "/api/v1/share/og/**",
                                 "/api/v1/profile-showcase/**",
+                                "/api/v1/forum/boards/**",
+                                "/api/v1/forum/topics/**",
+                                "/api/v1/forum/posts/**",
+                                "/api/v1/forum/polls/**",
+                                "/api/v1/forum/hot",
+                                "/api/v1/forum/essence",
+                                "/api/v1/forum/rss",
                                 "/api/v1/creators/boards/*",
                                 "/api/v1/creators/fursuits/*/claimed-photos",
                                 "/api/v1/verification/creators/users/*/badges",

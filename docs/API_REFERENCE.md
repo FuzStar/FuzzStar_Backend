@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`64`
-- **业务端点总数**：`355`
-- **模块分组数（`@Tag`）**：`63`
+- **控制器总数**：`66`
+- **业务端点总数**：`401`
+- **模块分组数（`@Tag`）**：`65`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -105,6 +105,7 @@
 | [Account Deletion](#account-deletion) | 1 | 3 | `/api/v1/account/deletion` |
 | [Admin - 360 Diagnostics & Sensitive Word Dry-Run](#admin---360-diagnostics-sensitive-word-dry-run) | 1 | 3 | `/api/v1/admin/ops` |
 | [Admin - Dynamic Mail Config & Custom Templates](#admin---dynamic-mail-config-custom-templates) | 1 | 8 | `/api/v1/admin/mail` |
+| [Admin - Forum Boards, Moderators & Trust Levels](#admin---forum-boards-moderators-trust-levels) | 1 | 6 | `/api/v1/admin/forum` |
 | [Admin - Four-Eyes Dual Approval](#admin---four-eyes-dual-approval) | 1 | 4 | `/api/v1/admin/approvals` |
 | [Admin - Multi-Provider SMS Configuration](#admin---multi-provider-sms-configuration) | 1 | 3 | `/api/v1/admin/sms` |
 | [Admin - Transactional Outbox & Pluggable MQ](#admin---transactional-outbox-pluggable-mq) | 1 | 3 | `/api/v1/admin/outbox` |
@@ -136,6 +137,7 @@
 | [Engagement - Fursona & Fursuit Culture](#engagement---fursona-fursuit-culture) | 1 | 12 | `/api/v1/engagement/culture` |
 | [Engagement - Guestbook, Collections, Social Cards & CW](#engagement---guestbook-collections-social-cards-cw) | 1 | 13 | `/api/v1/engagement/curation` |
 | [Engagement - Polls, Photo Spots, Meetups & Reactions](#engagement---polls-photo-spots-meetups-reactions) | 1 | 9 | `/api/v1/engagement/interactions` |
+| [Forum (Boards, Topics, Posts, Trust & Wiki)](#forum-boards-topics-posts-trust-wiki) | 1 | 40 | `/api/v1/forum/boards`, `/api/v1/forum/topics` |
 | [Fursonas & Fursuits](#fursonas-fursuits) | 1 | 15 | `/api/v1/fursonas`, `/api/v1/fursonas/{id}` |
 | [Fursuit Care & Outing Logs](#fursuit-care-outing-logs) | 1 | 2 | `/api/v1/fursuits/{fursuitId}` |
 | [Gallery & @Fursona Claims](#gallery-fursona-claims) | 1 | 9 | `/api/v1/artworks`, `/api/v1/artworks/{id}` |
@@ -208,6 +210,21 @@
 | `DELETE` | `/api/v1/admin/mail/templates/{code}` | ROLE_ADMIN | - |
 | `POST` | `/api/v1/admin/mail/templates/{code}/preview` | ROLE_ADMIN | - |
 | `POST` | `/api/v1/admin/mail/test-send` | ROLE_ADMIN | 限流: `ratelimit.auth_per_minute` |
+
+### Admin - Forum Boards, Moderators & Trust Levels
+
+#### AdminForumController（6 个端点）
+
+> 源码：[AdminForumController.java](../src/main/java/com/fuzstar/backend/forum/controller/AdminForumController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/admin/forum/boards` | ROLE_ADMIN | Create a forum board |
+| `PUT` | `/api/v1/admin/forum/boards/{boardId}` | ROLE_ADMIN | Update forum board rules and settings |
+| `POST` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | ROLE_ADMIN | Grant board moderator permission to a user |
+| `DELETE` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | ROLE_ADMIN | Revoke board moderator permission from a user |
+| `PUT` | `/api/v1/admin/forum/users/{userId}/trust-level` | ROLE_ADMIN | Manually override and optionally lock a user's forum trust level (TL0-TL4) |
+| `GET` | `/api/v1/admin/forum/anonymous/reveal` | ROLE_ADMIN / ROLE_MODERATOR | Reveal real author of an anonymous forum topic or post (audited) |
 
 ### Admin - Four-Eyes Dual Approval
 
@@ -691,6 +708,55 @@
 | `GET` | `/api/v1/engagement/interactions/conventions/{conventionId}/meetups` | 公开 | - |
 | `POST` | `/api/v1/engagement/interactions/reactions/toggle` | JWT 登录 | Toggle a community reaction (PAW, SPARKLE, CAMERA, HUG, HEART, FIRE) · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/engagement/interactions/reactions` | 公开 | - |
+
+### Forum (Boards, Topics, Posts, Trust & Wiki)
+
+#### ForumController（40 个端点）
+
+> 源码：[ForumController.java](../src/main/java/com/fuzstar/backend/forum/controller/ForumController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/forum/boards` | JWT 登录 | List active forum boards |
+| `GET` | `/api/v1/forum/boards/{slug}` | 公开 | Get forum board detail by slug |
+| `PUT` | `/api/v1/forum/boards/{boardId}/subscription` | JWT 登录 | Subscribe to a forum board (WATCHING/TRACKING/NORMAL/MUTED) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/topics` | JWT 登录 | List forum topics with BUMP/LATEST/HOT/ESSENCE/MOST_REPLIED sorting |
+| `GET` | `/api/v1/forum/hot` | 公开 | List hot forum topics in the configured sliding window |
+| `GET` | `/api/v1/forum/essence` | 公开 | List essence (featured) forum topics |
+| `POST` | `/api/v1/forum/topics` | JWT 登录 | Create a forum topic (supports embedded furry cards, anonymous, wiki, and poll) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/topics/{topicId}` | 公开 | Get forum topic detail |
+| `GET` | `/api/v1/forum/topics/{topicId}/posts` | 公开 | List floor posts for a topic (supports onlyAuthor and fromPostNumber) |
+| `POST` | `/api/v1/forum/topics/{topicId}/posts` | JWT 登录 | Reply to a forum topic (enforces lock, slow-mode, mute, and TL link check) · 限流: `ratelimit.write_per_minute` |
+| `PUT` | `/api/v1/forum/posts/{postId}` | JWT 登录 | Edit a forum post or wiki post (records revision history) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/posts/{postId}/revisions` | 公开 | List edit history revisions for a forum post |
+| `DELETE` | `/api/v1/forum/posts/{postId}` | JWT 登录 | Soft delete a forum post (placeholder kept to preserve floor numbering) |
+| `POST` | `/api/v1/forum/posts/{postId}/like` | JWT 登录 | Like a forum post · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/forum/posts/{postId}/like` | JWT 登录 | Unlike a forum post |
+| `POST` | `/api/v1/forum/posts/{postId}/reactions` | JWT 登录 | Add an emoji reaction to a forum post · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/forum/posts/{postId}/reactions` | JWT 登录 | Remove an emoji reaction from a forum post |
+| `PUT` | `/api/v1/forum/topics/{topicId}/read-state` | JWT 登录 | Update user's last read floor number for a topic |
+| `PUT` | `/api/v1/forum/topics/{topicId}/subscription` | JWT 登录 | Set topic subscription level (WATCHING/TRACKING/NORMAL/MUTED) |
+| `POST` | `/api/v1/forum/bookmarks` | JWT 登录 | Bookmark a forum topic or floor post with optional reminder · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/bookmarks` | JWT 登录 | List my forum bookmarks |
+| `DELETE` | `/api/v1/forum/bookmarks/{bookmarkId}` | JWT 登录 | Delete a forum bookmark |
+| `PUT` | `/api/v1/forum/drafts` | JWT 登录 | Auto-save a forum topic/reply draft · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/drafts` | JWT 登录 | List my saved forum drafts |
+| `DELETE` | `/api/v1/forum/drafts/{draftKey}` | JWT 登录 | Delete a saved forum draft |
+| `GET` | `/api/v1/forum/polls/{pollId}` | 公开 | Get forum poll results |
+| `POST` | `/api/v1/forum/polls/{pollId}/vote` | JWT 登录 | Vote on a forum topic poll · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/me/trust-level` | JWT 登录 | Get current user's forum trust level (TL0-TL4) and metrics |
+| `POST` | `/api/v1/forum/topics/{topicId}/solved` | JWT 登录 | Mark a floor post as the accepted best answer |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/pin` | JWT 登录 | Pin or unpin a topic (NONE/BOARD/GLOBAL) |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/essence` | JWT 登录 | Toggle essence (featured) flag on a topic |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/lock` | JWT 登录 | Lock or unlock a topic |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/sink` | JWT 登录 | Sink or unsink a topic (stops bumping on new replies) |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/slow-mode` | JWT 登录 | Configure per-topic reply slow mode interval in seconds |
+| `PATCH` | `/api/v1/forum/topics/{topicId}/wiki` | JWT 登录 | Toggle collaborative wiki mode on a topic OP post |
+| `POST` | `/api/v1/forum/topics/{topicId}/move` | JWT 登录 | Move a topic to another board |
+| `POST` | `/api/v1/forum/topics/{topicId}/merge` | JWT 登录 | Merge a topic's posts into a target topic |
+| `POST` | `/api/v1/forum/topics/{topicId}/split` | JWT 登录 | Split selected posts into a new topic |
+| `GET` | `/api/v1/forum/rss` | 公开 | Global forum RSS 2.0 feed |
+| `GET` | `/api/v1/forum/boards/{slug}/rss` | 公开 | Per-board forum RSS 2.0 feed |
 
 ### Fursonas & Fursuits
 

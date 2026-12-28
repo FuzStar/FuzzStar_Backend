@@ -1045,6 +1045,58 @@ class FuzzStarCiIntegrationTest {
         }
     }
 
+    @Test
+    void v26ForumSuiteFullLifecycleShouldWorkOnPostgresAndRedis() {
+        assertThat(configService.getBoolean("feature.forum.enabled")).isTrue();
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User op = insertCiUser("ci_f_op_" + s, now);
+        User replier = insertCiUser("ci_f_re_" + s, now);
+
+        var boardSvc = context.getBean(com.fuzstar.backend.forum.service.ForumBoardService.class);
+        var topicSvc = context.getBean(com.fuzstar.backend.forum.service.ForumTopicService.class);
+        var postSvc = context.getBean(com.fuzstar.backend.forum.service.ForumPostService.class);
+        var engSvc = context.getBean(com.fuzstar.backend.forum.service.ForumEngagementService.class);
+
+        var board = boardSvc.getBoardBySlug("general");
+        var created = topicSvc.createTopic(
+                board.getId(), op.getId(), "CI Forum Topic " + s, "讨论", "OP body",
+                List.of("ci", "forum"), List.of(Map.of("type", "FURSONA", "id", "123")),
+                true, true, "Pick one", List.of("A", "B"), false, null);
+        @SuppressWarnings("unchecked")
+        var topicMap = (Map<String, Object>) created.get("topic");
+        Long topicId = (Long) topicMap.get("id");
+        assertThat(topicMap.get("authorUserId")).isNull();
+        assertThat(topicSvc.revealAnonymousAuthor("TOPIC", topicId, op.getId()).get("realAuthorUserId"))
+                .isEqualTo(op.getId());
+
+        var reply = postSvc.createPost(topicId, replier.getId(), "USER", "Floor 2 answer", 1, false);
+        Long replyPostId = (Long) reply.get("id");
+        assertThat(reply.get("postNumber")).isEqualTo(2);
+
+        postSvc.likePost(replyPostId, op.getId());
+        postSvc.addReaction(replyPostId, op.getId(), "PAW");
+        var posts = postSvc.listPosts(topicId, false, 1, 10, op.getId(), "USER");
+        assertThat(posts).hasSize(2);
+
+        engSvc.updateReadState(topicId, replier.getId(), 2);
+        engSvc.setTopicSubscription(topicId, replier.getId(), "WATCHING");
+        var bm = engSvc.createBookmark(replier.getId(), topicId, replyPostId, "read later", now.minusMinutes(1));
+        engSvc.dispatchDueBookmarkReminders();
+        assertThat(engSvc.listBookmarks(replier.getId())).anyMatch(b -> b.getId().equals(bm.getId()));
+
+        var draft = engSvc.saveDraft(op.getId(), "d1", board.getId(), null, "Draft", "闲聊", "wip");
+        assertThat(draft.getTitle()).isEqualTo("Draft");
+        engSvc.deleteDraft(op.getId(), "d1");
+
+        var pollObj = (com.fuzstar.backend.forum.model.ForumPoll) created.get("poll");
+        var voted = engSvc.votePoll(pollObj.getId(), replier.getId(), List.of(0));
+        assertThat(voted.get("totalVotes")).isEqualTo(1);
+
+        var rss = topicSvc.buildRssXml("general");
+        assertThat(rss).contains("CI Forum Topic " + s);
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);
