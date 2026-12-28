@@ -846,4 +846,77 @@ class FuzzStarCiIntegrationTest {
                 .toList();
         assertThat(names).contains("DISABLED", "ALIYUN_SMS", "ALIYUN_DYPNS", "SMSBAO", "TENCENT_SMS");
     }
+
+    @Test
+    void v22DpopSenderConstrainedJwtAndJtiRevocationShouldWorkOnPostgresAndRedis() throws Exception {
+        assertThat(configService.getString("auth.dpop.mode")).isEqualTo("OPTIONAL");
+
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User u = new User();
+        u.setUsername("ci_v22_" + s);
+        u.setNickname("V22 User");
+        u.setEmail("ci_v22_" + s + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio(""); u.setPronouns(""); u.setRegion("");
+        u.setCreatorRoles(List.of()); u.setInterestTags(List.of());
+        u.setShowBirthday(false); u.setExternalLinks("[]");
+        u.setStatus("ACTIVE"); u.setSecurityVersion(1); u.setRole("USER");
+        u.setLastLoginAt(now); u.setCreatedAt(now); u.setUpdatedAt(now);
+        userMapper.insert(u);
+
+        var jwtSvc = context.getBean(com.fuzstar.backend.security.auth.JwtTokenService.class);
+        var clientKey = new com.nimbusds.jose.jwk.gen.ECKeyGenerator(com.nimbusds.jose.jwk.Curve.P_256).generate();
+        String jkt = clientKey.toPublicJWK().computeThumbprint("SHA-256").toString();
+        var issued = jwtSvc.issueAccessToken(u, jkt);
+
+        String proofJti = "ci-dpop-" + s;
+        var header = new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.ES256)
+                .type(new com.nimbusds.jose.JOSEObjectType("dpop+jwt"))
+                .jwk(clientKey.toPublicJWK())
+                .build();
+        var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
+                .jwtID(proofJti)
+                .issueTime(new java.util.Date())
+                .claim("htm", "GET")
+                .claim("htu", "http://localhost/api/v1/auth/sessions")
+                .claim("ath", com.fuzstar.backend.security.dpop.DpopProofService.computeAccessTokenHash(issued.token()))
+                .build();
+        var signed = new com.nimbusds.jwt.SignedJWT(header, claims);
+        signed.sign(new com.nimbusds.jose.crypto.ECDSASigner(clientKey));
+        String proof = signed.serialize();
+
+        // Valid DPoP request -> 200
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "DPoP " + issued.token())
+                        .header("DPoP", proof))
+                .andExpect(status().isOk());
+
+        // Replayed jti -> 401
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "DPoP " + issued.token())
+                        .header("DPoP", proof))
+                .andExpect(status().isUnauthorized());
+
+        // Downgrade to Bearer -> 401
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + issued.token()))
+                .andExpect(status().isUnauthorized());
+
+        // Revoked jti with fresh proof -> 401
+        jwtSvc.revokeJti(issued.jti(), java.time.Duration.ofMinutes(5));
+        var freshClaims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
+                .jwtID(proofJti + "-2")
+                .issueTime(new java.util.Date())
+                .claim("htm", "GET")
+                .claim("htu", "http://localhost/api/v1/auth/sessions")
+                .claim("ath", com.fuzstar.backend.security.dpop.DpopProofService.computeAccessTokenHash(issued.token()))
+                .build();
+        var freshSigned = new com.nimbusds.jwt.SignedJWT(header, freshClaims);
+        freshSigned.sign(new com.nimbusds.jose.crypto.ECDSASigner(clientKey));
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "DPoP " + issued.token())
+                        .header("DPoP", freshSigned.serialize()))
+                .andExpect(status().isUnauthorized());
+    }
 }

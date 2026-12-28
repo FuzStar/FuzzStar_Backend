@@ -44,8 +44,8 @@ public class SecurityConfig {
             // Credentials are enabled: wildcard/pattern origins are rejected by design.
             cfg.setAllowedOrigins(origins);
             cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-            cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id", "Idempotency-Key"));
-            cfg.setExposedHeaders(List.of("X-Trace-Id", "X-FuzzStar-Signature", "X-FuzzStar-Signature-Alg"));
+            cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id", "Idempotency-Key", "DPoP"));
+            cfg.setExposedHeaders(List.of("X-Trace-Id", "X-FuzzStar-Signature", "X-FuzzStar-Signature-Alg", "DPoP-Nonce"));
             cfg.setAllowCredentials(true);
             cfg.setMaxAge(3600L);
             return cfg;

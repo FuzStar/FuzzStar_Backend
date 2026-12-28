@@ -42,6 +42,7 @@ public class AuthService {
     private final DynamicConfigService configService;
     private final AuthStateCache authStateCache;
     private final AuditLogService auditService;
+    private static final ThreadLocal<String> DPOP_JKT_CTX = new ThreadLocal<>();
     private final String dummyPasswordHash;
     @Autowired(required = false)
     private NewDeviceAlertService newDeviceAlertService;
@@ -239,8 +240,14 @@ public class AuthService {
     }
 
     public TokenPairResponse refresh(String rawRefreshToken, String userAgent) {
+        return refresh(rawRefreshToken, userAgent, null);
+    }
+
+    public TokenPairResponse refresh(String rawRefreshToken, String userAgent, String dpopJkt) {
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);
-        RefreshTokenService.RotationResult result = refreshTokenService.rotate(rawRefreshToken, deviceHash);
+        RefreshTokenService.RotationResult result = (dpopJkt == null || dpopJkt.isBlank())
+                ? refreshTokenService.rotate(rawRefreshToken, deviceHash)
+                : refreshTokenService.rotate(rawRefreshToken, deviceHash, dpopJkt);
         User user = userMapper.selectById(result.userId());
         if (user == null || user.getDeletedAt() != null || "DELETED".equals(user.getStatus())) {
             refreshTokenService.revokeAllForUser(result.userId());
@@ -252,7 +259,9 @@ public class AuthService {
             authStateCache.evictUser(result.userId());
             throw new BusinessException(ErrorCode.ACCOUNT_PENDING_DELETION);
         }
-        JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
+        JwtTokenService.IssuedAccessToken access = (dpopJkt == null || dpopJkt.isBlank())
+                ? jwtTokenService.issueAccessToken(user)
+                : jwtTokenService.issueAccessToken(user, dpopJkt);
         return new TokenPairResponse(
                 access.token(),
                 access.expiresAt(),
@@ -362,10 +371,32 @@ public class AuthService {
         }
     }
 
+    public TokenPairResponse withDpop(String dpopJkt, java.util.function.Supplier<TokenPairResponse> action) {
+        if (dpopJkt == null || dpopJkt.isBlank()) {
+            return action.get();
+        }
+        String prev = DPOP_JKT_CTX.get();
+        DPOP_JKT_CTX.set(dpopJkt.trim());
+        try {
+            return action.get();
+        } finally {
+            if (prev == null) {
+                DPOP_JKT_CTX.remove();
+            } else {
+                DPOP_JKT_CTX.set(prev);
+            }
+        }
+    }
+
     private TokenPairResponse issuePair(User user, String userAgent) {
+        String dpopJkt = DPOP_JKT_CTX.get();
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);
-        JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(user);
-        RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issueNewFamily(user.getId(), deviceHash, userAgent);
+        JwtTokenService.IssuedAccessToken access = (dpopJkt == null || dpopJkt.isBlank())
+                ? jwtTokenService.issueAccessToken(user)
+                : jwtTokenService.issueAccessToken(user, dpopJkt);
+        RefreshTokenService.IssuedRefreshToken refresh = (dpopJkt == null || dpopJkt.isBlank())
+                ? refreshTokenService.issueNewFamily(user.getId(), deviceHash, userAgent)
+                : refreshTokenService.issueNewFamily(user.getId(), deviceHash, userAgent, dpopJkt);
         if (newDeviceAlertService != null) {
             newDeviceAlertService.checkAndAlert(user, deviceHash, userAgent);
         }

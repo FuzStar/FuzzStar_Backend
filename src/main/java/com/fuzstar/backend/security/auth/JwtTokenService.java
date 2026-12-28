@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -56,6 +57,10 @@ public class JwtTokenService {
     }
 
     public IssuedAccessToken issueAccessToken(User user) {
+        return issueAccessToken(user, null);
+    }
+
+    public IssuedAccessToken issueAccessToken(User user, String dpopJkt) {
         JWK jwk = keyManager.getActiveSigningKey();
         JWSAlgorithm alg = JWSAlgorithm.parse(jwk.getAlgorithm().getName());
         long ttlSeconds = configService.getLong("auth.jwt.access_ttl_seconds");
@@ -64,7 +69,7 @@ public class JwtTokenService {
         Instant expiresAt = now.plusSeconds(ttlSeconds);
         String jti = UUID.randomUUID().toString().replace("-", "");
 
-        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+        JWTClaimsSet.Builder claimsBuilder = new JWTClaimsSet.Builder()
                 .issuer(bootstrapProperties.getIssuerUri())
                 .audience(audience)
                 .subject(String.valueOf(user.getId()))
@@ -75,8 +80,11 @@ public class JwtTokenService {
                 .claim("token_type", "access")
                 .claim("username", user.getUsername())
                 .claim("role", user.getRole())
-                .claim("ver", user.getSecurityVersion())
-                .build();
+                .claim("ver", user.getSecurityVersion());
+        if (dpopJkt != null && !dpopJkt.isBlank()) {
+            claimsBuilder.claim("cnf", Map.of("jkt", dpopJkt));
+        }
+        JWTClaimsSet claims = claimsBuilder.build();
 
         try {
             JWSHeader header = new JWSHeader.Builder(alg).keyID(jwk.getKeyID()).build();
@@ -89,6 +97,10 @@ public class JwtTokenService {
     }
 
     public AuthPrincipal verifyAccessToken(String rawToken) {
+        return verifyAccessTokenWithCnf(rawToken).principal();
+    }
+
+    public VerifiedAccessToken verifyAccessTokenWithCnf(String rawToken) {
         try {
             SignedJWT jwt = SignedJWT.parse(rawToken);
             JWSHeader header = jwt.getHeader();
@@ -134,7 +146,12 @@ public class JwtTokenService {
             String username = claims.getStringClaim("username");
             String role = claims.getStringClaim("role");
             int ver = claims.getIntegerClaim("ver");
-            return new AuthPrincipal(userId, username, role, ver, jti);
+            String dpopJkt = null;
+            Object cnfObj = claims.getClaim("cnf");
+            if (cnfObj instanceof Map<?, ?> cnfMap && cnfMap.get("jkt") != null) {
+                dpopJkt = String.valueOf(cnfMap.get("jkt"));
+            }
+            return new VerifiedAccessToken(new AuthPrincipal(userId, username, role, ver, jti), dpopJkt);
         } catch (BusinessException be) {
             throw be;
         } catch (Exception e) {
@@ -169,4 +186,6 @@ public class JwtTokenService {
     }
 
     public record IssuedAccessToken(String token, String jti, Instant expiresAt) {}
+
+    public record VerifiedAccessToken(AuthPrincipal principal, String dpopJkt) {}
 }

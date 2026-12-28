@@ -6,6 +6,8 @@ import com.fuzstar.backend.mail.model.EmailTemplate;
 import com.fuzstar.backend.mail.service.DynamicMailService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import com.fuzstar.backend.security.auth.EmailTemplateService;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
+import org.springframework.beans.factory.annotation.Autowired;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +28,8 @@ import java.util.Map;
 public class AdminMailController {
 
     private final DynamicMailService mailService;
+    @Autowired(required = false)
+    private StepUpAuthService stepUpAuthService;
 
     public AdminMailController(DynamicMailService mailService) {
         this.mailService = mailService;
@@ -42,6 +46,9 @@ public class AdminMailController {
     @Operation(summary = "Update dynamic SMTP mail configuration (password encrypted at rest)")
     public ApiResponse<Map<String, Object>> updateConfig(@AuthenticationPrincipal AuthPrincipal principal,
                                                          @RequestBody DynamicMailService.MailConfigUpdate req) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         return ApiResponse.ok(mailService.updateMailConfig(req, principal.userId()));
     }
 
@@ -61,6 +68,9 @@ public class AdminMailController {
     public ApiResponse<EmailTemplate> upsertTemplate(@AuthenticationPrincipal AuthPrincipal principal,
                                                      @PathVariable String code,
                                                      @Valid @RequestBody UpsertTemplateRequest req) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         return ApiResponse.ok(mailService.upsertTemplate(
                 code, req.name(), req.subjectTemplate(), req.htmlTemplate(), req.textTemplate(),
                 req.variablesHint(), req.enabled() == null || req.enabled(), principal.userId()));
@@ -68,6 +78,9 @@ public class AdminMailController {
 
     @DeleteMapping("/templates/{code}")
     public ApiResponse<Void> deleteTemplate(@AuthenticationPrincipal AuthPrincipal principal, @PathVariable String code) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         mailService.deleteTemplate(code, principal.userId());
         return ApiResponse.ok();
     }

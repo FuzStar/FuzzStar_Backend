@@ -2,6 +2,8 @@ package com.fuzstar.backend.configcenter;
 
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
+import org.springframework.beans.factory.annotation.Autowired;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -19,6 +21,8 @@ import java.util.Map;
 public class DynamicConfigController {
 
     private final DynamicConfigService configService;
+    @Autowired(required = false)
+    private StepUpAuthService stepUpAuthService;
 
     public DynamicConfigController(DynamicConfigService configService) {
         this.configService = configService;
@@ -44,6 +48,9 @@ public class DynamicConfigController {
             @PathVariable String key,
             @Valid @RequestBody UpdateConfigRequest req,
             @AuthenticationPrincipal AuthPrincipal principal) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         SystemConfig updated = configService.updateConfig(key, req.value(), principal.userId());
         return ApiResponse.ok(updated);
     }

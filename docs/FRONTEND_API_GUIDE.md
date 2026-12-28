@@ -42,3 +42,73 @@
 - `READ_ONLY_MODE` (`503`): show maintenance banner; keep read views active.
 - `RECONSENT_REQUIRED` (`403`): redirect to `/api/v1/compliance/legal/pending`.
 - `AGE_RESTRICTED` (`403`): display minor protection / curfew notice.
+
+
+## DPoP (RFC 9449) React Frontend Integration Guide
+
+The backend supports **sender-constrained JWTs (DPoP)** controlled dynamically via `auth.dpop.mode` in `/api/v1/configs/public`:
+
+- `DISABLED`: Standard `Authorization: Bearer <jwt>` only.
+- `OPTIONAL` *(default)*: Clients that send a `DPoP` header receive a sender-constrained Access JWT (`cnf.jkt`) and bound Refresh Session persisted in PostgreSQL + Redis (survives backend restarts). Legacy clients without `DPoP` continue working.
+- `REQUIRED`: All login/refresh and API requests must use DPoP.
+
+### 1. Generate & Persist a Non-Extractable ES256 Key Pair (WebCrypto + IndexedDB)
+
+```ts
+// src/auth/dpop.ts
+const DB_NAME = "fuzzstar-dpop";
+const STORE = "keys";
+const KEY_ID = "primary";
+
+export async function getOrCreateDpopKeyPair(): Promise<{ privateKey: CryptoKey; publicJwk: JsonWebKey }> {
+  const existing = await idbGet(KEY_ID);
+  if (existing) return existing;
+
+  // extractable = false ensures JS itself cannot export the private key bytes
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign", "verify"]
+  );
+  const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const record = { privateKey: pair.privateKey, publicJwk: { kty: publicJwk.kty, crv: publicJwk.crv, x: publicJwk.x, y: publicJwk.y } };
+  await idbPut(KEY_ID, record);
+  return record;
+}
+```
+
+### 2. Sign a Per-Request `DPoP` Proof Header
+
+```ts
+function b64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function createDpopProof(method: string, fullUrl: string, accessToken?: string): Promise<string> {
+  const { privateKey, publicJwk } = await getOrCreateDpopKeyPair();
+  const url = new URL(fullUrl);
+  const header = { typ: "dpop+jwt", alg: "ES256", jwk: publicJwk };
+  const payload: Record<string, unknown> = {
+    jti: crypto.randomUUID(),
+    htm: method.toUpperCase(),
+    htu: `${url.origin}${url.pathname}`, // no query/fragment
+    iat: Math.floor(Date.now() / 1000),
+  };
+  if (accessToken) {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(accessToken));
+    payload.ath = b64url(new Uint8Array(hash));
+  }
+  const enc = new TextEncoder();
+  const signingInput = `${b64url(enc.encode(JSON.stringify(header)))}.${b64url(enc.encode(JSON.stringify(payload)))}`;
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, enc.encode(signingInput)));
+  return `${signingInput}.${b64url(sig)}`;
+}
+```
+
+### 3. Attach Headers in Your Fetch / Axios Interceptor
+
+- **Login / Register / Refresh**: keep `DPoP: <proof>` (no `ath`).
+- **Authenticated API calls** (keep `accessToken` in memory only, never `localStorage`):
+  - `Authorization: DPoP <accessToken>`
+  - `DPoP: <proof>` (with `ath = base64url(SHA-256(accessToken))`)
+- **High-risk actions (`STEP_UP_REQUIRED` / `403`)**: when `security.stepup.enforce_high_risk=true`, prompt password/MFA verification via `POST /api/v1/auth/step-up` and retry the request.

@@ -5,6 +5,8 @@ import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.common.security.ClientIpResolver;
 import com.fuzstar.backend.identity.model.AccountDeletionRequest;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
+import org.springframework.beans.factory.annotation.Autowired;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +27,8 @@ public class AccountDeletionController {
 
     private final AccountDeletionService deletionService;
     private final ClientIpResolver clientIpResolver;
+    @Autowired(required = false)
+    private StepUpAuthService stepUpAuthService;
 
     public AccountDeletionController(AccountDeletionService deletionService,
                                      ClientIpResolver clientIpResolver) {
@@ -44,6 +48,9 @@ public class AccountDeletionController {
     public ApiResponse<AccountDeletionRequest> request(@Valid @RequestBody RequestDeletionBody body,
                                                        @AuthenticationPrincipal AuthPrincipal principal,
                                                        HttpServletRequest request) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         AccountDeletionRequest created = deletionService.requestDeletion(
                 principal.userId(), body.disclaimerVersion(), body.accepted(),
                 body.verifyMethod(), body.credential(), clientIpResolver.resolve(request));

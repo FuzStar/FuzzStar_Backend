@@ -94,6 +94,18 @@ public class StepUpAuthService {
         }
     }
 
+    public void enforceIfConfigured(Long userId) {
+        boolean enforce;
+        try {
+            enforce = configService.getBoolean("security.stepup.enforce_high_risk");
+        } catch (Exception e) {
+            enforce = false;
+        }
+        if (enforce) {
+            requireStepUp(userId);
+        }
+    }
+
     public void revokeStepUp(Long userId) {
         if (userId != null) {
             redis.delete(KEY_PREFIX + userId);

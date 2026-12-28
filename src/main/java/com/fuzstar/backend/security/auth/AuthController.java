@@ -3,6 +3,7 @@ package com.fuzstar.backend.security.auth;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.security.dpop.DpopProofService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.Cookie;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,6 +34,8 @@ public class AuthController {
     private final DynamicConfigService configService;
     private final RefreshTokenService refreshTokenService;
     private final RefreshCookieCipher cookieCipher;
+    @Autowired(required = false)
+    private DpopProofService dpopProofService;
 
     public AuthController(AuthService authService,
                           EmailOtpService emailOtpService,
@@ -59,11 +63,22 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> register(
             @Valid @RequestBody RegisterRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @RequestHeader(value = "DPoP", required = false) String dpopHeader,
+            HttpServletRequest request,
             HttpServletResponse response) {
-        AuthService.TokenPairResponse pair = authService.register(
-                req.username(), req.nickname(), req.email(), req.password(), req.otpCode(), req.inviteCode(), userAgent);
+        String dpopJkt = resolveDpopJkt(dpopHeader, request);
+        AuthService.TokenPairResponse pair = (dpopJkt == null)
+                ? authService.register(req.username(), req.nickname(), req.email(), req.password(), req.otpCode(), req.inviteCode(), userAgent)
+                : authService.withDpop(dpopJkt, () -> authService.register(
+                        req.username(), req.nickname(), req.email(), req.password(), req.otpCode(), req.inviteCode(), userAgent));
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
+    }
+
+    public ApiResponse<AuthService.TokenPairResponse> login(PasswordLoginRequest req,
+                                                            String userAgent,
+                                                            HttpServletResponse response) {
+        return login(req, userAgent, null, null, response);
     }
 
     @PostMapping("/login")
@@ -72,8 +87,13 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> login(
             @Valid @RequestBody PasswordLoginRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @RequestHeader(value = "DPoP", required = false) String dpopHeader,
+            HttpServletRequest request,
             HttpServletResponse response) {
-        AuthService.TokenPairResponse pair = authService.loginWithPassword(req.identifier(), req.password(), userAgent);
+        String dpopJkt = resolveDpopJkt(dpopHeader, request);
+        AuthService.TokenPairResponse pair = (dpopJkt == null)
+                ? authService.loginWithPassword(req.identifier(), req.password(), userAgent)
+                : authService.withDpop(dpopJkt, () -> authService.loginWithPassword(req.identifier(), req.password(), userAgent));
         if (!pair.mfaRequired()) {
             maybeWriteRefreshCookie(response, pair.refreshToken());
         }
@@ -86,8 +106,13 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> loginMfa(
             @Valid @RequestBody MfaLoginRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @RequestHeader(value = "DPoP", required = false) String dpopHeader,
+            HttpServletRequest request,
             HttpServletResponse response) {
-        AuthService.TokenPairResponse pair = authService.completeMfaLogin(req.challengeToken(), req.code(), userAgent);
+        String dpopJkt = resolveDpopJkt(dpopHeader, request);
+        AuthService.TokenPairResponse pair = (dpopJkt == null)
+                ? authService.completeMfaLogin(req.challengeToken(), req.code(), userAgent)
+                : authService.withDpop(dpopJkt, () -> authService.completeMfaLogin(req.challengeToken(), req.code(), userAgent));
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
     }
@@ -98,10 +123,22 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> loginOtp(
             @Valid @RequestBody OtpLoginRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @RequestHeader(value = "DPoP", required = false) String dpopHeader,
+            HttpServletRequest request,
             HttpServletResponse response) {
-        AuthService.TokenPairResponse pair = authService.loginWithOtp(req.email(), req.otpCode(), userAgent);
+        String dpopJkt = resolveDpopJkt(dpopHeader, request);
+        AuthService.TokenPairResponse pair = (dpopJkt == null)
+                ? authService.loginWithOtp(req.email(), req.otpCode(), userAgent)
+                : authService.withDpop(dpopJkt, () -> authService.loginWithOtp(req.email(), req.otpCode(), userAgent));
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
+    }
+
+    public ApiResponse<AuthService.TokenPairResponse> refresh(RefreshRequest req,
+                                                              String userAgent,
+                                                              HttpServletRequest request,
+                                                              HttpServletResponse response) {
+        return refresh(req, userAgent, null, request, response);
     }
 
     @PostMapping("/refresh")
@@ -110,14 +147,34 @@ public class AuthController {
     public ApiResponse<AuthService.TokenPairResponse> refresh(
             @Valid @RequestBody(required = false) RefreshRequest req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent,
+            @RequestHeader(value = "DPoP", required = false) String dpopHeader,
             HttpServletRequest request,
             HttpServletResponse response) {
         String token = (req != null && req.refreshToken() != null && !req.refreshToken().isBlank())
                 ? req.refreshToken()
                 : readRefreshCookie(request);
-        AuthService.TokenPairResponse pair = authService.refresh(token, userAgent);
+        String dpopJkt = resolveDpopJkt(dpopHeader, request);
+        AuthService.TokenPairResponse pair = (dpopJkt == null)
+                ? authService.refresh(token, userAgent)
+                : authService.refresh(token, userAgent, dpopJkt);
         maybeWriteRefreshCookie(response, pair.refreshToken());
         return ApiResponse.ok(pair);
+    }
+
+    private String resolveDpopJkt(String dpopHeader, HttpServletRequest request) {
+        if (dpopProofService == null) {
+            return null;
+        }
+        String mode = dpopProofService.resolveMode();
+        if ("DISABLED".equalsIgnoreCase(mode)) {
+            return null;
+        }
+        boolean hasProof = dpopHeader != null && !dpopHeader.isBlank();
+        if (!hasProof && !"REQUIRED".equalsIgnoreCase(mode)) {
+            return null;
+        }
+        return dpopProofService.verifyProofAndExtractJkt(
+                dpopHeader, request.getMethod(), request.getRequestURI(), null);
     }
 
     @PostMapping("/logout")

@@ -3,6 +3,10 @@ package com.fuzstar.backend.security.idp;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,15 +38,25 @@ public class OidcClientAdminController {
 
     private final RegisteredClientRepository clientRepository;
     private final PasswordEncoder passwordEncoder;
+    @Autowired(required = false)
+    private StepUpAuthService stepUpAuthService;
 
     public OidcClientAdminController(RegisteredClientRepository clientRepository, PasswordEncoder passwordEncoder) {
         this.clientRepository = clientRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
+    public ApiResponse<Map<String, Object>> register(RegisterClientRequest req) {
+        return register(req, null);
+    }
+
     @PostMapping
     @Operation(summary = "Register an OAuth 2.1 + OIDC client (strictly enforces PKCE and exact redirect URIs)")
-    public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterClientRequest req) {
+    public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterClientRequest req,
+                                                     @AuthenticationPrincipal AuthPrincipal principal) {
+        if (stepUpAuthService != null && principal != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         String clientId = req.clientId().trim();
         if (clientRepository.findByClientId(clientId) != null) {
             throw new BusinessException(ErrorCode.CONFLICT, "OAuth2 clientId already exists");

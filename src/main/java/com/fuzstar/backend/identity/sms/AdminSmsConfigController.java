@@ -7,6 +7,8 @@ import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.common.security.PiiProtectionService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
+import org.springframework.beans.factory.annotation.Autowired;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -46,6 +48,8 @@ public class AdminSmsConfigController {
     private final DynamicConfigService configService;
     private final PiiProtectionService pii;
     private final Map<String, SmsVerificationGateway> gateways;
+    @Autowired(required = false)
+    private StepUpAuthService stepUpAuthService;
 
     public AdminSmsConfigController(DynamicConfigService configService,
                                     PiiProtectionService pii,
@@ -94,6 +98,9 @@ public class AdminSmsConfigController {
     @Operation(summary = "Switch active SMS provider and dry-run mode")
     public ApiResponse<Map<String, Object>> setActive(@AuthenticationPrincipal AuthPrincipal principal,
                                                       @Valid @RequestBody ActiveProviderRequest req) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         String provider = req.provider().trim().toUpperCase(Locale.ROOT);
         if (!gateways.containsKey(provider)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported SMS provider: " + provider);
@@ -111,6 +118,9 @@ public class AdminSmsConfigController {
     public ApiResponse<Map<String, Object>> updateProvider(@AuthenticationPrincipal AuthPrincipal principal,
                                                            @PathVariable String provider,
                                                            @RequestBody Map<String, String> values) {
+        if (stepUpAuthService != null) {
+            stepUpAuthService.enforceIfConfigured(principal.userId());
+        }
         String norm = provider.trim().toUpperCase(Locale.ROOT);
         Set<String> allowed = ALLOWED_PROVIDER_KEYS.get(norm);
         if (allowed == null) {

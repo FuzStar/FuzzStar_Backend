@@ -88,9 +88,14 @@ public class RefreshTokenService {
     }
 
     public IssuedRefreshToken issueNewFamily(Long userId, String deviceHash, String deviceLabel) {
+        return issueNewFamily(userId, deviceHash, deviceLabel, null);
+    }
+
+    public IssuedRefreshToken issueNewFamily(Long userId, String deviceHash, String deviceLabel, String dpopJkt) {
         String familyId = UUID.randomUUID().toString().replace("-", "");
         long ttl = configService.getLong("auth.jwt.refresh_ttl_seconds");
         String label = deviceLabel == null ? "Unknown device" : truncate(deviceLabel, 120);
+        String boundJkt = dpopJkt == null ? "" : dpopJkt.trim();
         OffsetDateTime nowOdt = OffsetDateTime.now();
 
         if (familyMapper != null) {
@@ -100,6 +105,7 @@ public class RefreshTokenService {
             fam.setDeviceHash(deviceHash == null ? "" : deviceHash);
             fam.setDeviceLabel(label);
             fam.setRevoked(false);
+            fam.setDpopJkt(boundJkt);
             fam.setCreatedAt(nowOdt);
             fam.setLastUsedAt(nowOdt);
             fam.setExpiresAt(nowOdt.plusSeconds(ttl));
@@ -113,6 +119,7 @@ public class RefreshTokenService {
                 "familyId", familyId,
                 "userId", String.valueOf(userId),
                 "deviceLabel", label,
+                "dpopJkt", boundJkt,
                 "createdAt", now,
                 "lastUsedAt", now
         ));
@@ -121,6 +128,10 @@ public class RefreshTokenService {
     }
 
     public RotationResult rotate(String rawRefreshToken, String deviceHash) {
+        return rotate(rawRefreshToken, deviceHash, null);
+    }
+
+    public RotationResult rotate(String rawRefreshToken, String deviceHash, String dpopJkt) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
@@ -131,7 +142,7 @@ public class RefreshTokenService {
         String state = (result == null || result.isEmpty()) ? "MISSING" : String.valueOf(result.get(0));
 
         if ("MISSING".equals(state)) {
-            return rotateFromPostgresFallback(hash, deviceHash, ttl);
+            return rotateFromPostgresFallback(hash, deviceHash, ttl, dpopJkt);
         }
         if ("FAMILY_REVOKED".equals(state)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked");
@@ -146,6 +157,7 @@ public class RefreshTokenService {
         if (!"OK".equals(state)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
+        assertDpopBindingMatches(familyId, dpopJkt);
         if (tokenMapper != null) {
             tokenMapper.markRotatedIfActive(hash);
         }
@@ -184,7 +196,7 @@ public class RefreshTokenService {
         return new RotationResult(userId, next);
     }
 
-    private RotationResult rotateFromPostgresFallback(String tokenHash, String deviceHash, long ttl) {
+    private RotationResult rotateFromPostgresFallback(String tokenHash, String deviceHash, long ttl, String dpopJkt) {
         if (tokenMapper == null || familyMapper == null) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Invalid or expired refresh token");
         }
@@ -201,6 +213,10 @@ public class RefreshTokenService {
                 || fam.getExpiresAt() == null || !fam.getExpiresAt().isAfter(now)) {
             throw new BusinessException(ErrorCode.TOKEN_INVALID, "Session family revoked or expired");
         }
+        String storedJkt = fam.getDpopJkt() == null ? "" : fam.getDpopJkt().trim();
+        if (!storedJkt.isEmpty() && !storedJkt.equals(dpopJkt == null ? "" : dpopJkt.trim())) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "DPoP key thumbprint mismatch on refresh");
+        }
         if (!"ACTIVE".equals(row.getStatus())) {
             handleReplay(row.getUserId(), row.getFamilyId());
             throw new BusinessException(ErrorCode.TOKEN_REUSE_DETECTED);
@@ -215,6 +231,7 @@ public class RefreshTokenService {
                 "familyId", fam.getFamilyId(),
                 "userId", String.valueOf(row.getUserId()),
                 "deviceLabel", fam.getDeviceLabel() == null ? "Unknown device" : fam.getDeviceLabel(),
+                "dpopJkt", storedJkt,
                 "createdAt", fam.getCreatedAt() == null ? "" : fam.getCreatedAt().toInstant().toString(),
                 "lastUsedAt", Instant.now().toString()
         ));
@@ -222,6 +239,20 @@ public class RefreshTokenService {
         touchFamily(fam.getFamilyId(), ttl);
         IssuedRefreshToken next = storeToken(row.getUserId(), row.getFamilyId(), deviceHash);
         return new RotationResult(row.getUserId(), next);
+    }
+
+    private void assertDpopBindingMatches(String familyId, String presentedJkt) {
+        Object metaJkt = redis.opsForHash().get(FAMILY_META_PREFIX + familyId, "dpopJkt");
+        String bound = metaJkt == null ? "" : String.valueOf(metaJkt).trim();
+        if (bound.isEmpty() && familyMapper != null) {
+            UserSessionFamily fam = familyMapper.selectById(familyId);
+            if (fam != null && fam.getDpopJkt() != null) {
+                bound = fam.getDpopJkt().trim();
+            }
+        }
+        if (!bound.isEmpty() && !bound.equals(presentedJkt == null ? "" : presentedJkt.trim())) {
+            throw new BusinessException(ErrorCode.TOKEN_INVALID, "DPoP key thumbprint mismatch on refresh");
+        }
     }
 
     private void handleReplay(Long userId, String familyId) {

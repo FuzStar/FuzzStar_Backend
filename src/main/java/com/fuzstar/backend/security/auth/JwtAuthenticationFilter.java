@@ -9,6 +9,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
+import com.fuzstar.backend.security.dpop.DpopProofService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,6 +33,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JsonMapper jsonMapper;
     @Autowired(required = false)
     private AuthStateCache authStateCache;
+    @Autowired(required = false)
+    private DpopProofService dpopProofService;
 
     public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
                                    UserMapper userMapper,
@@ -47,13 +50,44 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) {
+        if (header == null) {
             filterChain.doFilter(request, response);
             return;
         }
-        String token = header.substring(7).trim();
+        boolean usedDpopScheme;
+        String token;
+        if (header.startsWith("Bearer ")) {
+            usedDpopScheme = false;
+            token = header.substring(7).trim();
+        } else if (header.startsWith("DPoP ")) {
+            usedDpopScheme = true;
+            token = header.substring(5).trim();
+        } else {
+            filterChain.doFilter(request, response);
+            return;
+        }
         try {
-            AuthPrincipal principal = jwtTokenService.verifyAccessToken(token);
+            JwtTokenService.VerifiedAccessToken verified = jwtTokenService.verifyAccessTokenWithCnf(token);
+            AuthPrincipal principal = verified.principal();
+            if (dpopProofService != null) {
+                String mode = dpopProofService.resolveMode();
+                String boundJkt = verified.dpopJkt();
+                if (boundJkt != null && !boundJkt.isBlank()) {
+                    String proofHeader = request.getHeader("DPoP");
+                    String actualJkt = dpopProofService.verifyProofAndExtractJkt(
+                            proofHeader, request.getMethod(), request.getRequestURI(), token);
+                    if (!boundJkt.equals(actualJkt)) {
+                        throw new BusinessException(ErrorCode.TOKEN_INVALID, "DPoP key thumbprint mismatch");
+                    }
+                } else {
+                    if (usedDpopScheme) {
+                        throw new BusinessException(ErrorCode.TOKEN_INVALID, "DPoP scheme requires a sender-constrained token");
+                    }
+                    if ("REQUIRED".equalsIgnoreCase(mode)) {
+                        throw new BusinessException(ErrorCode.TOKEN_INVALID, "DPoP sender-constrained token is required");
+                    }
+                }
+            }
             User user = authStateCache != null
                     ? authStateCache.getUser(principal.userId(), () -> userMapper.selectById(principal.userId()))
                     : userMapper.selectById(principal.userId());

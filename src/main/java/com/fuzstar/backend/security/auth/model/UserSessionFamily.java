@@ -14,6 +14,7 @@ public class UserSessionFamily {
     private String deviceHash;
     private String deviceLabel;
     private Boolean revoked;
+    private String dpopJkt;
     private OffsetDateTime createdAt;
     private OffsetDateTime lastUsedAt;
     private OffsetDateTime expiresAt;
@@ -28,6 +29,8 @@ public class UserSessionFamily {
     public void setDeviceLabel(String deviceLabel) { this.deviceLabel = deviceLabel; }
     public Boolean getRevoked() { return revoked; }
     public void setRevoked(Boolean revoked) { this.revoked = revoked; }
+    public String getDpopJkt() { return dpopJkt; }
+    public void setDpopJkt(String dpopJkt) { this.dpopJkt = dpopJkt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getLastUsedAt() { return lastUsedAt; }
