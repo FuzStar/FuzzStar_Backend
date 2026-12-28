@@ -40,7 +40,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/social")
-@Tag(name = "Social (Light Public Interactions - No DM)")
+@Tag(name = "Social (Light Public Interactions - Restricted Icebreaker DM)")
 public class SocialController {
 
     private final UserFollowMapper followMapper;
@@ -57,6 +57,8 @@ public class SocialController {
     private UserMapper userMapper;
     @Autowired(required = false)
     private CommentLikeMapper commentLikeMapper;
+    @Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
 
     public SocialController(UserFollowMapper followMapper,
                             CommentMapper commentMapper,
@@ -88,6 +90,11 @@ public class SocialController {
         abac.assertNotBlocked(principal.userId(), targetUserId);
         if (followMapper.follow(principal.userId(), targetUserId) > 0) {
             notificationService.notifyUser(targetUserId, principal.userId(), "FOLLOW", "USER", principal.userId(), Map.of());
+            if (applicationEventPublisher != null) {
+                applicationEventPublisher.publishEvent(
+                        new com.fuzstar.backend.dm.service.DirectMessageService.DmFollowBackEvent(
+                                principal.userId(), targetUserId));
+            }
         }
         return ApiResponse.ok();
     }

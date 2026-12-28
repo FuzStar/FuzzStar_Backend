@@ -9,7 +9,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 - **Pure SFW Only**: Do not add NSFW flags, toggles, or adult-content workflows.
 - **Human-Created Only (No AI Content)**: Never add AI image/text generation features. Uploaded artworks/photos require human-created declarations, and `X-Robots-Tag: noai, noimageai` + dynamic `/robots.txt` must remain intact.
 - **Zero Payments, Trading, Escrow, or Ticketing**: Do not add wallets, payments, commission escrow, adoption/trading markets, or convention ticket sales. Conventions are pure-info wikis only; maker directories are showcase-only.
-- **No Private Direct Messages (DMs)**: Keep interactions public (comments, guestbooks, mentions, reactions, free meetups).
+- **Restricted Icebreaker DMs Only (No Group Chat / No Open Inbox)**: Public interactions (comments, guestbooks, mentions, reactions, free meetups) stay the default. 1v1 DMs allow only a single plain-text icebreaker to non-mutual users, unlocking full conversation on reply or follow-back; a per-user daily stranger cap and permanent per-pair dedup apply; group DMs and media/links in icebreakers are forbidden. Minors and any adult-minor conversation are hard-blocked. Gated by `feature.dm.enabled` in `system_configs` (default `false`) with platform-enforced minor settings.
 - **Chronological Feeds by Default**: Do not introduce opaque personalized recommendation algorithms. Default feed/search sorting is `CHRONOLOGICAL` / pure count-based stats.
 - **Data Minimization (No Plaintext National IDs)**: Never collect or store plaintext national ID numbers. Use `AgeVerificationGateway` SPI and locked birth year/month for minor protection.
 

@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`63`
-- **业务端点总数**：`347`
-- **模块分组数（`@Tag`）**：`62`
+- **控制器总数**：`64`
+- **业务端点总数**：`355`
+- **模块分组数（`@Tag`）**：`63`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -128,6 +128,7 @@
 | [Creator Verification Center](#creator-verification-center) | 1 | 6 | `/api/v1/verification/creators` |
 | [Culture Features (Fursuit Tagging, Ref Hotspots, Creator Directory)](#culture-features-fursuit-tagging-ref-hotspots-creator-directory) | 1 | 8 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/fursuit-tags` |
 | [Developer Center & OAuth 2.1 Self-Service](#developer-center-oauth-21-self-service) | 1 | 9 | `/api/v1/developer/oauth2`, `/api/v1/developer/apps` |
+| [Direct Messages (Restricted Icebreaker 1v1)](#direct-messages-restricted-icebreaker-1v1) | 1 | 8 | `/api/v1/dm/leads`, `/api/v1/dm/conversations` |
 | [Dynamic Config](#dynamic-config) | 1 | 3 | `/api/v1/configs/public`, `/api/v1/admin/configs` |
 | [Ecosystem - Clubs & Free Art Exchange](#ecosystem---clubs-free-art-exchange) | 1 | 8 | `/api/v1/ecosystem/clubs` |
 | [Ecosystem - Palettes, Fursuit Care & Convention Checklists](#ecosystem---palettes-fursuit-care-convention-checklists) | 1 | 9 | `/api/v1/ecosystem/culture` |
@@ -160,7 +161,7 @@
 | [Search (Postgres + Reserved Elasticsearch SPI)](#search-postgres-reserved-elasticsearch-spi) | 1 | 1 | `/api/v1/search` |
 | [Share Cards - oEmbed & OpenGraph](#share-cards---oembed-opengraph) | 1 | 2 | `/api/v1/oembed`, `/api/v1/share/og` |
 | [Share Cards (Aggregated Payload for React Rendering)](#share-cards-aggregated-payload-for-react-rendering) | 1 | 2 | `/api/v1/users/{username}`, `/api/v1/fursonas/{id}` |
-| [Social (Light Public Interactions - No DM)](#social-light-public-interactions---no-dm) | 1 | 12 | `/api/v1/social/follows`, `/api/v1/social/artworks` |
+| [Social (Light Public Interactions - Restricted Icebreaker DM)](#social-light-public-interactions---restricted-icebreaker-dm) | 1 | 12 | `/api/v1/social/follows`, `/api/v1/social/artworks` |
 | [Species Taxonomy & Tag Aliases](#species-taxonomy-tag-aliases) | 1 | 5 | `/api/v1/taxonomy/species`, `/api/v1/admin/taxonomy` |
 | [User Growth, Levels & Points](#user-growth-levels-points) | 1 | 7 | `/api/v1/growth/me`, `/api/v1/growth/checkin` |
 | [Worlds (Lore Universes)](#worlds-lore-universes) | 1 | 5 | `/api/v1/worlds`, `/api/v1/worlds/{slug}` |
@@ -552,6 +553,23 @@
 | `DELETE` | `/api/v1/developer/keys/{keyId}` | JWT 登录 | - |
 | `GET` | `/api/v1/developer/apps/{appId}/webhooks/deliveries` | JWT 登录 | List recent webhook delivery attempts for a developer app |
 | `POST` | `/api/v1/developer/apps/{appId}/webhooks/test` | JWT 登录 | Send a signed test webhook event to the developer app · 限流: `ratelimit.write_per_minute` |
+
+### Direct Messages (Restricted Icebreaker 1v1)
+
+#### DmController（8 个端点）
+
+> 源码：[DmController.java](../src/main/java/com/fuzstar/backend/dm/controller/DmController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/dm/leads` | JWT 登录 | Send a single plain-text icebreaker to a non-mutual user · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `GET` | `/api/v1/dm/conversations` | JWT 登录 | List own conversations (cursor paginated) · 开关: `feature.dm.enabled` |
+| `GET` | `/api/v1/dm/conversations/{conversationId}/messages` | JWT 登录 | List messages in a conversation (cursor paginated, participant only) · 开关: `feature.dm.enabled` |
+| `POST` | `/api/v1/dm/conversations/{conversationId}/messages` | JWT 登录 | Send a message; the recipient's first reply unlocks a PENDING conversation · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `POST` | `/api/v1/dm/conversations/{conversationId}/read` | JWT 登录 | Mark a conversation as read · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `DELETE` | `/api/v1/dm/conversations/{conversationId}/messages/{messageId}` | JWT 登录 | Recall own message within window, or delete the other party's message from own view · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `POST` | `/api/v1/dm/conversations/{conversationId}/hide` | JWT 登录 | Hide a conversation from own list without removing the permanent dedup record · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `POST` | `/api/v1/dm/messages/{messageId}/reports` | JWT 登录 | Report a DM message into the moderation queue · 开关: `feature.dm.enabled` · 限流: `ratelimit.write_per_minute` |
 
 ### Dynamic Config
 
@@ -1014,7 +1032,7 @@
 | `GET` | `/api/v1/users/{username}/card` | 公开 | Aggregated social introduction card (扩列名片) payload |
 | `GET` | `/api/v1/fursonas/{id}/card` | 公开 | Aggregated fursona reference share card payload |
 
-### Social (Light Public Interactions - No DM)
+### Social (Light Public Interactions - Restricted Icebreaker DM)
 
 #### SocialController（12 个端点）
 

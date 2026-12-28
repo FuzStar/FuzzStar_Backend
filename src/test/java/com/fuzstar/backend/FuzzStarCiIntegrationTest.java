@@ -970,4 +970,104 @@ class FuzzStarCiIntegrationTest {
         var reloaded = context.getBean(com.fuzstar.backend.common.outbox.DomainEventOutboxMapper.class).selectById(row.getId());
         assertThat(reloaded.getStatus()).isEqualTo("SENT");
     }
+
+    @Test
+    void v25RestrictedIcebreakerDmShouldWorkOnPostgresAndRedis() {
+        assertThat(configService.getBoolean("feature.dm.enabled")).isFalse();
+        assertThat(configService.getInt("dm.lead.daily_limit_per_user")).isEqualTo(20);
+        assertThat(configService.getBoolean("dm.minor.allow_adult_minor")).isFalse();
+        assertThat(configService.getBoolean("dm.minor.unlock_on_follow_back")).isFalse();
+
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User adultA = insertCiUser("ci_v25a_" + s, now);
+        User adultB = insertCiUser("ci_v25b_" + s, now);
+        User minorC = insertCiUser("ci_v25c_" + s, now);
+
+        var ageMapper = context.getBean(com.fuzstar.backend.compliance.age.mapper.UserAgeProfileMapper.class);
+        insertAdultProfile(ageMapper, adultA.getId());
+        insertAdultProfile(ageMapper, adultB.getId());
+        var minorProfile = new com.fuzstar.backend.compliance.age.model.UserAgeProfile();
+        minorProfile.setUserId(minorC.getId());
+        minorProfile.setAgeTier("MINOR_VERIFIED");
+        minorProfile.setTeenModeEnabled(true);
+        minorProfile.setUpdatedAt(now);
+        ageMapper.insert(minorProfile);
+
+        var dm = context.getBean(com.fuzstar.backend.dm.service.DirectMessageService.class);
+        String originalFlag = configService.getString("feature.dm.enabled");
+        configService.updateConfig("feature.dm.enabled", "true", null);
+        try {
+            assertThatThrownBy(() -> dm.sendLead(adultA.getId(), minorC.getId(), "hello"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.AGE_RESTRICTED);
+
+            var lead = dm.sendLead(adultA.getId(), adultB.getId(), "hello from A");
+            assertThat(lead.state()).isEqualTo("PENDING");
+            assertThat(lead.otherUserId()).isEqualTo(adultB.getId());
+
+            assertThatThrownBy(() -> dm.sendLead(adultA.getId(), adultB.getId(), "another"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CONFLICT);
+
+            assertThatThrownBy(() -> dm.sendMessage(adultA.getId(), lead.id(), "second before unlock"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.CONFLICT);
+
+            var reply = dm.sendMessage(adultB.getId(), lead.id(), "sure, nice to meet you");
+            assertThat(reply.body()).isEqualTo("sure, nice to meet you");
+            var convMapper = context.getBean(com.fuzstar.backend.dm.mapper.DmConversationMapper.class);
+            assertThat(convMapper.findById(lead.id()).getState()).isEqualTo("UNLOCKED");
+            assertThat(convMapper.findById(lead.id()).getUnlockedReason()).isEqualTo("REPLY");
+
+            var history = dm.listMessages(adultA.getId(), lead.id(), null, 50);
+            assertThat(history.items()).hasSizeGreaterThanOrEqualTo(2);
+            assertThat(history.items()).anyMatch(m -> "hello from A".equals(m.body()));
+
+            var convs = dm.listConversations(adultB.getId(), null, 20);
+            assertThat(convs.items()).anyMatch(c -> c.id().equals(lead.id()));
+
+            dm.reportMessage(adultB.getId(), reply.id(), "HARASSMENT", "test report");
+            var reportMapper = context.getBean(com.fuzstar.backend.moderation.mapper.ReportMapper.class);
+            assertThat(reportMapper.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.fuzstar.backend.moderation.model.Report>()
+                    .eq(com.fuzstar.backend.moderation.model.Report::getTargetType, "MESSAGE")
+                    .eq(com.fuzstar.backend.moderation.model.Report::getTargetId, reply.id()))).isEqualTo(1);
+
+            dm.hideConversation(adultA.getId(), lead.id());
+            assertThat(dm.listConversations(adultA.getId(), null, 20).items())
+                    .noneMatch(c -> c.id().equals(lead.id()));
+            assertThat(convMapper.findPair(adultA.getId(), adultB.getId())).isNotNull();
+        } finally {
+            configService.updateConfig("feature.dm.enabled", originalFlag, null);
+        }
+    }
+
+    private User insertCiUser(String username, OffsetDateTime now) {
+        User u = new User();
+        u.setUsername(username);
+        u.setNickname("CI DM User");
+        u.setEmail(username + "@example.com");
+        u.setEmailVerified(true);
+        u.setBio(""); u.setPronouns(""); u.setRegion("");
+        u.setCreatorRoles(List.of()); u.setInterestTags(List.of());
+        u.setShowBirthday(false); u.setExternalLinks("[]");
+        u.setStatus("ACTIVE"); u.setSecurityVersion(1); u.setRole("USER");
+        u.setLastLoginAt(now); u.setCreatedAt(now); u.setUpdatedAt(now);
+        userMapper.insert(u);
+        return u;
+    }
+
+    private void insertAdultProfile(com.fuzstar.backend.compliance.age.mapper.UserAgeProfileMapper ageMapper, Long userId) {
+        var p = new com.fuzstar.backend.compliance.age.model.UserAgeProfile();
+        p.setUserId(userId);
+        p.setBirthYear(1995);
+        p.setBirthMonth(6);
+        p.setAgeTier("ADULT");
+        p.setTeenModeEnabled(false);
+        p.setUpdatedAt(OffsetDateTime.now());
+        ageMapper.insert(p);
+    }
 }

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        FuzzStar 严格遵守**全年龄（SFW）、纯人工原创（禁 AI）、零支付/零交易、零展会购票、V1 无私信群聊、无个性化推荐算法**边界。
+        FuzzStar 严格遵守**全年龄（SFW）、纯人工原创（禁 AI）、零支付/零交易、零展会购票、无私信群聊（仅开放受限破冰 1v1 私信）、无个性化推荐算法**边界。
 
   - type: checkboxes
     id: boundary_check
