@@ -43,14 +43,10 @@ const legacyControllerAllowlist = new Set([
   'src/main/java/com/fuzstar/backend/creator/controller/CreatorToolsController.java',
   'src/main/java/com/fuzstar/backend/developer/controller/OpenApiController.java',
   'src/main/java/com/fuzstar/backend/fursona/controller/FursuitLogController.java',
-  'src/main/java/com/fuzstar/backend/identity/DataExportController.java',
-  'src/main/java/com/fuzstar/backend/identity/sms/PhoneVerificationController.java',
   'src/main/java/com/fuzstar/backend/media/controller/MediaHashAdminController.java',
   'src/main/java/com/fuzstar/backend/ops/controller/OpsWebhookController.java',
   'src/main/java/com/fuzstar/backend/platform/controller/AdminOpsToolkitController.java',
   'src/main/java/com/fuzstar/backend/platform/controller/FacetedSearchController.java',
-  'src/main/java/com/fuzstar/backend/platform/controller/OEmbedShareController.java',
-  'src/main/java/com/fuzstar/backend/prompt/controller/CommunityPromptController.java',
   'src/main/java/com/fuzstar/backend/security/mfa/MfaController.java',
   'src/main/java/com/fuzstar/backend/social/controller/MutedFilterController.java'
 ])

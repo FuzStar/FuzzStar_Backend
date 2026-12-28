@@ -164,9 +164,11 @@ class V22PublicDataExposureTest {
         DynamicConfigService configService = mock(DynamicConfigService.class);
         UserMapper userMapper = mock(UserMapper.class);
         UserPrivacySettingMapper privacyMapper = mock(UserPrivacySettingMapper.class);
-        OEmbedShareController controller = new OEmbedShareController(artworkMapper, fursonaMapper, configService);
-        ReflectionTestUtils.setField(controller, "userMapper", userMapper);
-        ReflectionTestUtils.setField(controller, "privacyMapper", privacyMapper);
+        com.fuzstar.backend.platform.service.OEmbedShareService service =
+                new com.fuzstar.backend.platform.service.OEmbedShareService(artworkMapper, fursonaMapper, configService);
+        ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        ReflectionTestUtils.setField(service, "privacyMapper", privacyMapper);
+        OEmbedShareController controller = new OEmbedShareController(service);
 
         when(configService.getBoolean("share.oembed.enabled")).thenReturn(true);
         Fursona f = new Fursona();

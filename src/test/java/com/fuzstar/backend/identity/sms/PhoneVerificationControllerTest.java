@@ -44,7 +44,8 @@ class PhoneVerificationControllerTest {
         when(config.getInt("auth.otp.cooldown_seconds")).thenReturn(60);
         when(config.getInt("auth.otp.ttl_seconds")).thenReturn(300);
         when(config.getInt("auth.otp.max_attempts")).thenReturn(3);
-        controller = new PhoneVerificationController(config, List.of(gateway), redis, userMapper);
+        PhoneVerificationService service = new PhoneVerificationService(config, List.of(gateway), redis, userMapper);
+        controller = new PhoneVerificationController(service);
         principal = new AuthPrincipal(5L, "fox", "USER", 1, "jti");
     }
 

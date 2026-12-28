@@ -31,18 +31,41 @@ public class CreatorVerificationController {
     @PostMapping("/challenge")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Issue a one-time external bio verification code for artist/maker/UP/photographer verification")
-    public ApiResponse<CreatorVerification> issueChallenge(@AuthenticationPrincipal AuthPrincipal principal,
-                                                           @Valid @RequestBody ChallengeRequest req) {
-        return ApiResponse.ok(service.issueChallenge(
-                principal.userId(), req.creatorType(), req.externalPlatform(), req.externalProfileUrl()));
+    public ApiResponse<VerificationTicketResponse> issueChallenge(@AuthenticationPrincipal AuthPrincipal principal,
+                                                                  @Valid @RequestBody ChallengeRequest req) {
+        return ApiResponse.ok(VerificationTicketResponse.from(service.issueChallenge(
+                principal.userId(), req.creatorType(), req.externalPlatform(), req.externalProfileUrl())));
     }
 
     @PostMapping("/{id}/submit")
     @RateLimit(configKey = "ratelimit.write_per_minute")
-    public ApiResponse<CreatorVerification> submitProof(@AuthenticationPrincipal AuthPrincipal principal,
-                                                        @PathVariable Long id,
-                                                        @Valid @RequestBody SubmitProofRequest req) {
-        return ApiResponse.ok(service.submitProof(id, principal.userId(), req.proofMediaIds(), req.portfolioUrls(), req.note()));
+    public ApiResponse<VerificationTicketResponse> submitProof(@AuthenticationPrincipal AuthPrincipal principal,
+                                                               @PathVariable Long id,
+                                                               @Valid @RequestBody SubmitProofRequest req) {
+        return ApiResponse.ok(VerificationTicketResponse.from(
+                service.submitProof(id, principal.userId(), req.proofMediaIds(), req.portfolioUrls(), req.note())));
+    }
+
+    /** Owner-facing verification ticket view: never exposes internal reviewerId, reviewNote, or revokeReason. */
+    public record VerificationTicketResponse(Long id,
+                                             Long userId,
+                                             String creatorType,
+                                             String externalPlatform,
+                                             String externalProfileUrl,
+                                             String challengeCode,
+                                             java.time.OffsetDateTime challengeExpiresAt,
+                                             List<Long> proofMediaIds,
+                                             List<String> portfolioUrls,
+                                             String note,
+                                             String status,
+                                             java.time.OffsetDateTime createdAt,
+                                             java.time.OffsetDateTime reviewedAt) {
+        public static VerificationTicketResponse from(CreatorVerification v) {
+            return new VerificationTicketResponse(v.getId(), v.getUserId(), v.getCreatorType(),
+                    v.getExternalPlatform(), v.getExternalProfileUrl(), v.getChallengeCode(),
+                    v.getChallengeExpiresAt(), v.getProofMediaIds(), v.getPortfolioUrls(),
+                    v.getNote(), v.getStatus(), v.getCreatedAt(), v.getReviewedAt());
+        }
     }
 
     @GetMapping("/users/{userId}/badges")

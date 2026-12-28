@@ -33,10 +33,23 @@ public class ModerationController {
     @PostMapping("/api/v1/reports")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Submit a report (supports NSFW_VIOLATION, SUSPECTED_AI, ART_THEFT, DOXXING, COMMERCIAL_OR_TICKET_SPAM)")
-    public ApiResponse<Report> createReport(@Valid @RequestBody CreateReportRequest req,
-                                            @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(moderationService.createReport(
-                principal.userId(), req.targetType(), req.targetId(), req.reason(), req.description()));
+    public ApiResponse<ReportSubmissionResponse> createReport(@Valid @RequestBody CreateReportRequest req,
+                                                              @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(ReportSubmissionResponse.from(moderationService.createReport(
+                principal.userId(), req.targetType(), req.targetId(), req.reason(), req.description())));
+    }
+
+    /** Reporter-facing report receipt: never exposes internal handledBy or resolutionNote. */
+    public record ReportSubmissionResponse(Long id,
+                                           String targetType,
+                                           Long targetId,
+                                           String reason,
+                                           String status,
+                                           java.time.OffsetDateTime createdAt) {
+        public static ReportSubmissionResponse from(Report r) {
+            return new ReportSubmissionResponse(r.getId(), r.getTargetType(), r.getTargetId(),
+                    r.getReason(), r.getStatus(), r.getCreatedAt());
+        }
     }
 
     @GetMapping("/api/v1/admin/reports")

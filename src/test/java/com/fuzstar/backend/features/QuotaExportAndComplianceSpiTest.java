@@ -68,10 +68,12 @@ class QuotaExportAndComplianceSpiTest {
         u.setPhoneHash("sha256-phone");
         when(userMapper.selectById(5L)).thenReturn(u);
 
-        DataExportController controller = new DataExportController(
-                userMapper, mock(UserPrivacySettingMapper.class), mock(FursonaMapper.class),
-                mock(FursonaRevisionMapper.class), mock(FursuitMapper.class),
-                mock(ArtworkMapper.class), mock(ConventionCheckinMapper.class));
+        com.fuzstar.backend.identity.service.DataExportService exportService =
+                new com.fuzstar.backend.identity.service.DataExportService(
+                        userMapper, mock(UserPrivacySettingMapper.class), mock(FursonaMapper.class),
+                        mock(FursonaRevisionMapper.class), mock(FursuitMapper.class),
+                        mock(ArtworkMapper.class), mock(ConventionCheckinMapper.class));
+        DataExportController controller = new DataExportController(exportService);
 
         Map<String, Object> exported = controller.export(new AuthPrincipal(5L, "fox", "USER", 1, "jti")).data();
         Map<String, Object> profile = (Map<String, Object>) exported.get("profile");
@@ -87,8 +89,10 @@ class QuotaExportAndComplianceSpiTest {
         assertThat(router.activeGateway().providerName()).isEqualTo("LOCAL_ONLY");
 
         when(cfg.getString("identity.sms.provider")).thenReturn("DISABLED");
-        PhoneVerificationController phoneCtrl = new PhoneVerificationController(
-                cfg, List.of(new DisabledSmsGateway()), mock(StringRedisTemplate.class), mock(UserMapper.class));
+        com.fuzstar.backend.identity.sms.PhoneVerificationService phoneService =
+                new com.fuzstar.backend.identity.sms.PhoneVerificationService(
+                        cfg, List.of(new DisabledSmsGateway()), mock(StringRedisTemplate.class), mock(UserMapper.class));
+        PhoneVerificationController phoneCtrl = new PhoneVerificationController(phoneService);
         assertThatThrownBy(() -> phoneCtrl.sendOtp(new PhoneVerificationController.SendPhoneOtpRequest("13800138000"),
                 new AuthPrincipal(1L, "fox", "USER", 1, "jti")))
                 .isInstanceOf(BusinessException.class)
