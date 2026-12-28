@@ -3,10 +3,13 @@ package com.fuzstar.backend.security.mfa;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.mfa.mapper.UserMfaTotpMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +32,27 @@ public class MfaService {
     private TotpSecretCipher totpSecretCipher;
     @Autowired(required = false)
     private StringRedisTemplate redis;
+    @Autowired(required = false)
+    private UserMapper userMapper;
+    @Autowired(required = false)
+    private PasswordEncoder passwordEncoder;
+
+    public void requireStepUp(Long userId, String password, String totpCode) {
+        boolean verified = false;
+        if (totpCode != null && !totpCode.isBlank()) {
+            verified = verifyLoginCode(userId, totpCode);
+        }
+        if (!verified && password != null && !password.isBlank()
+                && userMapper != null && passwordEncoder != null) {
+            User u = userMapper.selectById(userId);
+            verified = u != null && u.getPasswordHash() != null
+                    && passwordEncoder.matches(password, u.getPasswordHash());
+        }
+        if (!verified) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
+                    "Step-up verification required (password or TOTP/recovery code)");
+        }
+    }
 
     @Autowired
     public MfaService(UserMfaTotpMapper totpMapper,

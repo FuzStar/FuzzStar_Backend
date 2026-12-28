@@ -56,7 +56,9 @@ class SearchRankingAndMutedTest {
         UserMutedFilterMapper mapper = mock(UserMutedFilterMapper.class);
         when(mapper.selectCount(any())).thenReturn(2L);
 
-        MutedFilterController controller = new MutedFilterController(mapper, cfg);
+        com.fuzstar.backend.social.service.MutedFilterService service =
+                new com.fuzstar.backend.social.service.MutedFilterService(mapper, cfg);
+        MutedFilterController controller = new MutedFilterController(service);
         AuthPrincipal me = new AuthPrincipal(10L, "fox", "USER", 1, "jti");
         assertThatThrownBy(() -> controller.add(new MutedFilterController.AddFilterRequest("TAG", "spoiler"), me))
                 .isInstanceOf(BusinessException.class)

@@ -33,23 +33,7 @@ const forbidden = [
   [/@CrossOrigin\s*\(\s*origins\s*=\s*["']\*["']/, 'wildcard CORS origin']
 ]
 
-const legacyControllerAllowlist = new Set([
-  'src/main/java/com/fuzstar/backend/admin/controller/AdminAnalyticsController.java',
-  'src/main/java/com/fuzstar/backend/audit/controller/AuditController.java',
-  'src/main/java/com/fuzstar/backend/community/controller/GuidelinesController.java',
-  'src/main/java/com/fuzstar/backend/community/controller/RssFeedController.java',
-  'src/main/java/com/fuzstar/backend/compliance/report/TransparencyReportController.java',
-  'src/main/java/com/fuzstar/backend/configcenter/BootstrapCapabilitiesController.java',
-  'src/main/java/com/fuzstar/backend/creator/controller/CreatorToolsController.java',
-  'src/main/java/com/fuzstar/backend/developer/controller/OpenApiController.java',
-  'src/main/java/com/fuzstar/backend/fursona/controller/FursuitLogController.java',
-  'src/main/java/com/fuzstar/backend/media/controller/MediaHashAdminController.java',
-  'src/main/java/com/fuzstar/backend/ops/controller/OpsWebhookController.java',
-  'src/main/java/com/fuzstar/backend/platform/controller/AdminOpsToolkitController.java',
-  'src/main/java/com/fuzstar/backend/platform/controller/FacetedSearchController.java',
-  'src/main/java/com/fuzstar/backend/security/mfa/MfaController.java',
-  'src/main/java/com/fuzstar/backend/social/controller/MutedFilterController.java'
-])
+const legacyControllerAllowlist = new Set([])
 const controllerForbidden = [
   [/\b(?:private|protected|public)\s+(?:final\s+)?[\w<>]*(?:Mapper|JdbcTemplate|RedisTemplate)\b/, 'controller must not inject Mapper/JdbcTemplate/RedisTemplate; delegate to a Service'],
   [/@Transactional\b/, 'controller must not declare @Transactional; move transaction boundary to a Service'],

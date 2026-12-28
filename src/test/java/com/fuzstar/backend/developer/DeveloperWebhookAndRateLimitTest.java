@@ -80,7 +80,9 @@ class DeveloperWebhookAndRateLimitTest {
         priv.setVisibility("PRIVATE");
         when(fursonaMapper.selectById(55L)).thenReturn(priv);
 
-        OpenApiController controller = new OpenApiController(portal, artworkMapper, fursonaMapper, conventionMapper);
+        com.fuzstar.backend.developer.service.OpenApiService openApiService =
+                new com.fuzstar.backend.developer.service.OpenApiService(portal, artworkMapper, fursonaMapper, conventionMapper);
+        OpenApiController controller = new OpenApiController(openApiService);
         assertThatThrownBy(() -> controller.fursona("fs_live_ok", 55L, new MockHttpServletResponse()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);

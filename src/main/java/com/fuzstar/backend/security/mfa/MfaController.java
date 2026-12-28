@@ -5,8 +5,6 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
-import com.fuzstar.backend.identity.mapper.UserMapper;
-import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,7 +13,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -28,10 +25,6 @@ public class MfaController {
 
     private final MfaService mfaService;
     private final RecoveryCodeService recoveryCodeService;
-    @Autowired(required = false)
-    private UserMapper userMapper;
-    @Autowired(required = false)
-    private PasswordEncoder passwordEncoder;
     @Autowired(required = false)
     private DynamicConfigService configService;
 
@@ -51,8 +44,8 @@ public class MfaController {
     public ApiResponse<Map<String, Object>> setup(@Valid @RequestBody(required = false) StepUpRequest req,
                                                   @AuthenticationPrincipal AuthPrincipal principal) {
         if (mfaService.isTotpEnabled(principal.userId())) {
-            // Rebinding an existing authenticator must never be possible with a bearer token alone.
-            requireStepUp(principal, req);
+            mfaService.requireStepUp(principal.userId(),
+                    req == null ? null : req.password(), req == null ? null : req.totpCode());
         }
         return ApiResponse.ok(mfaService.setupTotp(principal.userId(), principal.username()));
     }
@@ -82,26 +75,10 @@ public class MfaController {
             @AuthenticationPrincipal AuthPrincipal principal) {
         boolean stepUpRequired = configService == null || configService.getBoolean("auth.step_up.enabled");
         if (stepUpRequired) {
-            requireStepUp(principal, req);
+            mfaService.requireStepUp(principal.userId(),
+                    req == null ? null : req.password(), req == null ? null : req.totpCode());
         }
         return ApiResponse.ok(recoveryCodeService.regenerateBatch(principal.userId()));
-    }
-
-    private void requireStepUp(AuthPrincipal principal, StepUpRequest req) {
-        boolean verified = false;
-        if (req != null && req.totpCode() != null && !req.totpCode().isBlank()) {
-            verified = mfaService.verifyLoginCode(principal.userId(), req.totpCode());
-        }
-        if (!verified && req != null && req.password() != null && !req.password().isBlank()
-                && userMapper != null && passwordEncoder != null) {
-            User u = userMapper.selectById(principal.userId());
-            verified = u != null && u.getPasswordHash() != null
-                    && passwordEncoder.matches(req.password(), u.getPasswordHash());
-        }
-        if (!verified) {
-            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS,
-                    "Step-up verification required (password or TOTP/recovery code)");
-        }
     }
 
     @GetMapping("/recovery-codes/status")

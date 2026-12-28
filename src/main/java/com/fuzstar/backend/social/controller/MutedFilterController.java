@@ -1,13 +1,9 @@
 package com.fuzstar.backend.social.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ApiResponse;
-import com.fuzstar.backend.common.api.ErrorCode;
-import com.fuzstar.backend.common.exception.BusinessException;
-import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
-import com.fuzstar.backend.social.mapper.UserMutedFilterMapper;
 import com.fuzstar.backend.social.model.UserMutedFilter;
+import com.fuzstar.backend.social.service.MutedFilterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -17,7 +13,6 @@ import jakarta.validation.constraints.Size;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 
 @RestController
@@ -25,48 +20,27 @@ import java.util.List;
 @Tag(name = "Muted Tags & Keywords")
 public class MutedFilterController {
 
-    private final UserMutedFilterMapper filterMapper;
-    private final DynamicConfigService configService;
+    private final MutedFilterService service;
 
-    public MutedFilterController(UserMutedFilterMapper filterMapper, DynamicConfigService configService) {
-        this.filterMapper = filterMapper;
-        this.configService = configService;
+    public MutedFilterController(MutedFilterService service) {
+        this.service = service;
     }
 
     @GetMapping
     public ApiResponse<List<UserMutedFilter>> list(@AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(filterMapper.selectList(new LambdaQueryWrapper<UserMutedFilter>()
-                .eq(UserMutedFilter::getUserId, principal.userId())
-                .orderByDesc(UserMutedFilter::getCreatedAt)));
+        return ApiResponse.ok(service.list(principal.userId()));
     }
 
     @PostMapping
     @Operation(summary = "Add a muted TAG or KEYWORD filter for personal feed filtering")
     public ApiResponse<UserMutedFilter> add(@Valid @RequestBody AddFilterRequest req,
                                             @AuthenticationPrincipal AuthPrincipal principal) {
-        int maxCount = configService.getInt("identity.muted_filters.max_count");
-        long current = filterMapper.selectCount(new LambdaQueryWrapper<UserMutedFilter>()
-                .eq(UserMutedFilter::getUserId, principal.userId()));
-        if (current >= maxCount) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
-                    "Muted filter limit reached: " + maxCount);
-        }
-        UserMutedFilter f = new UserMutedFilter();
-        f.setUserId(principal.userId());
-        f.setFilterType(req.filterType().toUpperCase());
-        f.setFilterValue(req.filterValue().trim().toLowerCase());
-        f.setCreatedAt(OffsetDateTime.now());
-        filterMapper.insert(f);
-        return ApiResponse.ok(f);
+        return ApiResponse.ok(service.add(principal.userId(), req.filterType(), req.filterValue()));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id, @AuthenticationPrincipal AuthPrincipal principal) {
-        UserMutedFilter f = filterMapper.selectById(id);
-        if (f == null || !f.getUserId().equals(principal.userId())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "Muted filter not found");
-        }
-        filterMapper.deleteById(id);
+        service.delete(id, principal.userId());
         return ApiResponse.ok();
     }
 

@@ -139,7 +139,9 @@ class V22PublicDataExposureTest {
         approved.setModerationStatus("APPROVED");
         when(artworkMapper.selectList(any())).thenReturn(List.of(approved));
 
-        FacetedSearchController controller = new FacetedSearchController(artworkMapper);
+        com.fuzstar.backend.platform.service.FacetedSearchService searchService =
+                new com.fuzstar.backend.platform.service.FacetedSearchService(artworkMapper);
+        FacetedSearchController controller = new FacetedSearchController(searchService);
         assertThat(controller.faceted(null, null, "fox", 20).data()).hasSize(1);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<LambdaQueryWrapper<Artwork>> facetCaptor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);

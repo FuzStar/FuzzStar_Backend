@@ -19,7 +19,9 @@ class RssAndOpsWebhookTest {
     void rssRenderShouldEscapeXml() {
         SecurityProperties props = new SecurityProperties();
         props.setPublicUrl("https://fuzzstar.org");
-        RssFeedController ctrl = new RssFeedController(null, null, null, props);
+        com.fuzstar.backend.community.service.RssFeedService rssService =
+                new com.fuzstar.backend.community.service.RssFeedService(null, null, null, props);
+        RssFeedController ctrl = new RssFeedController(rssService);
 
         Artwork a = new Artwork();
         a.setId(101L);

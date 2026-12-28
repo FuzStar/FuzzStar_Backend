@@ -137,11 +137,13 @@ class BusinessLoopClosureTest {
         AuditLogService audit = mock(AuditLogService.class);
         when(audit.verifyChain()).thenReturn(Map.of("valid", true));
 
-        TransparencyReportController controller = new TransparencyReportController(
-                mock(ReportMapper.class),
-                mock(com.fuzstar.backend.moderation.mapper.ContentAppealMapper.class),
-                mock(CopyrightTakedownMapper.class),
-                audit);
+        com.fuzstar.backend.compliance.report.TransparencyReportService service =
+                new com.fuzstar.backend.compliance.report.TransparencyReportService(
+                        mock(ReportMapper.class),
+                        mock(com.fuzstar.backend.moderation.mapper.ContentAppealMapper.class),
+                        mock(CopyrightTakedownMapper.class),
+                        audit);
+        TransparencyReportController controller = new TransparencyReportController(service);
 
         controller.report();
         controller.report();

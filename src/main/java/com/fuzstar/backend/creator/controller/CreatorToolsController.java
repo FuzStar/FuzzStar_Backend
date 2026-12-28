@@ -1,8 +1,6 @@
 package com.fuzstar.backend.creator.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
-import com.fuzstar.backend.common.api.ErrorCode;
-import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.creator.model.ConventionPhotoClaim;
 import com.fuzstar.backend.creator.model.CreatorCommissionBoard;
@@ -12,8 +10,6 @@ import com.fuzstar.backend.creator.service.CommissionBoardService;
 import com.fuzstar.backend.creator.service.ConventionPhotoClaimService;
 import com.fuzstar.backend.creator.service.ExternalChallengeVerifier;
 import com.fuzstar.backend.creator.service.SocialBindingService;
-import com.fuzstar.backend.growth.mapper.CreatorVerificationMapper;
-import com.fuzstar.backend.growth.model.CreatorVerification;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,7 +17,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,8 +32,6 @@ public class CreatorToolsController {
     private final ConventionPhotoClaimService photoClaimService;
     private final SocialBindingService socialBindingService;
     private final ExternalChallengeVerifier challengeVerifier;
-    @Autowired(required = false)
-    private CreatorVerificationMapper verificationMapper;
 
     public CreatorToolsController(CommissionBoardService boardService,
                                   ConventionPhotoClaimService photoClaimService,
@@ -135,15 +128,7 @@ public class CreatorToolsController {
     @Operation(summary = "Attempt SSRF-safe automated challenge code verification on creator profile URL")
     public ApiResponse<Map<String, Object>> autoVerify(@AuthenticationPrincipal AuthPrincipal principal,
                                                        @PathVariable Long id) {
-        if (verificationMapper == null) {
-            throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Verification repository unavailable");
-        }
-        CreatorVerification ticket = verificationMapper.selectById(id);
-        if (ticket == null || !principal.userId().equals(ticket.getUserId())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "Verification ticket not found");
-        }
-        boolean matched = challengeVerifier.verifyCodeOnProfile(ticket.getExternalProfileUrl(), ticket.getChallengeCode());
-        return ApiResponse.ok(Map.of("verificationId", id, "matched", matched));
+        return ApiResponse.ok(challengeVerifier.autoVerifyForUser(principal.userId(), id));
     }
 
     public record BoardRequest(String status, String headline, String turnaroundNote,
