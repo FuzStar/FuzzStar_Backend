@@ -84,7 +84,7 @@ public class FursonaController {
     @RequireFeature(configKey = "feature.fursona.enabled", penaltyFeature = "CREATE_FURSONA", blockWhenMuted = true)
     @Operation(summary = "Update a fursona and automatically save previous version snapshot")
     public ApiResponse<Fursona> updateFursona(@PathVariable Long id,
-                                              @RequestBody UpdateFursonaRequest req,
+                                              @Valid @RequestBody UpdateFursonaRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(fursonaService.updateWithRevision(
                 id, principal.userId(), req.name(), req.species(), req.subSpecies(),
@@ -153,7 +153,7 @@ public class FursonaController {
     @PutMapping("/api/v1/fursuits/{id}")
     @RequireFeature(configKey = "feature.fursuit.enabled", penaltyFeature = "CREATE_FURSUIT", blockWhenMuted = true)
     public ApiResponse<Fursuit> updateFursuit(@PathVariable Long id,
-                                              @RequestBody CreateFursuitRequest req,
+                                              @Valid @RequestBody UpdateFursuitRequest req,
                                               @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(fursonaService.updateFursuit(
                 id, principal.userId(), req.fursonaId(), req.name(), req.suitType(),
@@ -167,10 +167,21 @@ public class FursonaController {
     }
 
     public record UpdateFursonaRequest(
-            String name, String species, String subSpecies, String genderLabel,
-            String tagline, String loreMarkdown, String colorPaletteJson,
-            List<String> tags, String visibility, String watermarkPolicy,
-            String designerCreditJson, String changeSummary
+            @Size(max = 100) String name, @Size(max = 64) String species, @Size(max = 64) String subSpecies,
+            @Size(max = 40) String genderLabel, @Size(max = 200) String tagline, @Size(max = 10000) String loreMarkdown,
+            @Size(max = 4000) String colorPaletteJson, @Size(max = 20) List<@Size(max = 32) String> tags,
+            @Size(max = 24) String visibility, @Size(max = 24) String watermarkPolicy,
+            @Size(max = 4000) String designerCreditJson, @Size(max = 300) String changeSummary
+    ) {}
+
+    public record UpdateFursuitRequest(
+            Long fursonaId,
+            @Size(max = 100) String name,
+            @Size(max = 24) String suitType,
+            @Size(max = 4000) String makerCreditJson,
+            LocalDate debutDate,
+            @Size(max = 5000) String careNotes,
+            @Size(max = 24) String visibility
     ) {}
 
     public record AddFursonaImageRequest(@NotNull Long mediaId, @Size(max = 32) String imageRole,

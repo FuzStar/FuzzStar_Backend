@@ -1,6 +1,8 @@
 package com.fuzstar.backend.ops.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.ops.mapper.OpsWebhookMapper;
 import com.fuzstar.backend.ops.model.OpsWebhook;
 import org.springframework.stereotype.Service;
@@ -43,6 +45,8 @@ public class OpsWebhookAdminService {
     }
 
     public void delete(Long id) {
-        mapper.deleteById(id);
+        if (mapper.deleteById(id) == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Webhook not found");
+        }
     }
 }

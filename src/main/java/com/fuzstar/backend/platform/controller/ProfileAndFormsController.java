@@ -49,7 +49,7 @@ public class ProfileAndFormsController {
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Update current user's profile showcase (pinned artworks, badges, accent color)")
     public ApiResponse<UserProfileShowcase> updateMyShowcase(@AuthenticationPrincipal AuthPrincipal principal,
-                                                             @RequestBody ShowcaseRequest req) {
+                                                             @Valid @RequestBody ShowcaseRequest req) {
         return ApiResponse.ok(service.updateMyShowcase(principal.userId(), req.featuredFursonaId(),
                 req.pinnedArtworkIds(), req.pinnedBadgeCodes(), req.bannerMediaId(), req.themeAccentHex()));
     }

@@ -107,7 +107,7 @@ public class ArtworkController {
     @PutMapping("/{id}/comments-settings")
     @Operation(summary = "Toggle comments on/off or pin a comment on an artwork")
     public ApiResponse<Artwork> updateCommentSettings(@PathVariable Long id,
-                                                      @RequestBody CommentSettingsRequest req,
+                                                      @Valid @RequestBody CommentSettingsRequest req,
                                                       @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(artworkService.updateCommentSettings(
                 id, principal.userId(), req.commentsDisabled(), req.pinnedCommentId()));

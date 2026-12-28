@@ -4,6 +4,8 @@ import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.platform.service.AdminOpsToolkitService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,15 +32,15 @@ public class AdminOpsToolkitController {
 
     @PostMapping("/sensitive-words/dry-run")
     @Operation(summary = "Test sample text against active sensitive words before publishing changes")
-    public ApiResponse<Map<String, Object>> dryRun(@RequestBody DryRunRequest req) {
+    public ApiResponse<Map<String, Object>> dryRun(@Valid @RequestBody DryRunRequest req) {
         return ApiResponse.ok(service.dryRun(req == null ? null : req.text()));
     }
 
     @PostMapping("/sensitive-words/batch-import")
-    public ApiResponse<Map<String, Object>> batchImport(@RequestBody BatchImportRequest req) {
+    public ApiResponse<Map<String, Object>> batchImport(@Valid @RequestBody BatchImportRequest req) {
         return ApiResponse.ok(service.batchImport(req == null ? null : req.words(), req == null ? null : req.action()));
     }
 
-    public record DryRunRequest(String text) {}
-    public record BatchImportRequest(List<String> words, String action) {}
+    public record DryRunRequest(@Size(max = 10000) String text) {}
+    public record BatchImportRequest(@Size(max = 500) List<@Size(max = 100) String> words, @Size(max = 16) String action) {}
 }

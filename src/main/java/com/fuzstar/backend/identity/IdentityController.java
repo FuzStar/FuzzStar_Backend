@@ -68,9 +68,18 @@ public class IdentityController {
     @PutMapping("/api/v1/users/me/notification-preferences")
     @Operation(summary = "Update current user's customizable notification preferences")
     public ApiResponse<UserNotificationPreference> updateNotificationPreferences(
-            @RequestBody UserNotificationPreference body,
+            @Valid @RequestBody UpdateNotificationPreferenceRequest body,
             @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(identityService.updateNotificationPreferences(principal.userId(), body));
+        UserNotificationPreference pref = new UserNotificationPreference();
+        pref.setInAppEnabled(body.inAppEnabled());
+        pref.setEmailEnabled(body.emailEnabled());
+        pref.setNotifyNewDeviceLogin(body.notifyNewDeviceLogin());
+        pref.setNotifySecurityAlerts(body.notifySecurityAlerts());
+        pref.setNotifySocialInteractions(body.notifySocialInteractions());
+        pref.setNotifyTagClaims(body.notifyTagClaims());
+        pref.setNotifyCoauthorInvites(body.notifyCoauthorInvites());
+        pref.setNotifyAnnouncements(body.notifyAnnouncements());
+        return ApiResponse.ok(identityService.updateNotificationPreferences(principal.userId(), pref));
     }
 
     @GetMapping("/api/v1/users/me/privacy")
@@ -79,9 +88,14 @@ public class IdentityController {
     }
 
     @PutMapping("/api/v1/users/me/privacy")
-    public ApiResponse<UserPrivacySetting> updatePrivacy(@RequestBody UserPrivacySetting body,
+    public ApiResponse<UserPrivacySetting> updatePrivacy(@Valid @RequestBody UpdatePrivacyRequest body,
                                                          @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(identityService.updatePrivacy(principal.userId(), body));
+        UserPrivacySetting setting = new UserPrivacySetting();
+        setting.setProfileVisibility(body.profileVisibility());
+        setting.setCommentPermission(body.commentPermission());
+        setting.setFursonaTagApproval(body.fursonaTagApproval());
+        setting.setDefaultWatermarkOn(body.defaultWatermarkOn());
+        return ApiResponse.ok(identityService.updatePrivacy(principal.userId(), setting));
     }
 
     @PostMapping("/api/v1/blocks/{targetUserId}")
@@ -138,4 +152,20 @@ public class IdentityController {
         }
     }
     public record CreateInviteRequest(@Min(1) @Max(1000) int maxUses, OffsetDateTime expiresAt) {}
+    public record UpdateNotificationPreferenceRequest(
+            Boolean inAppEnabled,
+            Boolean emailEnabled,
+            Boolean notifyNewDeviceLogin,
+            Boolean notifySecurityAlerts,
+            Boolean notifySocialInteractions,
+            Boolean notifyTagClaims,
+            Boolean notifyCoauthorInvites,
+            Boolean notifyAnnouncements
+    ) {}
+    public record UpdatePrivacyRequest(
+            @Size(max = 24) String profileVisibility,
+            @Size(max = 24) String commentPermission,
+            @Size(max = 24) String fursonaTagApproval,
+            Boolean defaultWatermarkOn
+    ) {}
 }

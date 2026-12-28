@@ -52,7 +52,7 @@ public class CreatorToolsController {
     @PutMapping("/boards/me")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     public ApiResponse<CreatorCommissionBoard> upsertBoard(@AuthenticationPrincipal AuthPrincipal principal,
-                                                           @RequestBody BoardRequest req) {
+                                                           @Valid @RequestBody BoardRequest req) {
         return ApiResponse.ok(boardService.upsertBoard(principal.userId(), req.status(),
                 req.headline(), req.turnaroundNote(), req.externalQueueUrl(), req.rulesMarkdown()));
     }
@@ -131,8 +131,9 @@ public class CreatorToolsController {
         return ApiResponse.ok(challengeVerifier.autoVerifyForUser(principal.userId(), id));
     }
 
-    public record BoardRequest(String status, String headline, String turnaroundNote,
-                               String externalQueueUrl, String rulesMarkdown) {}
+    public record BoardRequest(@Size(max = 32) String status, @Size(max = 120) String headline,
+                               @Size(max = 120) String turnaroundNote, @Size(max = 500) String externalQueueUrl,
+                               @Size(max = 4000) String rulesMarkdown) {}
     public record SlotRequest(@NotBlank @Size(max = 120) String slotLabel, String stage, int sortOrder, String note) {}
     public record UpdateSlotRequest(@NotBlank String stage, String note) {}
     public record PhotoClaimRequest(@NotNull Long artworkId, Long conventionId, Long fursonaId,

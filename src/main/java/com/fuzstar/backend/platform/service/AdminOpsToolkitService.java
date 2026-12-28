@@ -1,13 +1,18 @@
 package com.fuzstar.backend.platform.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cluster.ClusterSyncBus;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.security.PiiProtectionService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.mapper.SensitiveWordMapper;
 import com.fuzstar.backend.moderation.model.SensitiveWord;
 import com.fuzstar.backend.moderation.service.AuditLogService;
+import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.security.auth.RefreshTokenService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -16,10 +21,16 @@ import java.util.*;
 @Service
 public class AdminOpsToolkitService {
 
+    private static final Set<String> ALLOWED_ACTIONS = Set.of("BLOCK", "REVIEW");
+
     private final UserMapper userMapper;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
     private final SensitiveWordMapper sensitiveWordMapper;
+    @Autowired(required = false)
+    private SensitiveWordSafetyAdapter safetyAdapter;
+    @Autowired(required = false)
+    private ClusterSyncBus clusterSyncBus;
 
     public AdminOpsToolkitService(UserMapper userMapper,
                                   RefreshTokenService refreshTokenService,
@@ -63,19 +74,39 @@ public class AdminOpsToolkitService {
     }
 
     public Map<String, Object> batchImport(List<String> words, String rawAction) {
+        if (words == null || words.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "words must not be empty");
+        }
+        if (words.size() > 500) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 500 words per batch import");
+        }
+        String action = (rawAction == null || rawAction.isBlank())
+                ? "REVIEW" : rawAction.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_ACTIONS.contains(action)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid sensitive word action: " + action);
+        }
+        Set<String> seen = new LinkedHashSet<>();
         int inserted = 0;
-        if (words != null) {
-            String action = rawAction == null || rawAction.isBlank() ? "FLAG" : rawAction.trim().toUpperCase(Locale.ROOT);
-            for (String raw : words) {
-                if (raw == null || raw.isBlank()) continue;
-                SensitiveWord w = new SensitiveWord();
-                w.setWord(raw.trim());
-                w.setAction(action);
-                w.setEnabled(true);
-                w.setCreatedAt(OffsetDateTime.now());
-                sensitiveWordMapper.insert(w);
-                inserted++;
+        OffsetDateTime now = OffsetDateTime.now();
+        for (String raw : words) {
+            if (raw == null || raw.isBlank()) continue;
+            String trimmed = raw.trim();
+            if (trimmed.length() > 100) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Sensitive word exceeds 100 characters");
             }
+            if (!seen.add(trimmed.toLowerCase(Locale.ROOT))) continue;
+            SensitiveWord w = new SensitiveWord();
+            w.setWord(trimmed);
+            w.setCategory("IMPORTED");
+            w.setAction(action);
+            w.setEnabled(true);
+            w.setCreatedAt(now);
+            sensitiveWordMapper.insert(w);
+            inserted++;
+        }
+        if (inserted > 0) {
+            if (safetyAdapter != null) safetyAdapter.reloadCustomWords();
+            if (clusterSyncBus != null) clusterSyncBus.publishSensitiveWordReload();
         }
         return Map.of("inserted", inserted);
     }

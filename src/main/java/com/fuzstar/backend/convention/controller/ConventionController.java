@@ -61,7 +61,7 @@ public class ConventionController {
     @RequireFeature(configKey = "feature.convention.enabled", penaltyFeature = "CONVENTION_CHECKIN", blockWhenMuted = true)
     @Operation(summary = "Check in to a convention (INTERESTED / ATTENDED / FURSUITING)")
     public ApiResponse<ConventionCheckin> checkin(@PathVariable String slug,
-                                                  @RequestBody CheckinRequest req,
+                                                  @Valid @RequestBody CheckinRequest req,
                                                   @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(conventionService.checkin(
                 slug, principal.userId(), req.fursonaId(), req.checkinType(), req.note()));
