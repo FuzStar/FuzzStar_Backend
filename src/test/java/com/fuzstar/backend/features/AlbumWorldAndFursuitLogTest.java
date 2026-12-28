@@ -48,8 +48,10 @@ class AlbumWorldAndFursuitLogTest {
         f.setName("Luna");
         when(fursonaMapper.selectById(2L)).thenReturn(f);
 
-        WorldController controller = new WorldController(worldMapper, wfMapper, fursonaMapper,
-                mock(AbacPolicyEngine.class), safety, notif);
+        com.fuzstar.backend.world.service.WorldService service =
+                new com.fuzstar.backend.world.service.WorldService(worldMapper, wfMapper, fursonaMapper,
+                        mock(AbacPolicyEngine.class), safety, notif);
+        WorldController controller = new WorldController(service);
 
         AuthPrincipal actor = new AuthPrincipal(10L, "owner", "USER", 1, "jti");
         WorldFursona wf = controller.addFursona(1L, new WorldController.AddFursonaRequest(2L, "Mage"), actor).data();

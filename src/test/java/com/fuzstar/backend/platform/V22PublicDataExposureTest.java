@@ -199,7 +199,9 @@ class V22PublicDataExposureTest {
         FursonaMapper fursonaMapper = mock(FursonaMapper.class);
         FursonaImageMapper imageMapper = mock(FursonaImageMapper.class);
         ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
-        ShareCardController cardController = new ShareCardController(userMapper, privacyMapper, fursonaMapper, imageMapper, artworkMapper, abac());
+        com.fuzstar.backend.card.ShareCardService cardService =
+                new com.fuzstar.backend.card.ShareCardService(userMapper, privacyMapper, fursonaMapper, imageMapper, artworkMapper, abac());
+        ShareCardController cardController = new ShareCardController(cardService);
 
         User u = activeUser(77L);
         u.setPrimaryFursonaId(5L);
