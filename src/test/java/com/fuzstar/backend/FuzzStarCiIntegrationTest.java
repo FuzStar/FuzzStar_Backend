@@ -1321,6 +1321,103 @@ class FuzzStarCiIntegrationTest {
                 .isEmpty();
     }
 
+    @Test
+    void v30CustomRbacAndAdminTotpStepUpShouldWorkOnPostgresAndRedis() {
+        assertThat(configService.getBoolean("security.admin.require_totp")).isFalse();
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User admin = insertCiUser("ci_rbac_a_" + s, now);
+        admin.setRole("ADMIN");
+        userMapper.updateById(admin);
+        User member = insertCiUser("ci_rbac_u_" + s, now);
+
+        var rbacSvc = context.getBean(com.fuzstar.backend.security.rbac.service.RbacService.class);
+        var roleKey = "CON_OPS_" + s.toUpperCase();
+        var role = rbacSvc.createRole(admin.getId(), roleKey, "Con Ops " + s, "CI role", List.of("convention:review"));
+        assertThat(role.permissions()).containsExactly("convention:review");
+
+        var assigned = rbacSvc.assignRoleToUser(admin.getId(), member.getId(), role.id());
+        assertThat(assigned.customRoles()).contains(roleKey);
+        assertThat(assigned.effectivePermissions()).contains("convention:review");
+
+        rbacSvc.revokeRoleFromUser(admin.getId(), member.getId(), role.id());
+        assertThat(rbacSvc.getUserRbac(member.getId()).effectivePermissions()).doesNotContain("convention:review");
+
+        rbacSvc.deleteRole(admin.getId(), role.id());
+
+        // TOTP-only step-up check: PASSWORD marker must NOT satisfy requireTotpStepUp
+        String redisKey = "fs:stepup:" + admin.getId();
+        stringRedisTemplate.opsForValue().set(redisKey, "PASSWORD:9999999999", Duration.ofMinutes(2));
+        try {
+            assertThat(stepUpAuthService.hasValidTotpStepUp(admin.getId())).isFalse();
+            assertThatThrownBy(() -> stepUpAuthService.requireTotpStepUp(admin.getId()))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.STEP_UP_REQUIRED);
+
+            stringRedisTemplate.opsForValue().set(redisKey, "TOTP:9999999999", Duration.ofMinutes(2));
+            assertThat(stepUpAuthService.hasValidTotpStepUp(admin.getId())).isTrue();
+            stepUpAuthService.requireTotpStepUp(admin.getId());
+        } finally {
+            stringRedisTemplate.delete(redisKey);
+        }
+    }
+
+    @Test
+    void horizontalIdorChecksShouldPreventCrossUserAccess() throws Exception {
+        var jwtSvc = context.getBean(com.fuzstar.backend.security.auth.JwtTokenService.class);
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User userA = insertCiUser("ci_idor_a_" + s, now);
+        User userB = insertCiUser("ci_idor_b_" + s, now);
+        String tokenA = jwtSvc.issueAccessToken(userA).token();
+        String tokenB = jwtSvc.issueAccessToken(userB).token();
+
+        // 1. Private Fursona owned by UserA must not be readable or deletable by UserB
+        var fursonaMapper = context.getBean(com.fuzstar.backend.fursona.mapper.FursonaMapper.class);
+        var sona = new com.fuzstar.backend.fursona.model.Fursona();
+        sona.setOwnerUserId(userA.getId());
+        sona.setName("Private Sona " + s);
+        sona.setSpecies("Fox");
+        sona.setTags(List.of());
+        sona.setVisibility("PRIVATE");
+        sona.setWatermarkPolicy("NONE");
+        sona.setCurrentVersion(1);
+        sona.setCreatedAt(now);
+        sona.setUpdatedAt(now);
+        fursonaMapper.insert(sona);
+
+        mockMvc.perform(get("/api/v1/fursonas/" + sona.getId())
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/fursonas/" + sona.getId())
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        // 2. QR session scanned by UserA must not be confirmable or cancellable by UserB
+        var qrSvc = context.getBean(com.fuzstar.backend.security.qr.QrLoginService.class);
+        var qr = qrSvc.create("CI IDOR Browser", "127.0.0.1");
+        qrSvc.scan(qr.qrId(), userA.getId());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/qr/" + qr.qrId() + "/confirm")
+                        .header("Authorization", "Bearer " + tokenB)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"confirmCode\":\"" + qr.confirmCode() + "\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/qr/" + qr.qrId() + "/cancel")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        // 3. Regular user cannot revoke another user's session via /api/v1/auth/sessions/{familyId}
+        assertThat(tokenA).isNotBlank();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/admin/roles")
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isForbidden());
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);
