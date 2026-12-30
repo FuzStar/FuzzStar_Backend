@@ -19,6 +19,11 @@
   - `POST /api/v1/auth/login` (may return `mfaRequired: true` + `mfaChallengeToken`)
   - `POST /api/v1/auth/login/mfa` (TOTP or 25-char emergency recovery code)
   - `POST /api/v1/auth/passkeys/login/**` (WebAuthn/FIDO2)
+  - `POST /api/v1/auth/qr/create` (returns `qrPayload`, PC-only `pollSecret`, optional `confirmCode`)
+  - `GET /api/v1/auth/qr/{qrId}/status` (2s short polling; send `X-QR-Poll-Secret` header or `?pollSecret=`)
+  - `GET /api/v1/auth/qr/{qrId}/events` (SSE stream for QR status changes; `X-QR-Poll-Secret` or `?pollSecret=`)
+  - `POST /api/v1/auth/qr/{qrId}/scan`, `POST /api/v1/auth/qr/{qrId}/confirm`, `POST /api/v1/auth/qr/{qrId}/cancel` (mobile, requires Bearer/DPoP auth)
+  - `POST /api/v1/auth/qr/{qrId}/exchange` (PC atomically exchanges confirmed QR session for token pair; supports DPoP)
   - `POST /api/v1/auth/refresh`
   - `POST /api/v1/auth/step-up` (sudo mode for sensitive operations)
   - `GET /api/v1/auth/sessions/details` & `DELETE /api/v1/auth/sessions/others?keepFamilyId=...`
@@ -31,6 +36,7 @@
 | Module | Prefix |
 | --- | --- |
 | Identity, Export & Deletion | `/api/v1/users/**`, `/api/v1/account/deletion/**` |
+| Memorial Accounts (V29) | `/api/v1/memorials/{username}` (public), `/api/v1/memorials/requests`, `/api/v1/admin/memorials/requests/**` |
 | Fursonas, Fursuits & Gallery | `/api/v1/fursonas/**`, `/api/v1/fursuits/**`, `/api/v1/artworks/**`, `/api/v1/albums/**` |
 | Conventions & Schedules | `/api/v1/conventions/**` |
 | Security & Compliance (V14) | `/api/v1/compliance/**`, `/api/v1/admin/approvals/**`, `/robots.txt` |
@@ -42,6 +48,7 @@
 - `READ_ONLY_MODE` (`503`): show maintenance banner; keep read views active.
 - `RECONSENT_REQUIRED` (`403`): redirect to `/api/v1/compliance/legal/pending`.
 - `AGE_RESTRICTED` (`403`): display minor protection / curfew notice.
+- `ACCOUNT_MEMORIALIZED` (`403`): account has been memorialized; disable login/DM interactions and show memorial profile banner.
 
 
 ## DPoP (RFC 9449) React Frontend Integration Guide

@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **仓库定位** | 兽圈（Furry Fandom）文化社区纯后端服务（聚焦「设子/兽装档案 + 返图关联闭环」） |
 | **根包** | `com.fuzstar.backend` |
-| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V27`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V29`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
 | **JSON 库** | **Jackson 3**（`tools.jackson.databind.json.JsonMapper`）— 禁止注入 Jackson 2 `ObjectMapper` |
 | **工作目录边界** | 仅修改 `FuzzStar_Backend`，**禁止修改兄弟仓库**（如 `h:\Community\Backend`） |
 | **在线文档** | Swagger UI / OpenAPI 3 在 `prod` 默认关闭，仅 `dev` profile 开启 |
@@ -169,6 +169,8 @@ flowchart LR
 | `V25` | 受限破冰私信（默认关闭 `feature.dm.enabled=false`、回复/回关解锁、未成年人隔离与举报） |
 | `V26` | 完整论坛套件（版块/版主/主题/楼层/信任等级 TL0–TL4/Wiki/投票/慢速模式/合并拆分/RSS/匿名可溯源） |
 | `V27` | 论坛双模式富文本支持（`content_format`：`HTML` + `MARKDOWN`，`jsoup` 白名单净化） |
+| `V28` | 扫码登录（Redis 短周期状态机 + 2s 短轮询 + SSE + 可配数字确认码 + 可选 Step-Up + DPoP） |
+| `V29` | 纪念账号一期 MVP（默认关闭 `feature.memorial_account.enabled=false`、双人复核、全链路 `MEMORIALIZED` 拦截） |
 
 ---
 
