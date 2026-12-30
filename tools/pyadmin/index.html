@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星绒通行证 · PyAdmin</title><link rel="icon" href="/brand.svg"><link rel="stylesheet" href="/ui.css">
+<body><header><img width="42" height="42" src="/brand.svg" alt="">星绒社区 <span>PyAdmin</span><button id="exit" hidden>退出</button></header>
+<main><section id="ticket"><div class="flip">
+<div class="front"><div class="rail"><img src="/brand.svg" alt="">星绒通行证<span>PYADMIN</span></div>
+<h1>请扫描二维码登录</h1><p>使用星绒通行证 App 扫描</p>
+<div class="code"><img id="mark" hidden alt="星绒专用授权码"><button id="refresh">生成登录码</button></div>
+<div id="pin"></div><p id="state" role="status">正在建立连接</p></div>
+<div class="back"><img src="/brand.svg" width="72" alt=""><h1>许可进入</h1><strong id="person"></strong><p id="level"></p><button id="enter">进入管理台</button></div>
+</div></section>
+<section id="desk" hidden><p class="over">PYADMIN　 /　 设备与授权</p><h1 id="greeting"></h1><p id="scope"></p>
+<section id="owner" hidden><h2>签发通行证</h2><form><input required maxlength="32" placeholder="人员名称" aria-label="人员名称"><select aria-label="身份"><option value="REVIEW">内容审核员</option><option value="COMMUNITY">社区管理员</option><option value="AUDIT">审计员</option><option value="ROOT">最高管理员</option></select><button>签发一次性私钥</button></form>
+<h2>授权人员</h2><div id="users"></div></section><p id="news" role="status"></p></section></main>
+<dialog><h2>仅本次显示</h2><p>请通过可信渠道交给对应人员。24 小时内有效，首次激活后失效。</p><textarea readonly aria-label="一次性激活私钥"></textarea><button id="copy">复制私钥</button><button id="hide">已保存，关闭</button></dialog>
+<script src="/app.js"></script></body></html>

@@ -1,0 +1,23 @@
+<svg
+    width="44"
+    height="44"
+    viewBox="0 0 48 48"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    
+  >
+    <path d="M24 3.5 28.6 16.1 42 17.2 31.7 26 35 39.1 24 31.8 13 39.1 16.3 26 6 17.2 19.4 16.1 24 3.5Z"
+      stroke="url(#starGrad)" stroke-width="1.6" stroke-linejoin="round" />
+    <circle cx="24" cy="23.5" r="3.1" fill="#ffb86b" />
+    <circle cx="16.5" cy="29.7" r="2.2" fill="#9b8cff" />
+    <circle cx="31.4" cy="29.7" r="2.2" fill="#62e6c6" />
+    <circle cx="19.6" cy="18" r="1.6" fill="#ff7b9c" />
+    <circle cx="28.4" cy="18" r="1.6" fill="#ff7b9c" />
+    <defs>
+      <linearGradient id="starGrad" x1="6" y1="4" x2="42" y2="40" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#ffb86b" />
+        <stop offset="0.5" stop-color="#9b8cff" />
+        <stop offset="1" stop-color="#62e6c6" />
+      </linearGradient>
+    </defs>
+  </svg>
