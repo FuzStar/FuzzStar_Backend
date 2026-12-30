@@ -125,6 +125,7 @@ public class SecurityConfig {
                                 "/api/v1/badges/**", "/api/v1/announcements/**",
                                 "/api/v1/rss/**", "/api/v1/guidelines/**",
                                 "/api/v1/users/*/profile", "/api/v1/users/*/card").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "MODERATOR")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
