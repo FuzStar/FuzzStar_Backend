@@ -94,6 +94,21 @@ public class StepUpAuthService {
         }
     }
 
+    public boolean hasValidTotpStepUp(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        String val = redis.opsForValue().get(KEY_PREFIX + userId);
+        return val != null && val.startsWith("TOTP:");
+    }
+
+    public void requireTotpStepUp(Long userId) {
+        if (!hasValidTotpStepUp(userId)) {
+            throw new BusinessException(ErrorCode.STEP_UP_REQUIRED,
+                    "Recent TOTP step-up verification is required for this admin action");
+        }
+    }
+
     public void enforceIfConfigured(Long userId) {
         boolean enforce;
         try {

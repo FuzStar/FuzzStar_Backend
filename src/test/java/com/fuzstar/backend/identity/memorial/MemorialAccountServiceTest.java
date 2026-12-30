@@ -177,4 +177,34 @@ class MemorialAccountServiceTest {
         assertThat(view.noindex()).isTrue();
         assertThat(view.allowTributeNotes()).isTrue();
     }
+
+    @Test
+    void submitShouldRejectDuplicatePendingAndInvalidTypeAndRejectFlowShouldWork() {
+        User target = user(99L, "starwolf", "ACTIVE");
+        when(userMapper.selectById(99L)).thenReturn(target);
+        when(requestMapper.selectCount(any())).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.submitRequest(10L, new MemorialAccountService.SubmitRequestCmd(
+                99L, "fam@example.com", "FAMILY", "MEMORIALIZE", "dup", null, null, "")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.CONFLICT);
+
+        assertThatThrownBy(() -> service.submitRequest(10L, new MemorialAccountService.SubmitRequestCmd(
+                99L, "fam@example.com", "FAMILY", "UNKNOWN", "bad", null, null, "")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        MemorialRequest req = new MemorialRequest();
+        req.setId(502L);
+        req.setTargetUserId(99L);
+        req.setStatus("PENDING_APPROVAL");
+        req.setApprovalRequestId(702L);
+        when(requestMapper.selectById(502L)).thenReturn(req);
+
+        var rejected = service.rejectRequest(502L, 20L, "insufficient evidence");
+        assertThat(rejected.status()).isEqualTo("REJECTED");
+        verify(fourEyesApprovalService).reject(702L, 20L, "insufficient evidence");
+    }
 }

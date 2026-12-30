@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`68`
-- **业务端点总数**：`413`
-- **模块分组数（`@Tag`）**：`67`
+- **控制器总数**：`69`
+- **业务端点总数**：`422`
+- **模块分组数（`@Tag`）**：`68`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -105,6 +105,7 @@
 | :--- | :---: | :---: | :--- |
 | [Account Deletion](#account-deletion) | 1 | 3 | `/api/v1/account/deletion` |
 | [Admin - 360 Diagnostics & Sensitive Word Dry-Run](#admin---360-diagnostics-sensitive-word-dry-run) | 1 | 3 | `/api/v1/admin/ops` |
+| [Admin - Custom Roles & Permissions (RBAC)](#admin---custom-roles-permissions-rbac) | 1 | 9 | `/api/v1/admin/roles` |
 | [Admin - Dynamic Mail Config & Custom Templates](#admin---dynamic-mail-config-custom-templates) | 1 | 8 | `/api/v1/admin/mail` |
 | [Admin - Forum Boards, Moderators & Trust Levels](#admin---forum-boards-moderators-trust-levels) | 1 | 6 | `/api/v1/admin/forum` |
 | [Admin - Four-Eyes Dual Approval](#admin---four-eyes-dual-approval) | 1 | 4 | `/api/v1/admin/approvals` |
@@ -196,6 +197,24 @@
 | `GET` | `/api/v1/admin/ops/users/{userId}/360` | ROLE_ADMIN | Masked 360 diagnostic view for user support & appeal reviews |
 | `POST` | `/api/v1/admin/ops/sensitive-words/dry-run` | ROLE_ADMIN | Test sample text against active sensitive words before publishing changes |
 | `POST` | `/api/v1/admin/ops/sensitive-words/batch-import` | ROLE_ADMIN | - |
+
+### Admin - Custom Roles & Permissions (RBAC)
+
+#### AdminRbacController（9 个端点）
+
+> 源码：[AdminRbacController.java](../src/main/java/com/fuzstar/backend/security/rbac/controller/AdminRbacController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/admin/roles/permissions` | ROLE_ADMIN | List all registered RBAC permission keys |
+| `GET` | `/api/v1/admin/roles` | ROLE_ADMIN | List built-in and custom RBAC roles with assigned permissions |
+| `POST` | `/api/v1/admin/roles` | ROLE_ADMIN | Create a custom role with optional initial permission keys |
+| `PUT` | `/api/v1/admin/roles/{roleId}` | ROLE_ADMIN | Update a custom role display metadata or enabled flag |
+| `PUT` | `/api/v1/admin/roles/{roleId}/permissions` | ROLE_ADMIN | Replace the full permission set of a role |
+| `DELETE` | `/api/v1/admin/roles/{roleId}` | ROLE_ADMIN | Delete a custom role (built-in system roles cannot be deleted) |
+| `POST` | `/api/v1/admin/roles/{roleId}/users/{userId}` | ROLE_ADMIN | Assign a role to a user |
+| `DELETE` | `/api/v1/admin/roles/{roleId}/users/{userId}` | ROLE_ADMIN | Revoke a role from a user |
+| `GET` | `/api/v1/admin/roles/users/{userId}` | ROLE_ADMIN | Inspect a user's custom roles and effective permissions |
 
 ### Admin - Dynamic Mail Config & Custom Templates
 
