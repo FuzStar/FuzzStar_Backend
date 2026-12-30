@@ -86,13 +86,18 @@ class AllEndpointsAuthorizationUnitTest {
         }
         assertThat(permitted).isNotEmpty();
 
+        assertThat(source)
+                .as("SecurityConfig must enforce ADMIN/MODERATOR guard on /api/v1/admin/** at FilterChain level")
+                .contains(".requestMatchers(\"/api/v1/admin/**\").hasAnyRole(\"ADMIN\", \"MODERATOR\")");
+
         for (EndpointDef ep : scanAllEndpoints()) {
             if (!ep.path().startsWith("/api/v1/admin")) {
                 continue;
             }
             for (String rule : permitted) {
-                // Skip explicit authenticated matchers list
-                if (rule.equals("/api/v1/artworks/drafts")
+                // Skip explicit authenticated / role-guarded matchers
+                if (rule.equals("/api/v1/admin/**")
+                        || rule.equals("/api/v1/artworks/drafts")
                         || rule.equals("/api/v1/conventions/schedules/my-bookmarks")
                         || rule.startsWith("/api/v1/forum/drafts")
                         || rule.startsWith("/api/v1/forum/bookmarks")
