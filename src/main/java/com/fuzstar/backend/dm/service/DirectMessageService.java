@@ -13,6 +13,8 @@ import com.fuzstar.backend.dm.model.DmConversation;
 import com.fuzstar.backend.dm.model.DmConversationHide;
 import com.fuzstar.backend.dm.model.DmMessage;
 import com.fuzstar.backend.dm.model.DmViews;
+import com.fuzstar.backend.identity.mapper.UserMapper;
+import com.fuzstar.backend.identity.model.User;
 import com.fuzstar.backend.moderation.mapper.ReportMapper;
 import com.fuzstar.backend.moderation.model.Report;
 import com.fuzstar.backend.moderation.service.AuditLogService;
@@ -55,6 +57,8 @@ public class DirectMessageService {
     private final NotificationService notificationService;
     private final ReportMapper reportMapper;
     private final ApplicationEventPublisher eventPublisher;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UserMapper userMapper;
 
     public DirectMessageService(DmConversationMapper conversationMapper,
                                 DmMessageMapper messageMapper,
@@ -399,6 +403,14 @@ public class DirectMessageService {
     }
 
     private void assertDmAllowed(Long a, Long b) {
+        if (userMapper != null) {
+            User ua = userMapper.selectById(a);
+            User ub = userMapper.selectById(b);
+            if ((ua != null && "MEMORIALIZED".equals(ua.getStatus()))
+                    || (ub != null && "MEMORIALIZED".equals(ub.getStatus()))) {
+                throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED, "Direct messaging is disabled for memorialized accounts");
+            }
+        }
         boolean adultA = isAdult(a);
         boolean adultB = isAdult(b);
         if (adultA && adultB) {

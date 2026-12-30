@@ -83,6 +83,9 @@ public class AccountDeletionService {
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         if ("PENDING_DELETION".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "Account is already in cooling-off period");
         }

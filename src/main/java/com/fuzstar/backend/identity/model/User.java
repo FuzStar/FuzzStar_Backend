@@ -37,7 +37,7 @@ public class User {
     private Boolean showBirthday;
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String externalLinks;
-    private String status; // ACTIVE, PENDING_DELETION, DELETED
+    private String status; // ACTIVE, PENDING_DELETION, DELETED, MEMORIALIZED
     private Integer securityVersion;
     private String role; // USER, MODERATOR, ADMIN
     private OffsetDateTime lastLoginAt;

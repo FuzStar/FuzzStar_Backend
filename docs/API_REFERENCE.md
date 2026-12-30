@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`67`
-- **业务端点总数**：`408`
-- **模块分组数（`@Tag`）**：`66`
+- **控制器总数**：`68`
+- **业务端点总数**：`413`
+- **模块分组数（`@Tag`）**：`67`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -70,6 +70,7 @@
 | `ACCOUNT_MUTED` | `FORBIDDEN` | Account is currently muted |
 | `ACCOUNT_PENDING_DELETION` | `FORBIDDEN` | Account is in deletion cooling-off period |
 | `ACCOUNT_DELETED` | `FORBIDDEN` | Account has been deleted |
+| `ACCOUNT_MEMORIALIZED` | `FORBIDDEN` | Account has been memorialized |
 | `PENALTY_IRREVOCABLE` | `FORBIDDEN` | This penalty is irrevocable |
 | `PENALTY_METHOD_NOT_ALLOWED` | `BAD_REQUEST` | Unban method not allowed for this penalty |
 | `DISCLAIMER_NOT_ACCEPTED` | `BAD_REQUEST` | Current disclaimer version must be accepted |
@@ -145,6 +146,7 @@
 | [Identity, Privacy & Blocks](#identity-privacy-blocks) | 1 | 11 | `/api/v1/users/me`, `/api/v1/users/{username}` |
 | [Media (RustFS S3)](#media-rustfs-s3) | 1 | 5 | `/api/v1/media/upload`, `/api/v1/media/upload-clip` |
 | [Media Perceptual Hash Anti-Theft & Blocklist](#media-perceptual-hash-anti-theft-blocklist) | 1 | 4 | `/api/v1/admin/media-hashes`, `/api/v1/admin/media` |
+| [Memorial Accounts](#memorial-accounts) | 1 | 5 | `/api/v1/memorials/{username}`, `/api/v1/memorials/requests` |
 | [MFA (TOTP 2FA) & 25-Char Emergency Recovery Codes](#mfa-totp-2fa-25-char-emergency-recovery-codes) | 1 | 7 | `/api/v1/auth/mfa`, `/api/v1/auth/recovery-codes` |
 | [Moderation, Tasks, Sensitive Words & Audit](#moderation-tasks-sensitive-words-audit) | 1 | 10 | `/api/v1/reports`, `/api/v1/admin/reports` |
 | [Muted Tags & Keywords](#muted-tags-keywords) | 1 | 3 | `/api/v1/users/me` |
@@ -874,6 +876,20 @@
 | `POST` | `/api/v1/admin/media-hashes/blocked` | ROLE_ADMIN / ROLE_MODERATOR | Add a 16-hex perceptual dHash to the image blocklist |
 | `DELETE` | `/api/v1/admin/media-hashes/blocked/{id}` | ROLE_ADMIN / ROLE_MODERATOR | - |
 | `GET` | `/api/v1/admin/media/similar` | ROLE_ADMIN / ROLE_MODERATOR | Find uploaded images within Hamming distance threshold of a given dHash |
+
+### Memorial Accounts
+
+#### MemorialAccountController（5 个端点）
+
+> 源码：[MemorialAccountController.java](../src/main/java/com/fuzstar/backend/identity/memorial/controller/MemorialAccountController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/memorials/{username}` | 公开 | View public memorial profile information for a memorialized account |
+| `POST` | `/api/v1/memorials/requests` | JWT 登录 | Submit a memorialization or reversal request (requires four-eyes admin approval) · 开关: `feature.memorial_account.enabled` · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/admin/memorials/requests` | ROLE_ADMIN | Admin: list memorial account requests |
+| `POST` | `/api/v1/admin/memorials/requests/{id}/approve` | ROLE_ADMIN | Admin: approve a memorial account request (strictly forbids self-approval) |
+| `POST` | `/api/v1/admin/memorials/requests/{id}/reject` | ROLE_ADMIN | Admin: reject a memorial account request |
 
 ### MFA (TOTP 2FA) & 25-Char Emergency Recovery Codes
 

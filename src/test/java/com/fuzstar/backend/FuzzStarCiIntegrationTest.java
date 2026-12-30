@@ -1171,6 +1171,48 @@ class FuzzStarCiIntegrationTest {
                 .isEqualTo(ErrorCode.TOKEN_INVALID);
     }
 
+    @Test
+    void v29MemorialAccountLifecycleShouldWorkWithFourEyesApproval() {
+        assertThat(configService.getBoolean("feature.memorial_account.enabled")).isFalse();
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User target = insertCiUser("ci_mem_t_" + s, now);
+        User requester = insertCiUser("ci_mem_r_" + s, now);
+        User reviewer = insertCiUser("ci_mem_v_" + s, now);
+
+        var memorialSvc = context.getBean(com.fuzstar.backend.identity.memorial.service.MemorialAccountService.class);
+        String original = configService.getString("feature.memorial_account.enabled");
+        configService.updateConfig("feature.memorial_account.enabled", "true", null);
+        try {
+            var submitted = memorialSvc.submitRequest(requester.getId(),
+                    new com.fuzstar.backend.identity.memorial.service.MemorialAccountService.SubmitRequestCmd(
+                            target.getId(), "fam@example.com", "FAMILY", "MEMORIALIZE", "verified",
+                            null, java.time.LocalDate.of(2026, 2, 1), "Forever in our hearts"));
+            assertThat(submitted.status()).isEqualTo("PENDING_APPROVAL");
+
+            assertThatThrownBy(() -> memorialSvc.approveRequest(submitted.id(), requester.getId(), "self"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+
+            var approved = memorialSvc.approveRequest(submitted.id(), reviewer.getId(), "approved");
+            assertThat(approved.status()).isEqualTo("APPROVED");
+            assertThat(userMapper.selectById(target.getId()).getStatus()).isEqualTo("MEMORIALIZED");
+
+            var pub = memorialSvc.getPublicMemorialByUsername(target.getUsername());
+            assertThat(pub.epitaph()).isEqualTo("Forever in our hearts");
+            assertThat(pub.noindex()).isTrue();
+
+            var authSvc = context.getBean(com.fuzstar.backend.security.auth.AuthService.class);
+            assertThatThrownBy(() -> authSvc.issueLoginPairForUser(userMapper.selectById(target.getId()), "CI", "LOGIN_TEST"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ErrorCode.ACCOUNT_MEMORIALIZED);
+        } finally {
+            configService.updateConfig("feature.memorial_account.enabled", original, null);
+        }
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);

@@ -354,6 +354,9 @@ public class QrLoginService {
         if ("PENDING_DELETION".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_PENDING_DELETION);
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         if ("BANNED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_BANNED);
         }

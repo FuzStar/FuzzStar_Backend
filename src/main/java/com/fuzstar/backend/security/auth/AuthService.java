@@ -173,6 +173,9 @@ public class AuthService {
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         if (accountLockoutService != null) {
             accountLockoutService.clearFailures(normalizedIdentifier);
         }
@@ -213,6 +216,9 @@ public class AuthService {
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
         auditService.record(user.getId(), "LOGIN_MFA", "USER", String.valueOf(user.getId()), Map.of());
@@ -228,6 +234,9 @@ public class AuthService {
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
         }
         TokenPairResponse mfaChallenge = maybeCreateMfaChallenge(user);
         if (mfaChallenge != null) {
@@ -253,6 +262,11 @@ public class AuthService {
             refreshTokenService.revokeAllForUser(result.userId());
             authStateCache.evictUser(result.userId());
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            refreshTokenService.revokeAllForUser(result.userId());
+            authStateCache.evictUser(result.userId());
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
         }
         if ("PENDING_DELETION".equals(user.getStatus())) {
             refreshTokenService.revokeAllForUser(result.userId());
@@ -347,6 +361,9 @@ public class AuthService {
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Account not found");
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         if (passwordPolicyService != null) {
             passwordPolicyService.validateNewPassword(user.getId(), user.getUsername(), user.getEmail(), newPassword);
         }
@@ -394,6 +411,9 @@ public class AuthService {
         }
         if ("DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
         }
         if ("PENDING_DELETION".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_PENDING_DELETION);

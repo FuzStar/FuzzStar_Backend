@@ -303,6 +303,9 @@ public class WebAuthnService {
         if (user == null || "DELETED".equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
         }
+        if ("MEMORIALIZED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_MEMORIALIZED);
+        }
         user.setLastLoginAt(OffsetDateTime.now());
         userMapper.updateById(user);
         if (auditLogService != null) {

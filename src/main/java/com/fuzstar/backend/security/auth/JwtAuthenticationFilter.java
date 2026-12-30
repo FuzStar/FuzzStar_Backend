@@ -105,6 +105,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     || uri.startsWith("/api/v1/account/deletion")
                     || uri.startsWith("/api/v1/auth/logout");
 
+            if ("MEMORIALIZED".equals(user.getStatus())) {
+                writeError(response, ErrorCode.ACCOUNT_MEMORIALIZED);
+                return;
+            }
             if ("PENDING_DELETION".equals(user.getStatus()) && !isSelfServiceRecovery) {
                 writeError(response, ErrorCode.ACCOUNT_PENDING_DELETION);
                 return;

@@ -23,6 +23,7 @@ public enum ErrorCode {
     ACCOUNT_MUTED(HttpStatus.FORBIDDEN, "Account is currently muted"),
     ACCOUNT_PENDING_DELETION(HttpStatus.FORBIDDEN, "Account is in deletion cooling-off period"),
     ACCOUNT_DELETED(HttpStatus.FORBIDDEN, "Account has been deleted"),
+    ACCOUNT_MEMORIALIZED(HttpStatus.FORBIDDEN, "Account has been memorialized"),
     PENALTY_IRREVOCABLE(HttpStatus.FORBIDDEN, "This penalty is irrevocable"),
     PENALTY_METHOD_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Unban method not allowed for this penalty"),
     DISCLAIMER_NOT_ACCEPTED(HttpStatus.BAD_REQUEST, "Current disclaimer version must be accepted"),

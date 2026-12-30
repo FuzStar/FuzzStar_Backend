@@ -98,6 +98,7 @@ public class SecurityConfig {
                                 "/api/v1/oembed",
                                 "/api/v1/share/og/**",
                                 "/api/v1/profile-showcase/**",
+                                "/api/v1/memorials/*",
                                 "/api/v1/forum/boards/**",
                                 "/api/v1/forum/topics/**",
                                 "/api/v1/forum/posts/**",

@@ -133,7 +133,11 @@ public class IdentityService {
         data.put("creatorStatusBadge", target.getCreatorStatusBadge() == null ? "NONE" : target.getCreatorStatusBadge());
         data.put("interestTags", target.getInterestTags() == null ? List.of() : target.getInterestTags());
         data.put("primaryFursonaId", target.getPrimaryFursonaId());
-        if (Boolean.TRUE.equals(target.getShowBirthday()) && target.getBirthday() != null) {
+        boolean memorialized = "MEMORIALIZED".equals(target.getStatus());
+        data.put("memorialized", memorialized);
+        if (memorialized) {
+            data.put("noindex", configService.getBoolean("memorial.noindex_enabled"));
+        } else if (Boolean.TRUE.equals(target.getShowBirthday()) && target.getBirthday() != null) {
             data.put("birthday", target.getBirthday());
         }
         data.put("externalLinks", target.getExternalLinks() == null ? "[]" : target.getExternalLinks());
