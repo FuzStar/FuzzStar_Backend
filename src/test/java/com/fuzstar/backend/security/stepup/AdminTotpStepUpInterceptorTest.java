@@ -81,4 +81,23 @@ class AdminTotpStepUpInterceptorTest {
                 .isEqualTo(ErrorCode.STEP_UP_REQUIRED);
         verify(stepUpAuthService).requireTotpStepUp(1L);
     }
+
+    @Test
+    void shouldEnforceOnGetWhenWritesOnlyDisabledAndBypassNonAdminPaths() {
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        MockHttpServletRequest publicReq = new MockHttpServletRequest("POST", "/api/v1/artworks");
+        assertThat(interceptor.preHandle(publicReq, res, new Object())).isTrue();
+
+        when(configService.getBoolean("security.admin.require_totp_for_writes_only")).thenReturn(false);
+        MockHttpServletRequest getReq = new MockHttpServletRequest("GET", "/api/v1/admin/configs");
+        doThrow(new BusinessException(ErrorCode.STEP_UP_REQUIRED))
+                .when(stepUpAuthService).requireTotpStepUp(1L);
+        assertThatThrownBy(() -> interceptor.preHandle(getReq, res, new Object()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.STEP_UP_REQUIRED);
+
+        when(configService.getCsvList("security.admin.require_totp_for_prefixes")).thenReturn(List.of());
+        assertThat(interceptor.preHandle(getReq, res, new Object())).isTrue();
+    }
 }

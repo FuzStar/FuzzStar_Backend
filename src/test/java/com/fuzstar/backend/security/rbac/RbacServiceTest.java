@@ -115,4 +115,62 @@ class RbacServiceTest {
         service.revokeRoleFromUser(1L, 50L, 101L);
         verify(roleMapper).revokeUserRole(50L, 101L);
     }
+
+    @Test
+    void hasPermShouldRespectAdminShortcutAndCustomRolePermissions() {
+        var adminPrincipal = new com.fuzstar.backend.security.auth.AuthPrincipal(1L, "admin", "ADMIN", 1, null);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(adminPrincipal, null, List.of()));
+        try {
+            assertThat(service.hasPerm("config:write")).isTrue();
+            assertThat(service.hasPerm(" ")).isFalse();
+
+            var userPrincipal = new com.fuzstar.backend.security.auth.AuthPrincipal(50L, "member", "USER", 1, null);
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(userPrincipal, null, List.of()));
+            User u = new User();
+            u.setId(50L);
+            u.setRole("USER");
+            u.setStatus("ACTIVE");
+            when(userMapper.selectById(50L)).thenReturn(u);
+            when(roleMapper.findEffectivePermissionsByUserId(50L)).thenReturn(List.of("convention:review"));
+            when(roleMapper.findPermissionsByRoleKey("USER")).thenReturn(List.of());
+
+            assertThat(service.hasPerm("convention:review")).isTrue();
+            assertThat(service.hasPerm("config:write")).isFalse();
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void assignDisabledRoleAndReplacePermissionsShouldValidateProperly() {
+        User u = new User();
+        u.setId(50L);
+        u.setRole("USER");
+        u.setStatus("ACTIVE");
+        when(userMapper.selectById(50L)).thenReturn(u);
+
+        RbacRole disabled = new RbacRole();
+        disabled.setId(102L);
+        disabled.setRoleKey("DISABLED_OPS");
+        disabled.setIsSystem(false);
+        disabled.setEnabled(false);
+        when(roleMapper.selectById(102L)).thenReturn(disabled);
+
+        assertThatThrownBy(() -> service.assignRoleToUser(1L, 50L, 102L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.CONFLICT);
+
+        RbacPermission perm = new RbacPermission();
+        perm.setPermKey("audit:read");
+        when(permissionMapper.selectById("audit:read")).thenReturn(perm);
+        when(roleMapper.findPermissionKeysByRoleId(102L)).thenReturn(List.of("audit:read"));
+
+        var replaced = service.replaceRolePermissions(1L, 102L, List.of("audit:read"));
+        assertThat(replaced.permissions()).containsExactly("audit:read");
+        verify(roleMapper).deleteRolePermissions(102L);
+        verify(roleMapper).insertRolePermission(102L, "audit:read");
+    }
 }
