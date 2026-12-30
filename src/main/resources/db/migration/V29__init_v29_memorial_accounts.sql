@@ -1,10 +1,10 @@
 -- V29: Memorial Accounts (Phase 1 MVP)
 
-INSERT INTO system_configs (config_key, config_value, value_type, description, is_public, updated_at) VALUES
-  ('feature.memorial_account.enabled', 'false', 'BOOLEAN', 'Enable memorial account requests and memorialization workflow', true, NOW()),
-  ('memorial.allow_tribute_notes', 'true', 'BOOLEAN', 'Allow tribute notes configuration flag for memorialized profiles', true, NOW()),
-  ('memorial.evidence_retention_days', '30', 'INT', 'Retention days for private memorial evidence media metadata', false, NOW()),
-  ('memorial.noindex_enabled', 'true', 'BOOLEAN', 'Mark memorialized profiles as noindex by default', true, NOW())
+INSERT INTO system_configs (config_key, config_value, value_type, category, description, is_public, updated_at) VALUES
+  ('feature.memorial_account.enabled', 'false', 'BOOLEAN', 'FEATURE', 'Enable memorial account requests and memorialization workflow', true, NOW()),
+  ('memorial.allow_tribute_notes', 'true', 'BOOLEAN', 'MEMORIAL', 'Allow tribute notes configuration flag for memorialized profiles', true, NOW()),
+  ('memorial.evidence_retention_days', '30', 'INTEGER', 'MEMORIAL', 'Retention days for private memorial evidence media metadata', false, NOW()),
+  ('memorial.noindex_enabled', 'true', 'BOOLEAN', 'MEMORIAL', 'Mark memorialized profiles as noindex by default', true, NOW())
 ON CONFLICT (config_key) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS user_memorial_profiles (
