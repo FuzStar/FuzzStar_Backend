@@ -1,0 +1,13 @@
+private/
+classes/
+dist/
+lib/
+build/
+dex/
+*.p12
+*.pem
+*.pass
+*.apk
+*.idsig
+
+target/

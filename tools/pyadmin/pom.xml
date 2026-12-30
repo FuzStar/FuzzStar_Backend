@@ -1,0 +1,20 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.fuzstar</groupId><artifactId>pyadmin-gate</artifactId><version>0.1-SNAPSHOT</version>
+  <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <dependencies>
+    <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.84</version></dependency>
+    <dependency><groupId>org.json</groupId><artifactId>json</artifactId><version>20250517</version></dependency>
+    <dependency><groupId>com.google.zxing</groupId><artifactId>core</artifactId><version>3.5.4</version></dependency>
+  </dependencies>
+  <build>
+    <sourceDirectory>src</sourceDirectory><testSourceDirectory>tests</testSourceDirectory>
+    <plugins>
+      <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
+      <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version>
+        <executions><execution><phase>test</phase><goals><goal>java</goal></goals>
+        <configuration><classpathScope>test</classpathScope><mainClass>com.fuzstar.pass.LocalTest</mainClass></configuration></execution></executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
