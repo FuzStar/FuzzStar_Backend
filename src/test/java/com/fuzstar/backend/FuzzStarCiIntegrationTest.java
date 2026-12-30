@@ -1213,6 +1213,114 @@ class FuzzStarCiIntegrationTest {
         }
     }
 
+    @Test
+    void allRegisteredEndpointsShouldEnforceAuthenticationAndAdminRbac() throws Exception {
+        var mapping = context.getBean("requestMappingHandlerMapping",
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        var matcher = new org.springframework.util.AntPathMatcher();
+        var jwtSvc = context.getBean(com.fuzstar.backend.security.auth.JwtTokenService.class);
+
+        OffsetDateTime now = OffsetDateTime.now();
+        User regularUser = insertCiUser("ci_rbac_" + UUID.randomUUID().toString().substring(0, 8), now);
+        String userToken = jwtSvc.issueAccessToken(regularUser).token();
+
+        var publicAnyMethod = List.of(
+                "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/otp",
+                "/api/v1/auth/login/mfa", "/api/v1/auth/passkeys/login/**",
+                "/api/v1/auth/qr/create", "/api/v1/auth/qr/*/status",
+                "/api/v1/auth/qr/*/events", "/api/v1/auth/qr/*/exchange",
+                "/api/v1/auth/otp/send", "/api/v1/auth/refresh", "/api/v1/auth/password/reset",
+                "/api/v1/configs/public", "/api/v1/bootstrap",
+                "/api/v1/account/deletion/disclaimer", "/api/v1/penalties/pledge-template",
+                "/robots.txt", "/api/open/v1/**", "/api/v1/developer/oauth2/guide",
+                "/.well-known/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
+                "/actuator/health"
+        );
+        var authenticatedGetOverrides = List.of(
+                "/api/v1/artworks/drafts",
+                "/api/v1/conventions/schedules/my-bookmarks",
+                "/api/v1/forum/drafts/**",
+                "/api/v1/forum/bookmarks/**",
+                "/api/v1/forum/me/**"
+        );
+        var publicGet = List.of(
+                "/api/v1/oembed", "/api/v1/share/og/**", "/api/v1/profile-showcase/**",
+                "/api/v1/memorials/*", "/api/v1/forum/boards/**", "/api/v1/forum/topics/**",
+                "/api/v1/forum/posts/**", "/api/v1/forum/polls/**", "/api/v1/forum/hot",
+                "/api/v1/forum/essence", "/api/v1/forum/rss", "/api/v1/creators/boards/*",
+                "/api/v1/creators/fursuits/*/claimed-photos", "/api/v1/verification/creators/users/*/badges",
+                "/api/v1/growth/levels", "/api/v1/growth/leaderboard",
+                "/api/v1/compliance/legal/active", "/api/v1/compliance/transparency-report",
+                "/api/v1/engagement/culture/**", "/api/v1/engagement/curation/**",
+                "/api/v1/engagement/interactions/**", "/api/v1/ecosystem/**",
+                "/api/v1/fursonas/**", "/api/v1/fursuits/**", "/api/v1/artworks/**",
+                "/api/v1/conventions/**", "/api/v1/albums/**", "/api/v1/worlds/**",
+                "/api/v1/prompts/**", "/api/v1/search/**", "/api/v1/creators/**",
+                "/api/v1/taxonomy/**", "/api/v1/badges/**", "/api/v1/announcements/**",
+                "/api/v1/rss/**", "/api/v1/guidelines/**",
+                "/api/v1/users/*/profile", "/api/v1/users/*/card"
+        );
+
+        int protectedChecked = 0;
+        int adminRbacChecked = 0;
+        int publicSkipped = 0;
+        List<String> failures = new java.util.ArrayList<>();
+
+        for (var entry : mapping.getHandlerMethods().entrySet()) {
+            var info = entry.getKey();
+            var patterns = info.getPatternValues();
+            var methods = info.getMethodsCondition().getMethods();
+            if (patterns.isEmpty() || methods.isEmpty()) {
+                continue;
+            }
+            for (String rawPattern : patterns) {
+                if (!rawPattern.startsWith("/api/")) {
+                    continue;
+                }
+                String resolved = rawPattern.replaceAll("\\{[^}]+}", "1");
+                for (var httpMethod : methods) {
+                    boolean isPublic = publicAnyMethod.stream().anyMatch(p -> matcher.match(p, resolved))
+                            || (httpMethod == org.springframework.web.bind.annotation.RequestMethod.GET
+                            && authenticatedGetOverrides.stream().noneMatch(p -> matcher.match(p, resolved))
+                            && publicGet.stream().anyMatch(p -> matcher.match(p, resolved)));
+                    if (isPublic) {
+                        publicSkipped++;
+                        continue;
+                    }
+                    org.springframework.http.HttpMethod hm = org.springframework.http.HttpMethod.valueOf(httpMethod.name());
+                    var unauthResp = mockMvc.perform(
+                                    org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(hm, resolved)
+                                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                            .content("{}"))
+                            .andReturn().getResponse();
+                    protectedChecked++;
+                    int unauthStatus = unauthResp.getStatus();
+                    if (unauthStatus != 401 && unauthStatus != 403) {
+                        failures.add("UNAUTH " + httpMethod + " " + rawPattern + " returned " + unauthStatus);
+                    }
+                    if (resolved.startsWith("/api/v1/admin")) {
+                        var userResp = mockMvc.perform(
+                                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(hm, resolved)
+                                                .header("Authorization", "Bearer " + userToken)
+                                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                                .content("{}"))
+                                .andReturn().getResponse();
+                        adminRbacChecked++;
+                        if (userResp.getStatus() != 403) {
+                            failures.add("USER_RBAC " + httpMethod + " " + rawPattern + " returned " + userResp.getStatus());
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(protectedChecked).isGreaterThan(250);
+        assertThat(adminRbacChecked).isGreaterThan(30);
+        assertThat(publicSkipped).isGreaterThan(20);
+        assertThat(failures)
+                .as("Auth matrix checked protected=%d admin=%d public=%d", protectedChecked, adminRbacChecked, publicSkipped)
+                .isEmpty();
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);
