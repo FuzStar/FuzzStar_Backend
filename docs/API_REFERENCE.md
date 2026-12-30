@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`66`
-- **业务端点总数**：`401`
-- **模块分组数（`@Tag`）**：`65`
+- **控制器总数**：`67`
+- **业务端点总数**：`408`
+- **模块分组数（`@Tag`）**：`66`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -76,7 +76,7 @@
 | `INVITE_CODE_REQUIRED` | `BAD_REQUEST` | Invite code is required |
 | `INVITE_CODE_INVALID` | `BAD_REQUEST` | Invite code is invalid or exhausted |
 | `HUMAN_DECLARATION_REQUIRED` | `BAD_REQUEST` | Human-created (non-AI) declaration is required |
-| `CONTENT_BLOCKED` | `UNPROCESSABLE_ENTITY` | Content rejected by safety policy |
+| `CONTENT_BLOCKED` | `UNPROCESSABLE_CONTENT` | Content rejected by safety policy |
 | `UNSUPPORTED_MEDIA` | `BAD_REQUEST` | Unsupported or invalid image format |
 | `NOT_FOUND` | `NOT_FOUND` | Resource not found |
 | `CONFLICT` | `CONFLICT` | Resource conflict |
@@ -112,6 +112,7 @@
 | [Admin Governance Analytics](#admin-governance-analytics) | 1 | 1 | `/api/v1/admin/analytics` |
 | [Albums (Photographer Collections)](#albums-photographer-collections) | 1 | 6 | `/api/v1/albums`, `/api/v1/albums/{id}` |
 | [AuditController](#auditcontroller) | 1 | 3 | `/api/v1/admin/audit` |
+| [Auth - QR Code Login](#auth---qr-code-login) | 1 | 7 | `/api/v1/auth/qr` |
 | [Auth & Sessions](#auth-sessions) | 2 | 15 | `/api/v1/auth/otp`, `/api/v1/auth/register` |
 | [Batch Gallery & Album Import](#batch-gallery-album-import) | 1 | 1 | `/api/v1/artworks/batch-import` |
 | [Community Engagement (Following Feed, Co-Authors, Badges, Announcements)](#community-engagement-following-feed-co-authors-badges-announcements) | 1 | 13 | `/api/v1/feed/following`, `/api/v1/artworks/{artworkId}` |
@@ -299,6 +300,22 @@
 | `GET` | `/api/v1/admin/audit/verify` | ROLE_ADMIN | - |
 | `GET` | `/api/v1/admin/audit` | ROLE_ADMIN / ROLE_MODERATOR | - |
 | `GET` | `/api/v1/admin/audit/export` | ROLE_ADMIN | - |
+
+### Auth - QR Code Login
+
+#### QrLoginController（7 个端点）
+
+> 源码：[QrLoginController.java](../src/main/java/com/fuzstar/backend/security/qr/QrLoginController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/qr/create` | 公开 | Create a QR code login session (returns qrPayload + PC-only pollSecret + optional confirmCode) · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.auth_per_minute` |
+| `GET` | `/api/v1/auth/qr/{qrId}/status` | 公开 | Poll QR code login status (recommended 2s interval) · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.default_per_minute` |
+| `GET` | `/api/v1/auth/qr/{qrId}/events` | 公开 | Subscribe to QR code login status changes via Server-Sent Events (SSE) · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.auth_per_minute` |
+| `POST` | `/api/v1/auth/qr/{qrId}/scan` | JWT 登录 | Mark QR code as scanned by the authenticated mobile client · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/auth/qr/{qrId}/confirm` | JWT 登录 | Confirm QR code login from mobile (verifies confirmCode and optional step-up) · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.auth_per_minute` |
+| `POST` | `/api/v1/auth/qr/{qrId}/cancel` | JWT 登录 | Cancel a scanned QR code login from mobile · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/auth/qr/{qrId}/exchange` | 公开 | Atomically exchange a confirmed QR session for a PC token pair · 开关: `feature.qr_login.enabled` · 限流: `ratelimit.auth_per_minute` |
 
 ### Auth & Sessions
 

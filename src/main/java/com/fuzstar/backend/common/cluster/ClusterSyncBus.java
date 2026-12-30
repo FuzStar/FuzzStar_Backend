@@ -2,6 +2,7 @@ package com.fuzstar.backend.common.cluster;
 
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
+import com.fuzstar.backend.security.qr.QrSseHub;
 import com.fuzstar.backend.social.model.Notification;
 import com.fuzstar.backend.social.service.NotificationSseHub;
 import org.slf4j.Logger;
@@ -33,6 +34,9 @@ public class ClusterSyncBus {
     @Autowired(required = false)
     @Lazy
     private SensitiveWordSafetyAdapter safetyAdapter;
+    @Autowired(required = false)
+    @Lazy
+    private QrSseHub qrSseHub;
 
     public ClusterSyncBus(DynamicConfigService configService, JsonMapper jsonMapper) {
         this.configService = configService;
@@ -70,6 +74,23 @@ public class ClusterSyncBus {
         }
     }
 
+    public boolean publishQrStatus(String qrId, Map<String, Object> statusPayload) {
+        if (redis == null || !isPubSubEnabled() || qrId == null || qrId.isBlank() || statusPayload == null) {
+            return false;
+        }
+        try {
+            Map<String, Object> msg = new LinkedHashMap<>();
+            msg.put("type", "QR_STATUS");
+            msg.put("qrId", qrId);
+            msg.put("payload", statusPayload);
+            redis.convertAndSend(CHANNEL, jsonMapper.writeValueAsString(msg));
+            return true;
+        } catch (Exception e) {
+            log.warn("Cluster QR SSE broadcast failed, falling back to local push: {}", e.getMessage());
+            return false;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public void onMessage(String payload) {
         if (payload == null || payload.isBlank()) {
@@ -84,6 +105,8 @@ public class ClusterSyncBus {
                 Long userId = Long.parseLong(String.valueOf(msg.get("userId")));
                 Notification n = jsonMapper.convertValue(msg.get("notification"), Notification.class);
                 sseHub.pushLocal(userId, n);
+            } else if ("QR_STATUS".equals(type) && qrSseHub != null && msg.get("qrId") != null && msg.get("payload") instanceof Map<?, ?> qrPayload) {
+                qrSseHub.pushLocal(String.valueOf(msg.get("qrId")), (Map<String, Object>) qrPayload);
             }
         } catch (Exception e) {
             log.warn("Failed to process cluster sync message: {}", e.getMessage());

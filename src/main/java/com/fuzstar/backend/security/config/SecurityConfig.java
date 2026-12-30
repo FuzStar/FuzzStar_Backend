@@ -44,7 +44,7 @@ public class SecurityConfig {
             // Credentials are enabled: wildcard/pattern origins are rejected by design.
             cfg.setAllowedOrigins(origins);
             cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-            cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id", "Idempotency-Key", "DPoP"));
+            cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id", "Idempotency-Key", "DPoP", "X-QR-Poll-Secret"));
             cfg.setExposedHeaders(List.of("X-Trace-Id", "X-FuzzStar-Signature", "X-FuzzStar-Signature-Alg", "DPoP-Nonce"));
             cfg.setAllowCredentials(true);
             cfg.setMaxAge(3600L);
@@ -77,6 +77,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/otp",
                                 "/api/v1/auth/login/mfa", "/api/v1/auth/passkeys/login/**",
+                                "/api/v1/auth/qr/create", "/api/v1/auth/qr/*/status",
+                                "/api/v1/auth/qr/*/events", "/api/v1/auth/qr/*/exchange",
                                 "/api/v1/auth/otp/send", "/api/v1/auth/refresh", "/api/v1/auth/password/reset",
                                 "/api/v1/configs/public", "/api/v1/bootstrap",
                                 "/api/v1/account/deletion/disclaimer",

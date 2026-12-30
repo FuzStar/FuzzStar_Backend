@@ -388,6 +388,22 @@ public class AuthService {
         }
     }
 
+    public TokenPairResponse issueLoginPairForUser(User user, String userAgent, String auditAction) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
+        }
+        if ("DELETED".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_DELETED);
+        }
+        if ("PENDING_DELETION".equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.ACCOUNT_PENDING_DELETION);
+        }
+        user.setLastLoginAt(OffsetDateTime.now());
+        userMapper.updateById(user);
+        auditService.record(user.getId(), auditAction, "USER", String.valueOf(user.getId()), Map.of());
+        return issuePair(user, userAgent);
+    }
+
     private TokenPairResponse issuePair(User user, String userAgent) {
         String dpopJkt = DPOP_JKT_CTX.get();
         String deviceHash = HashUtils.sha256Hex(userAgent == null ? "" : userAgent);

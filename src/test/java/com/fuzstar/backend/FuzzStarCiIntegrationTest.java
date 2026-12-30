@@ -1131,6 +1131,46 @@ class FuzzStarCiIntegrationTest {
                 .doesNotContain("<script");
     }
 
+    @Test
+    void v28QrLoginFullLifecycleShouldWorkOnRedisAndPostgres() {
+        assertThat(configService.getBoolean("feature.qr_login.enabled")).isTrue();
+        assertThat(configService.getBoolean("auth.qr.require_confirm_code")).isTrue();
+        assertThat(configService.getInt("auth.qr.confirm_code_length")).isEqualTo(4);
+        assertThat(configService.getBoolean("auth.qr.require_step_up")).isFalse();
+
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User user = insertCiUser("ci_qr_" + s, now);
+
+        var qrSvc = context.getBean(com.fuzstar.backend.security.qr.QrLoginService.class);
+        var created = qrSvc.create("CI Browser", "127.0.0.1");
+        assertThat(created.confirmCode()).matches("^\\d{4}$");
+        assertThat(qrSvc.getStatus(created.qrId(), created.pollSecret()).get("status")).isEqualTo("PENDING");
+
+        var scanned = qrSvc.scan(created.qrId(), user.getId());
+        assertThat(scanned.get("status")).isEqualTo("SCANNED");
+        assertThat(qrSvc.getStatus(created.qrId(), created.pollSecret()).get("status")).isEqualTo("SCANNED");
+
+        String wrongCode = "0000".equals(created.confirmCode()) ? "9999" : "0000";
+        assertThatThrownBy(() -> qrSvc.confirm(created.qrId(), user.getId(), wrongCode, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        qrSvc.confirm(created.qrId(), user.getId(), created.confirmCode(), null, null);
+        assertThat(qrSvc.getStatus(created.qrId(), created.pollSecret()).get("status")).isEqualTo("CONFIRMED");
+
+        var pair = qrSvc.exchange(created.qrId(), created.pollSecret(), "CI Browser");
+        assertThat(pair.accessToken()).isNotBlank();
+        assertThat(pair.refreshToken()).isNotBlank();
+        assertThat(pair.userId()).isEqualTo(user.getId());
+
+        assertThatThrownBy(() -> qrSvc.exchange(created.qrId(), created.pollSecret(), "CI Browser"))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.TOKEN_INVALID);
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);
