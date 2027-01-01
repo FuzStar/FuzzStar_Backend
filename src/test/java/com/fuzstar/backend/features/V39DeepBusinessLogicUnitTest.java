@@ -3,8 +3,17 @@ package com.fuzstar.backend.features;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.community.logic.CommunityDeepLogicService;
+import com.fuzstar.backend.community.logic.mapper.ContentSeriesItemMapper;
+import com.fuzstar.backend.community.logic.mapper.ContentSeriesMapper;
+import com.fuzstar.backend.community.logic.mapper.ContentWarningMapper;
+import com.fuzstar.backend.community.logic.mapper.UserRelationshipTierMapper;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.fursona.deep.FandomDeepLogicService;
+import com.fuzstar.backend.fursona.deep.mapper.FursonaGraphRelationMapper;
+import com.fuzstar.backend.fursona.deep.mapper.PhotoTagDisputeMapper;
+import com.fuzstar.backend.fursona.mapper.FursonaMapper;
+import com.fuzstar.backend.fursona.model.Fursona;
+import com.fuzstar.backend.fursona.transfer.mapper.FursonaOwnershipTransferMapper;
 import com.fuzstar.backend.moderation.collab.ModerationCollaborationService;
 import com.fuzstar.backend.moderation.collab.mapper.ModerationActionTemplateMapper;
 import com.fuzstar.backend.moderation.collab.mapper.ModerationTicketNoteMapper;
@@ -15,14 +24,12 @@ import com.fuzstar.backend.risk.reputation.mapper.UserReputationScoreMapper;
 import com.fuzstar.backend.risk.reputation.model.ReporterCredibility;
 import com.fuzstar.backend.social.preference.NotificationPreferenceService;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -30,11 +37,15 @@ class V39DeepBusinessLogicUnitTest {
 
     @Test
     void cwTagsAndRelationshipTiersShouldValidateInputs() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
         DynamicConfigService cfg = mock(DynamicConfigService.class);
         when(cfg.getBoolean("feature.cw_mask.enabled", true)).thenReturn(true);
 
-        CommunityDeepLogicService svc = new CommunityDeepLogicService(jdbc, cfg);
+        CommunityDeepLogicService svc = new CommunityDeepLogicService(
+                mock(ContentWarningMapper.class),
+                mock(ContentSeriesMapper.class),
+                mock(ContentSeriesItemMapper.class),
+                mock(UserRelationshipTierMapper.class),
+                cfg);
 
         assertThatThrownBy(() -> svc.upsertContentWarning(1L, "ARTWORK", 10L, List.of("INVALID_TAG"), "note"))
                 .isInstanceOf(BusinessException.class)
@@ -52,10 +63,18 @@ class V39DeepBusinessLogicUnitTest {
 
     @Test
     void fandomDeepLogicShouldValidateRelationTypesAndDisputes() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Long.class), eq(10L))).thenReturn(1L);
+        FursonaMapper fursonaMapper = mock(FursonaMapper.class);
+        Fursona sona = new Fursona();
+        sona.setId(10L);
+        sona.setOwnerUserId(1L);
+        when(fursonaMapper.selectById(10L)).thenReturn(sona);
 
-        FandomDeepLogicService svc = new FandomDeepLogicService(jdbc, mock(AuditLogService.class));
+        FandomDeepLogicService svc = new FandomDeepLogicService(
+                fursonaMapper,
+                mock(FursonaOwnershipTransferMapper.class),
+                mock(FursonaGraphRelationMapper.class),
+                mock(PhotoTagDisputeMapper.class),
+                mock(AuditLogService.class));
         assertThatThrownBy(() -> svc.addRelation(1L, 10L, 10L, "CP", ""))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> svc.addRelation(1L, 10L, 20L, "UNKNOWN", ""))

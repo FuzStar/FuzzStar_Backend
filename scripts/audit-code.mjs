@@ -42,8 +42,6 @@ const controllerForbidden = [
 
 // Frozen baselines: no NEW occurrences allowed; shrink as modules are refactored.
 const legacyQueryForListAllowlist = new Set([
-  'src/main/java/com/fuzstar/backend/community/logic/CommunityDeepLogicService.java',
-  'src/main/java/com/fuzstar/backend/fursona/deep/FandomDeepLogicService.java',
   'src/main/java/com/fuzstar/backend/map/service/CityMapService.java',
   'src/main/java/com/fuzstar/backend/map/service/FriendPlazaService.java'
 ])

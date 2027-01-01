@@ -1,13 +1,23 @@
 package com.fuzstar.backend.community.logic;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.community.logic.mapper.ContentSeriesItemMapper;
+import com.fuzstar.backend.community.logic.mapper.ContentSeriesMapper;
+import com.fuzstar.backend.community.logic.mapper.ContentWarningMapper;
+import com.fuzstar.backend.community.logic.mapper.UserRelationshipTierMapper;
+import com.fuzstar.backend.community.logic.model.ContentSeries;
+import com.fuzstar.backend.community.logic.model.ContentSeriesItem;
+import com.fuzstar.backend.community.logic.model.ContentWarning;
+import com.fuzstar.backend.community.logic.model.UserRelationshipTier;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -27,11 +37,21 @@ public class CommunityDeepLogicService {
     private static final Set<String> VALID_TIERS = Set.of("FOLLOW", "CLOSE_FRIEND", "SPECIAL_CARE");
     private static final Set<String> VALID_SERIES_STATUS = Set.of("ONGOING", "COMPLETED", "PAUSED");
 
-    private final JdbcTemplate jdbcTemplate;
+    private final ContentWarningMapper warningMapper;
+    private final ContentSeriesMapper seriesMapper;
+    private final ContentSeriesItemMapper seriesItemMapper;
+    private final UserRelationshipTierMapper tierMapper;
     private final DynamicConfigService configService;
 
-    public CommunityDeepLogicService(JdbcTemplate jdbcTemplate, DynamicConfigService configService) {
-        this.jdbcTemplate = jdbcTemplate;
+    public CommunityDeepLogicService(ContentWarningMapper warningMapper,
+                                     ContentSeriesMapper seriesMapper,
+                                     ContentSeriesItemMapper seriesItemMapper,
+                                     UserRelationshipTierMapper tierMapper,
+                                     DynamicConfigService configService) {
+        this.warningMapper = warningMapper;
+        this.seriesMapper = seriesMapper;
+        this.seriesItemMapper = seriesItemMapper;
+        this.tierMapper = tierMapper;
         this.configService = configService;
     }
 
@@ -53,22 +73,45 @@ public class CommunityDeepLogicService {
         }
         String normType = targetType.trim().toUpperCase(Locale.ROOT);
         String note = summaryNote == null ? "" : summaryNote.trim();
-        long id = System.nanoTime();
-        String pgArray = "{" + String.join(",", normalized) + "}";
-        jdbcTemplate.update("""
-                INSERT INTO content_warnings (id, target_type, target_id, cw_tags, summary_note, created_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?::text[], ?, ?, NOW(), NOW())
-                ON CONFLICT (target_type, target_id)
-                DO UPDATE SET cw_tags = EXCLUDED.cw_tags, summary_note = EXCLUDED.summary_note, updated_at = NOW()
-                """, id, normType, targetId, pgArray, note, userId);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+
+        ContentWarning existing = warningMapper.selectOne(new LambdaQueryWrapper<ContentWarning>()
+                .eq(ContentWarning::getTargetType, normType)
+                .eq(ContentWarning::getTargetId, targetId));
+        if (existing == null) {
+            ContentWarning entity = new ContentWarning();
+            entity.setId(IdWorker.getId());
+            entity.setTargetType(normType);
+            entity.setTargetId(targetId);
+            entity.setCwTags(normalized);
+            entity.setSummaryNote(note);
+            entity.setCreatedBy(userId);
+            entity.setCreatedAt(now);
+            entity.setUpdatedAt(now);
+            warningMapper.insert(entity);
+        } else {
+            existing.setCwTags(normalized);
+            existing.setSummaryNote(note);
+            existing.setUpdatedAt(now);
+            warningMapper.updateById(existing);
+        }
         return Map.of("targetType", normType, "targetId", targetId, "cwTags", normalized, "summaryNote", note);
     }
 
     public Map<String, Object> getContentWarning(String targetType, Long targetId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT target_type, target_id, cw_tags::text AS cw_tags, summary_note, updated_at FROM content_warnings WHERE target_type = ? AND target_id = ?",
-                targetType.trim().toUpperCase(Locale.ROOT), targetId);
-        return rows.isEmpty() ? Map.of() : rows.get(0);
+        ContentWarning row = warningMapper.selectOne(new LambdaQueryWrapper<ContentWarning>()
+                .eq(ContentWarning::getTargetType, targetType.trim().toUpperCase(Locale.ROOT))
+                .eq(ContentWarning::getTargetId, targetId));
+        if (row == null) {
+            return Map.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("target_type", row.getTargetType());
+        out.put("target_id", row.getTargetId());
+        out.put("cw_tags", row.getCwTags() == null ? List.of() : row.getCwTags());
+        out.put("summary_note", row.getSummaryNote());
+        out.put("updated_at", row.getUpdatedAt());
+        return out;
     }
 
     @Transactional
@@ -80,16 +123,26 @@ public class CommunityDeepLogicService {
         if (!VALID_SERIES_STATUS.contains(normStatus)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid series status: " + normStatus);
         }
-        long id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getId();
+        long id = IdWorker.getId();
         String vis = (visibility == null || visibility.isBlank()) ? "PUBLIC" : visibility.trim().toUpperCase(Locale.ROOT);
-        jdbcTemplate.update("""
-                INSERT INTO content_series (id, owner_user_id, title, description, visibility, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())
-                """, id, ownerId, title.trim(), description == null ? "" : description.trim(), vis, normStatus);
+        String cleanTitle = title.trim();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+
+        ContentSeries entity = new ContentSeries();
+        entity.setId(id);
+        entity.setOwnerUserId(ownerId);
+        entity.setTitle(cleanTitle);
+        entity.setDescription(description == null ? "" : description.trim());
+        entity.setVisibility(vis);
+        entity.setStatus(normStatus);
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+        seriesMapper.insert(entity);
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
         out.put("ownerUserId", ownerId);
-        out.put("title", title.trim());
+        out.put("title", cleanTitle);
         out.put("visibility", vis);
         out.put("status", normStatus);
         return out;
@@ -98,28 +151,52 @@ public class CommunityDeepLogicService {
     @Transactional
     public Map<String, Object> addSeriesItem(Long actorId, Long seriesId, String itemType, Long itemId,
                                              String chapterLabel, int sortOrder) {
-        Long ownerId = jdbcTemplate.queryForObject(
-                "SELECT owner_user_id FROM content_series WHERE id = ?", Long.class, seriesId);
-        if (ownerId == null || !ownerId.equals(actorId)) {
+        ContentSeries series = seriesMapper.selectById(seriesId);
+        if (series == null || series.getOwnerUserId() == null || !series.getOwnerUserId().equals(actorId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only series owner can add items");
         }
-        long id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getId();
         String normType = (itemType == null || itemType.isBlank()) ? "ARTWORK" : itemType.trim().toUpperCase(Locale.ROOT);
-        jdbcTemplate.update("""
-                INSERT INTO content_series_items (id, series_id, item_type, item_id, chapter_label, sort_order, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, NOW())
-                ON CONFLICT (series_id, item_type, item_id)
-                DO UPDATE SET chapter_label = EXCLUDED.chapter_label, sort_order = EXCLUDED.sort_order
-                """, id, seriesId, normType, itemId, chapterLabel == null ? "" : chapterLabel.trim(), sortOrder);
+        String label = chapterLabel == null ? "" : chapterLabel.trim();
+
+        ContentSeriesItem existing = seriesItemMapper.selectOne(new LambdaQueryWrapper<ContentSeriesItem>()
+                .eq(ContentSeriesItem::getSeriesId, seriesId)
+                .eq(ContentSeriesItem::getItemType, normType)
+                .eq(ContentSeriesItem::getItemId, itemId));
+        if (existing == null) {
+            ContentSeriesItem entity = new ContentSeriesItem();
+            entity.setId(IdWorker.getId());
+            entity.setSeriesId(seriesId);
+            entity.setItemType(normType);
+            entity.setItemId(itemId);
+            entity.setChapterLabel(label);
+            entity.setSortOrder(sortOrder);
+            entity.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+            seriesItemMapper.insert(entity);
+        } else {
+            existing.setChapterLabel(label);
+            existing.setSortOrder(sortOrder);
+            seriesItemMapper.updateById(existing);
+        }
         return Map.of("seriesId", seriesId, "itemType", normType, "itemId", itemId, "sortOrder", sortOrder);
     }
 
     public List<Map<String, Object>> listSeriesItems(Long seriesId) {
-        return jdbcTemplate.queryForList("""
-                SELECT item_type, item_id, chapter_label, sort_order, created_at
-                FROM content_series_items WHERE series_id = ?
-                ORDER BY sort_order ASC, id ASC LIMIT 200
-                """, seriesId);
+        return seriesItemMapper.selectList(new LambdaQueryWrapper<ContentSeriesItem>()
+                        .eq(ContentSeriesItem::getSeriesId, seriesId)
+                        .orderByAsc(ContentSeriesItem::getSortOrder)
+                        .orderByAsc(ContentSeriesItem::getId)
+                        .last("LIMIT 200"))
+                .stream()
+                .map(i -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("item_type", i.getItemType());
+                    row.put("item_id", i.getItemId());
+                    row.put("chapter_label", i.getChapterLabel());
+                    row.put("sort_order", i.getSortOrder());
+                    row.put("created_at", i.getCreatedAt());
+                    return row;
+                })
+                .toList();
     }
 
     @Transactional
@@ -131,25 +208,42 @@ public class CommunityDeepLogicService {
         if (!VALID_TIERS.contains(tier)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid relationship tier: " + tier);
         }
-        long id = com.baomidou.mybatisplus.core.toolkit.IdWorker.getId();
-        jdbcTemplate.update("""
-                INSERT INTO user_relationship_tiers (id, owner_user_id, target_user_id, tier, updated_at)
-                VALUES (?, ?, ?, ?, NOW())
-                ON CONFLICT (owner_user_id, target_user_id)
-                DO UPDATE SET tier = EXCLUDED.tier, updated_at = NOW()
-                """, id, ownerUserId, targetUserId, tier);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        UserRelationshipTier existing = tierMapper.selectOne(new LambdaQueryWrapper<UserRelationshipTier>()
+                .eq(UserRelationshipTier::getOwnerUserId, ownerUserId)
+                .eq(UserRelationshipTier::getTargetUserId, targetUserId));
+        if (existing == null) {
+            UserRelationshipTier entity = new UserRelationshipTier();
+            entity.setId(IdWorker.getId());
+            entity.setOwnerUserId(ownerUserId);
+            entity.setTargetUserId(targetUserId);
+            entity.setTier(tier);
+            entity.setUpdatedAt(now);
+            tierMapper.insert(entity);
+        } else {
+            existing.setTier(tier);
+            existing.setUpdatedAt(now);
+            tierMapper.updateById(existing);
+        }
         return Map.of("ownerUserId", ownerUserId, "targetUserId", targetUserId, "tier", tier,
-                "updatedAt", OffsetDateTime.now().toString());
+                "updatedAt", now.toString());
     }
 
     public List<Map<String, Object>> listRelationshipTiers(Long ownerUserId, String tierFilter) {
+        LambdaQueryWrapper<UserRelationshipTier> q = new LambdaQueryWrapper<UserRelationshipTier>()
+                .eq(UserRelationshipTier::getOwnerUserId, ownerUserId);
         if (tierFilter != null && !tierFilter.isBlank()) {
-            return jdbcTemplate.queryForList(
-                    "SELECT target_user_id, tier, updated_at FROM user_relationship_tiers WHERE owner_user_id = ? AND tier = ? ORDER BY updated_at DESC LIMIT 200",
-                    ownerUserId, tierFilter.trim().toUpperCase(Locale.ROOT));
+            q.eq(UserRelationshipTier::getTier, tierFilter.trim().toUpperCase(Locale.ROOT));
         }
-        return jdbcTemplate.queryForList(
-                "SELECT target_user_id, tier, updated_at FROM user_relationship_tiers WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 200",
-                ownerUserId);
+        return tierMapper.selectList(q.orderByDesc(UserRelationshipTier::getUpdatedAt).last("LIMIT 200"))
+                .stream()
+                .map(t -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("target_user_id", t.getTargetUserId());
+                    row.put("tier", t.getTier());
+                    row.put("updated_at", t.getUpdatedAt());
+                    return row;
+                })
+                .toList();
     }
 }
