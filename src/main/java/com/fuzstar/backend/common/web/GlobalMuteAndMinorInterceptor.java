@@ -26,14 +26,17 @@ public class GlobalMuteAndMinorInterceptor implements HandlerInterceptor {
 
     private final DynamicConfigService configService;
     private final AppTimeService appTimeService;
-    @Autowired
-    private PenaltyGuardService penaltyGuardService;
-    @Autowired(required = false)
-    private MinorProtectionService minorProtectionService;
+    private final PenaltyGuardService penaltyGuardService;
+    private final MinorProtectionService minorProtectionService;
 
-    public GlobalMuteAndMinorInterceptor(DynamicConfigService configService, AppTimeService appTimeService) {
+    public GlobalMuteAndMinorInterceptor(DynamicConfigService configService,
+                                         AppTimeService appTimeService,
+                                         PenaltyGuardService penaltyGuardService,
+                                         MinorProtectionService minorProtectionService) {
         this.configService = configService;
         this.appTimeService = appTimeService;
+        this.penaltyGuardService = penaltyGuardService;
+        this.minorProtectionService = minorProtectionService;
     }
 
     @Override

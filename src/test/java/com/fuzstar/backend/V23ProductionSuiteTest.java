@@ -155,9 +155,7 @@ class V23ProductionSuiteTest {
         when(cfg.getBoolean("compliance.minor.enforce_interceptor")).thenReturn(true);
 
         GlobalMuteAndMinorInterceptor interceptor = new GlobalMuteAndMinorInterceptor(
-                cfg, new com.fuzstar.backend.common.time.AppTimeService(cfg));
-        ReflectionTestUtils.setField(interceptor, "penaltyGuardService", penalty);
-        ReflectionTestUtils.setField(interceptor, "minorProtectionService", minor);
+                cfg, new com.fuzstar.backend.common.time.AppTimeService(cfg), penalty, minor);
 
         AuthPrincipal principal = new AuthPrincipal(7L, "fox", "USER", 1, "jti");
         SecurityContextHolder.getContext().setAuthentication(

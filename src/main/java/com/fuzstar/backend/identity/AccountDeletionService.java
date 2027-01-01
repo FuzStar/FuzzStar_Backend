@@ -35,8 +35,7 @@ public class AccountDeletionService {
     private final EmailOtpService emailOtpService;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
+    private final AuthStateCache authStateCache;
 
     public AccountDeletionService(AccountDeletionRequestMapper deletionMapper,
                                   UserMapper userMapper,
@@ -44,7 +43,7 @@ public class AccountDeletionService {
                                   PasswordEncoder passwordEncoder,
                                   EmailOtpService emailOtpService,
                                   RefreshTokenService refreshTokenService) {
-        this(deletionMapper, userMapper, configService, passwordEncoder, emailOtpService, refreshTokenService, null);
+        this(deletionMapper, userMapper, configService, passwordEncoder, emailOtpService, refreshTokenService, null, null);
     }
 
     @Autowired
@@ -54,7 +53,8 @@ public class AccountDeletionService {
                                   PasswordEncoder passwordEncoder,
                                   EmailOtpService emailOtpService,
                                   RefreshTokenService refreshTokenService,
-                                  AuditLogService auditLogService) {
+                                  AuditLogService auditLogService,
+                                  AuthStateCache authStateCache) {
         this.deletionMapper = deletionMapper;
         this.userMapper = userMapper;
         this.configService = configService;
@@ -62,6 +62,7 @@ public class AccountDeletionService {
         this.emailOtpService = emailOtpService;
         this.refreshTokenService = refreshTokenService;
         this.auditLogService = auditLogService;
+        this.authStateCache = authStateCache;
     }
 
     public Map<String, Object> getDisclaimer() {

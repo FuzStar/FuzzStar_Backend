@@ -40,8 +40,7 @@ public class MemorialAccountService {
     private final DynamicConfigService configService;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
+    private final AuthStateCache authStateCache;
 
     public MemorialAccountService(UserMapper userMapper,
                                   UserMemorialProfileMapper profileMapper,
@@ -49,7 +48,8 @@ public class MemorialAccountService {
                                   FourEyesApprovalService fourEyesApprovalService,
                                   DynamicConfigService configService,
                                   RefreshTokenService refreshTokenService,
-                                  AuditLogService auditLogService) {
+                                  AuditLogService auditLogService,
+                                  AuthStateCache authStateCache) {
         this.userMapper = userMapper;
         this.profileMapper = profileMapper;
         this.requestMapper = requestMapper;
@@ -57,9 +57,6 @@ public class MemorialAccountService {
         this.configService = configService;
         this.refreshTokenService = refreshTokenService;
         this.auditLogService = auditLogService;
-    }
-
-    public void setAuthStateCache(AuthStateCache authStateCache) {
         this.authStateCache = authStateCache;
     }
 

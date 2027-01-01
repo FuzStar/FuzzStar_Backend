@@ -61,8 +61,7 @@ class MemorialAccountServiceTest {
 
         service = new MemorialAccountService(
                 userMapper, profileMapper, requestMapper, fourEyesApprovalService,
-                configService, refreshTokenService, auditLogService);
-        service.setAuthStateCache(authStateCache);
+                configService, refreshTokenService, auditLogService, authStateCache);
     }
 
     private User user(long id, String username, String status) {
