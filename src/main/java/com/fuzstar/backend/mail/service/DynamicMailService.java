@@ -43,7 +43,7 @@ public class DynamicMailService {
                               PiiProtectionService piiProtectionService,
                               ObjectProvider<JavaMailSender> fallbackSenderProvider,
                               BootstrapProperties bootstrapProps,
-                              @Autowired(required = false) AuditLogService auditLogService) {
+                              AuditLogService auditLogService) {
         this.templateMapper = templateMapper;
         this.configService = configService;
         this.piiProtectionService = piiProtectionService;

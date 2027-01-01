@@ -58,7 +58,7 @@ public class MfaService {
     public MfaService(UserMfaTotpMapper totpMapper,
                       RecoveryCodeService recoveryCodeService,
                       DynamicConfigService configService,
-                      @Autowired(required = false) AuditLogService auditLogService) {
+                      AuditLogService auditLogService) {
         this.totpMapper = totpMapper;
         this.recoveryCodeService = recoveryCodeService;
         this.configService = configService;

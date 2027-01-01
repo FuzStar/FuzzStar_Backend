@@ -85,7 +85,6 @@ const legacyOptionalAutowiredAllowlist = new Set([
   'src/main/java/com/fuzstar/backend/identity/memorial/service/MemorialAccountService.java',
   'src/main/java/com/fuzstar/backend/identity/service/DataExportService.java',
   'src/main/java/com/fuzstar/backend/identity/service/IdentityService.java',
-  'src/main/java/com/fuzstar/backend/mail/service/DynamicMailService.java',
   'src/main/java/com/fuzstar/backend/map/service/CityMapService.java',
   'src/main/java/com/fuzstar/backend/media/service/MediaAccessGuard.java',
   'src/main/java/com/fuzstar/backend/media/service/MediaHashAdminService.java',
@@ -134,6 +133,9 @@ for (const file of files) {
     }
     if (/\bLocalDate\.now\(\s*\)/.test(text)) {
       add(file, 'LocalDate.now() without explicit Clock/ZoneOffset.UTC')
+    }
+    if (/@Autowired\s*\(\s*required\s*=\s*false\s*\)\s*(?:private\s+)?AuditLogService\b/.test(text)) {
+      add(file, 'AuditLogService must never be @Autowired(required = false)')
     }
     if (/\bLocalTime\.now\(\s*\)/.test(text)) {
       add(file, 'LocalTime.now() without explicit Clock/AppTimeService.businessZone()')
