@@ -6,6 +6,8 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.recommendation.mapper.UserInterestSignalMapper;
 import com.fuzstar.backend.recommendation.model.UserInterestSignal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -18,6 +20,7 @@ import java.util.*;
 @Service
 public class RecommendationEngineService {
 
+    private static final Logger log = LoggerFactory.getLogger(RecommendationEngineService.class);
     private static final Set<String> VALID_SIGNAL_TYPES = Set.of("TAG", "SPECIES", "CREATOR", "TOPIC");
 
     private final UserInterestSignalMapper signalMapper;
@@ -115,7 +118,9 @@ public class RecommendationEngineService {
             wBookmark = w.path("bookmark").asDouble(wBookmark);
             wTag = w.path("tagMatch").asDouble(wTag);
             gravity = Math.max(0.1, w.path("decayGravity").asDouble(gravity));
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            log.warn("Failed to parse feed.recommendation.weights_json; using defaults: {}", e.getMessage());
+        }
 
         Map<String, Double> tagWeights = new HashMap<>();
         if ("PERSONALIZED_SCORE".equals(strategy) && userId != null) {

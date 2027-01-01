@@ -19,6 +19,8 @@ import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.ImageSafetyRouter;
 import com.fuzstar.backend.security.abac.AbacPolicyEngine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,8 @@ import java.util.UUID;
 
 @Service
 public class MediaService {
+
+    private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
     private final ImageSanitizerPipeline sanitizer;
     private final S3StorageService storage;
@@ -213,7 +217,9 @@ public class MediaService {
     private void safeDeleteObject(String key) {
         try {
             storage.deleteObject(key);
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            log.warn("Failed to delete rolled-back storage object key={}: {}", key, e.getMessage());
+        }
     }
 
     public Map<String, Object> getPresignedUrls(Long mediaId, Long viewerId, String viewerRole) {

@@ -12,6 +12,8 @@ import com.fuzstar.backend.risk.model.RiskEvent;
 import com.fuzstar.backend.risk.model.RiskRule;
 import com.fuzstar.backend.security.tencent.Tc3Signer;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -26,6 +28,7 @@ import java.util.Locale;
 @Service
 public class RiskEngineService {
 
+    private static final Logger log = LoggerFactory.getLogger(RiskEngineService.class);
     private static final String FREQ_PREFIX = "risk:freq:";
 
     private final RiskRuleMapper ruleMapper;
@@ -101,7 +104,10 @@ public class RiskEngineService {
                         hitRules.add(rule.getRuleCode());
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                log.warn("Failed to parse risk rule conditionExprJson for ruleCode={}: {}",
+                        rule.getRuleCode(), e.getMessage());
+            }
         }
 
         String decision = resolveDecision(totalScore);
