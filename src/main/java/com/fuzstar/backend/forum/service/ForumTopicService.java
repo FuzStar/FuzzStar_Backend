@@ -650,171 +650,21 @@ public class ForumTopicService {
             boardId = b.getId();
             title = "FuzzStar Forum - " + b.getName();
         }
-        List<Map<String, Object>> topics = listTopics(boardId, "LATEST", null, null, null, 30, 0);
-        StringBuilder sb = new StringBuilder();
-        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        sb.append("<rss version=\"2.0\"><channel>");
-        sb.append("<title>").append(escapeXml(title)).append("</title>");
-        sb.append("<description>SFW Human-Created Furry Community Forum</description>");
-        for (Map<String, Object> t : topics) {
-            sb.append("<item>");
-            sb.append("<title>").append(escapeXml(String.valueOf(t.getOrDefault("title", "")))).append("</title>");
-            sb.append("<guid>forum-topic-").append(escapeXml(String.valueOf(t.getOrDefault("id", "")))).append("</guid>");
-            Object created = t.get("createdAt");
-            if (created instanceof OffsetDateTime odt) {
-                sb.append("<pubDate>").append(escapeXml(DateTimeFormatter.RFC_1123_DATE_TIME.format(odt))).append("</pubDate>");
-            }
-            sb.append("</item>");
-        }
-        sb.append("</channel></rss>");
-        return sb.toString();
+        return ForumTopicPresenter.renderRssXml(title, listTopics(boardId, "LATEST", null, null, null, 30, 0));
     }
 
     public static Map<String, Object> maskTopic(ForumTopic t) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", t.getId());
-        m.put("boardId", t.getBoardId());
-        boolean anon = Boolean.TRUE.equals(t.getIsAnonymous());
-        m.put("isAnonymous", anon);
-        m.put("authorUserId", anon ? null : t.getAuthorUserId());
-        m.put("anonymousAlias", anon ? t.getAnonymousAlias() : "");
-        m.put("title", t.getTitle());
-        m.put("prefix", t.getPrefix());
-        m.put("tags", t.getTags());
-        m.put("embeddedRefsJson", t.getEmbeddedRefsJson());
-        m.put("pollId", t.getPollId());
-        m.put("isPinned", t.getIsPinned());
-        m.put("pinScope", t.getPinScope());
-        m.put("isEssence", t.getIsEssence());
-        m.put("isLocked", t.getIsLocked());
-        m.put("isSunk", t.getIsSunk());
-        m.put("isWiki", t.getIsWiki());
-        m.put("slowModeSeconds", t.getSlowModeSeconds());
-        m.put("solvedPostId", t.getSolvedPostId());
-        m.put("viewCount", t.getViewCount());
-        m.put("replyCount", t.getReplyCount());
-        m.put("likeCount", t.getLikeCount());
-        m.put("lastPostNumber", t.getLastPostNumber());
-        m.put("lastRepliedAt", t.getLastRepliedAt());
-        m.put("createdAt", t.getCreatedAt());
-        m.put("updatedAt", t.getUpdatedAt());
-        return m;
+        return ForumTopicPresenter.maskTopic(t);
     }
 
     public static Map<String, Object> maskPost(ForumPost p) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        boolean deleted = p.getDeletedAt() != null;
-        boolean anon = Boolean.TRUE.equals(p.getIsAnonymous());
-        m.put("id", p.getId());
-        m.put("topicId", p.getTopicId());
-        m.put("postNumber", p.getPostNumber());
-        m.put("isAnonymous", anon);
-        m.put("authorUserId", (anon || deleted) ? null : p.getAuthorUserId());
-        m.put("anonymousAlias", (anon && !deleted) ? p.getAnonymousAlias() : "");
-        m.put("contentFormat", p.getContentFormat() == null ? ForumRichTextSanitizer.FORMAT_MARKDOWN : p.getContentFormat());
-        m.put("contentMd", deleted ? "[该楼层已被删除]" : p.getContentMd());
-        m.put("contentHtml", deleted ? "<p>[该楼层已被删除]</p>" : p.getContentHtml());
-        m.put("replyToPostNumber", p.getReplyToPostNumber());
-        m.put("quoteExcerpt", deleted ? "" : p.getQuoteExcerpt());
-        m.put("likeCount", p.getLikeCount());
-        m.put("isWikiEditable", p.getIsWikiEditable());
-        m.put("editCount", p.getEditCount());
-        m.put("lastEditedAt", p.getLastEditedAt());
-        m.put("deleted", deleted);
-        m.put("createdAt", p.getCreatedAt());
-        return m;
+        return ForumTopicPresenter.maskPost(p);
     }
 
     private String validateAndSerializeEmbeds(List<Map<String, Object>> refs, Long authorUserId) {
-        if (refs == null || refs.isEmpty()) {
-            return "[]";
-        }
-        if (refs.size() > 6) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Maximum 6 embedded cards allowed");
-        }
-        List<Map<String, Object>> clean = new ArrayList<>();
-        for (Map<String, Object> ref : refs) {
-            String type = ref.get("type") == null ? "" : String.valueOf(ref.get("type")).trim().toUpperCase(Locale.ROOT);
-            Object rawId = ref.get("id");
-            if (!EMBED_TYPES.contains(type) || rawId == null || String.valueOf(rawId).isBlank()) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid embedded reference card");
-            }
-            Long targetId;
-            try {
-                targetId = Long.parseLong(String.valueOf(rawId).trim());
-            } catch (NumberFormatException e) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Embedded reference id must be numeric");
-            }
-            if (targetId <= 0) {
-                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Embedded reference id must be positive");
-            }
-            validateEmbedTarget(type, targetId, authorUserId);
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("type", type);
-            item.put("id", String.valueOf(targetId));
-            if (ref.get("label") != null) {
-                item.put("label", String.valueOf(ref.get("label")).trim());
-            }
-            clean.add(item);
-        }
-        return toJson(clean);
-    }
-
-    private void validateEmbedTarget(String type, Long targetId, Long authorUserId) {
-        switch (type) {
-            case "FURSONA" -> {
-                if (fursonaMapper == null) return;
-                Fursona f = fursonaMapper.selectById(targetId);
-                if (f == null || f.getDeletedAt() != null) {
-                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded fursona not found");
-                }
-                if (!"PUBLIC".equalsIgnoreCase(f.getVisibility()) && !Objects.equals(f.getOwnerUserId(), authorUserId)) {
-                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded fursona is not publicly visible");
-                }
-            }
-            case "FURSUIT" -> {
-                if (fursuitMapper == null) return;
-                Fursuit s = fursuitMapper.selectById(targetId);
-                if (s == null || s.getDeletedAt() != null) {
-                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded fursuit not found");
-                }
-                if (!"PUBLIC".equalsIgnoreCase(s.getVisibility()) && !Objects.equals(s.getOwnerUserId(), authorUserId)) {
-                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded fursuit is not publicly visible");
-                }
-            }
-            case "CONVENTION" -> {
-                if (conventionMapper == null) return;
-                Convention c = conventionMapper.selectById(targetId);
-                if (c == null || !"PUBLISHED".equalsIgnoreCase(c.getStatus())) {
-                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded convention not found");
-                }
-            }
-            case "ARTWORK" -> {
-                if (artworkMapper == null) return;
-                Artwork a = artworkMapper.selectById(targetId);
-                if (a == null || a.getDeletedAt() != null) {
-                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded artwork not found");
-                }
-                boolean isOwner = Objects.equals(a.getAuthorUserId(), authorUserId);
-                boolean publiclyVisible = "PUBLIC".equalsIgnoreCase(a.getVisibility())
-                        && "APPROVED".equalsIgnoreCase(a.getModerationStatus())
-                        && (a.getPublishStatus() == null || "PUBLISHED".equalsIgnoreCase(a.getPublishStatus()));
-                if (!publiclyVisible && !isOwner) {
-                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded artwork is not publicly visible");
-                }
-            }
-            case "ALBUM" -> {
-                if (albumMapper == null) return;
-                Album al = albumMapper.selectById(targetId);
-                if (al == null || al.getDeletedAt() != null) {
-                    throw new BusinessException(ErrorCode.NOT_FOUND, "Embedded album not found");
-                }
-                if (!"PUBLIC".equalsIgnoreCase(al.getVisibility()) && !Objects.equals(al.getOwnerUserId(), authorUserId)) {
-                    throw new BusinessException(ErrorCode.FORBIDDEN, "Embedded album is not publicly visible");
-                }
-            }
-            default -> throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported embedded reference type");
-        }
+        return ForumTopicEmbedValidator.validateAndSerialize(
+                refs, authorUserId, jsonMapper,
+                fursonaMapper, fursuitMapper, conventionMapper, artworkMapper, albumMapper);
     }
 
     String buildAnonymousAlias(Long userId) {
@@ -891,13 +741,6 @@ public class ForumTopicService {
     }
 
     public static String escapeHtml(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    private static String escapeXml(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;").replace("'", "&apos;");
+        return ForumTopicPresenter.escapeHtml(s);
     }
 }
