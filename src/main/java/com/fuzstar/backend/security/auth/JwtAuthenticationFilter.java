@@ -31,19 +31,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserMapper userMapper;
     private final PenaltyGuardService penaltyGuardService;
     private final JsonMapper jsonMapper;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
-    @Autowired(required = false)
-    private DpopProofService dpopProofService;
+    private final AuthStateCache authStateCache;
+    private final DpopProofService dpopProofService;
 
     public JwtAuthenticationFilter(JwtTokenService jwtTokenService,
                                    UserMapper userMapper,
                                    PenaltyGuardService penaltyGuardService,
-                                   JsonMapper jsonMapper) {
+                                   JsonMapper jsonMapper,
+                                   AuthStateCache authStateCache,
+                                   DpopProofService dpopProofService) {
         this.jwtTokenService = jwtTokenService;
         this.userMapper = userMapper;
         this.penaltyGuardService = penaltyGuardService;
         this.jsonMapper = jsonMapper;
+        this.authStateCache = authStateCache;
+        this.dpopProofService = dpopProofService;
     }
 
     @Override

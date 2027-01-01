@@ -38,11 +38,11 @@ public class DpopProofService {
     private static final Set<JWSAlgorithm> ALLOWED_ALGS = Set.of(JWSAlgorithm.ES256, JWSAlgorithm.RS256);
 
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private StringRedisTemplate redis;
+    private final StringRedisTemplate redis;
 
-    public DpopProofService(DynamicConfigService configService) {
+    public DpopProofService(DynamicConfigService configService, StringRedisTemplate redis) {
         this.configService = configService;
+        this.redis = redis;
     }
 
     public String resolveMode() {

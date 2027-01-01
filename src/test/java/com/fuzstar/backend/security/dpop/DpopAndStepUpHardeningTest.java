@@ -1,6 +1,7 @@
 package com.fuzstar.backend.security.dpop;
 
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.config.BootstrapProperties;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -76,8 +77,7 @@ class DpopAndStepUpHardeningTest {
         when(redis.opsForValue()).thenReturn(ops);
         when(ops.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
 
-        DpopProofService service = new DpopProofService(cfg);
-        ReflectionTestUtils.setField(service, "redis", redis);
+        DpopProofService service = new DpopProofService(cfg, redis);
 
         ECKey clientKey = new ECKeyGenerator(Curve.P_256).generate();
         String expectedJkt = clientKey.toPublicJWK().computeThumbprint("SHA-256").toString();
@@ -170,17 +170,21 @@ class DpopAndStepUpHardeningTest {
         assertThat(verified.dpopJkt()).isEqualTo(clientJkt);
         assertThat(verified.principal()).extracting(AuthPrincipal::userId).isEqualTo(42L);
 
-        DpopProofService dpopService = new DpopProofService(cfg);
-        ReflectionTestUtils.setField(dpopService, "redis", redis);
+        DpopProofService dpopService = new DpopProofService(cfg, redis);
 
         UserMapper userMapper = mock(UserMapper.class);
         when(userMapper.selectById(42L)).thenReturn(user);
         PenaltyGuardService penaltyGuard = mock(PenaltyGuardService.class);
         when(penaltyGuard.isBanned(42L)).thenReturn(false);
 
+        AuthStateCache authStateCache = mock(AuthStateCache.class);
+        when(authStateCache.getUser(org.mockito.ArgumentMatchers.anyLong(), any())).thenAnswer(inv -> {
+            java.util.function.Supplier<User> loader = inv.getArgument(1);
+            return loader.get();
+        });
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
-                jwtService, userMapper, penaltyGuard, JsonMapper.builder().build());
-        ReflectionTestUtils.setField(filter, "dpopProofService", dpopService);
+                jwtService, userMapper, penaltyGuard, JsonMapper.builder().build(),
+                authStateCache, dpopService);
 
         // 1. Bearer downgrade of sender-constrained JWT -> 401
         MockHttpServletRequest downgradeReq = new MockHttpServletRequest("GET", "/api/v1/auth/sessions");
