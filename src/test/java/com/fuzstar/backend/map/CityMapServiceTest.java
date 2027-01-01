@@ -7,6 +7,9 @@ import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.map.dto.CityMapDtos.ConventionCityCluster;
 import com.fuzstar.backend.map.dto.CityMapDtos.MyMapSettingResponse;
 import com.fuzstar.backend.map.dto.CityMapDtos.UpdateMyMapSettingRequest;
+import com.fuzstar.backend.map.repository.MapQueryRepository;
+import com.fuzstar.backend.map.repository.MapQueryRepository.ConventionRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.UserSuspensionRow;
 import com.fuzstar.backend.map.service.CityMapService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,15 +18,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.sql.Date;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -31,14 +34,16 @@ import static org.mockito.Mockito.when;
 class CityMapServiceTest {
 
     private JdbcTemplate jdbcTemplate;
+    private MapQueryRepository repository;
     private DynamicConfigService configService;
     private CityMapService service;
 
     @BeforeEach
     void setUp() {
         jdbcTemplate = mock(JdbcTemplate.class);
+        repository = mock(MapQueryRepository.class);
         configService = mock(DynamicConfigService.class);
-        service = new CityMapService(jdbcTemplate, configService, new AppTimeService(configService));
+        service = new CityMapService(jdbcTemplate, repository, configService, new AppTimeService(configService));
         when(configService.getBoolean("feature.convention_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("feature.user_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("map.user.minor_allow_self_opt_in", true)).thenReturn(true);
@@ -55,21 +60,15 @@ class CityMapServiceTest {
 
     @Test
     void conventionMapShouldGroupByCityWithoutCoordinates() {
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
-        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(
-                Map.ofEntries(
-                        Map.entry("id", 1L), Map.entry("slug", "con-sh-1"), Map.entry("name", "Shanghai FurFest"),
-                        Map.entry("city", "上海"), Map.entry("country_code", "CN"), Map.entry("province_code", "310000"),
-                        Map.entry("city_code", "310100"), Map.entry("start_date", Date.valueOf(tomorrow)),
-                        Map.entry("end_date", Date.valueOf(tomorrow.plusDays(1))), Map.entry("status", "PUBLISHED"),
-                        Map.entry("checkin_count", 12L)),
-                Map.ofEntries(
-                        Map.entry("id", 2L), Map.entry("slug", "con-sh-2"), Map.entry("name", "Shanghai Winter Meet"),
-                        Map.entry("city", "上海"), Map.entry("country_code", "CN"), Map.entry("province_code", "310000"),
-                        Map.entry("city_code", "310100"), Map.entry("start_date", Date.valueOf(LocalDate.now().minusDays(30))),
-                        Map.entry("end_date", Date.valueOf(LocalDate.now().minusDays(28))), Map.entry("status", "PUBLISHED"),
-                        Map.entry("checkin_count", 5L))
-        ));
+        LocalDate tomorrow = LocalDate.now(ZoneOffset.UTC).plusDays(1);
+        when(repository.findConventions(anyString(), any(), any(), anyBoolean(), any(LocalDate.class)))
+                .thenReturn(List.of(
+                        new ConventionRow(1L, "con-sh-1", "Shanghai FurFest", "上海", "CN", "310000", "310100",
+                                tomorrow, tomorrow.plusDays(1), "PUBLISHED", 12L),
+                        new ConventionRow(2L, "con-sh-2", "Shanghai Winter Meet", "上海", "CN", "310000", "310100",
+                                LocalDate.now(ZoneOffset.UTC).minusDays(30),
+                                LocalDate.now(ZoneOffset.UTC).minusDays(28), "PUBLISHED", 5L)
+                ));
 
         List<ConventionCityCluster> clusters = service.getConventionMap("CN", "310000", "PUBLISHED", false);
         assertThat(clusters).hasSize(1);
@@ -82,9 +81,9 @@ class CityMapServiceTest {
 
     @Test
     void minorSelfOptInShouldSucceedWithSafetyNoticeOrBlockWhenConfigDisabled() {
-        LocalDate minorBirthday = LocalDate.now().minusYears(15);
-        when(jdbcTemplate.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(7L)))
-                .thenReturn(List.of(Map.of("birthday", Date.valueOf(minorBirthday))));
+        LocalDate minorBirthday = LocalDate.now(ZoneOffset.UTC).minusYears(15);
+        when(repository.findUserBirthdayAndSuspension(7L))
+                .thenReturn(Optional.of(new UserSuspensionRow(minorBirthday, null)));
 
         UpdateMyMapSettingRequest req = new UpdateMyMapSettingRequest(
                 true, "CN", "310000", "310100", "周末约拍", List.of("毛毛", "摄影"));
@@ -103,8 +102,8 @@ class CityMapServiceTest {
 
     @Test
     void externalContactsShouldBeRejectedInMapTagline() {
-        when(jdbcTemplate.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(8L)))
-                .thenReturn(List.of(Map.of("birthday", Date.valueOf(LocalDate.now().minusYears(22)))));
+        when(repository.findUserBirthdayAndSuspension(8L))
+                .thenReturn(Optional.of(new UserSuspensionRow(LocalDate.now(ZoneOffset.UTC).minusYears(22), null)));
 
         UpdateMyMapSettingRequest spamReq = new UpdateMyMapSettingRequest(
                 true, "CN", "310000", "310100", "加微信 wxid_12345 扩列", List.of("扩列"));

@@ -11,6 +11,13 @@ import com.fuzstar.backend.map.dto.CityMapDtos.UpdateMyMapSettingRequest;
 import com.fuzstar.backend.map.dto.CityMapDtos.UserCityBubble;
 import com.fuzstar.backend.map.dto.CityMapDtos.UserCityMemberPage;
 import com.fuzstar.backend.map.dto.CityMapDtos.UserMapCard;
+import com.fuzstar.backend.map.repository.MapQueryRepository;
+import com.fuzstar.backend.map.repository.MapQueryRepository.CityBubbleRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.CityMemberRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.ConventionRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.MyMapSettingRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.UserSuspensionRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.ViewerEligibilityRow;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway.Decision;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway.SafetyCheckResult;
@@ -20,14 +27,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Array;
-import java.sql.Date;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.Period;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +57,7 @@ public class CityMapService {
     private static final Pattern DATE_LIKE_PATTERN = Pattern.compile("^(19|20)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])$");
 
     private final JdbcTemplate jdbcTemplate;
+    private final MapQueryRepository mapQueryRepository;
     private final DynamicConfigService configService;
     private final AppTimeService appTimeService;
     @Autowired(required = false)
@@ -61,9 +66,11 @@ public class CityMapService {
     private ContentSafetyGateway contentSafetyGateway;
 
     public CityMapService(JdbcTemplate jdbcTemplate,
+                          MapQueryRepository mapQueryRepository,
                           DynamicConfigService configService,
                           AppTimeService appTimeService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.mapQueryRepository = mapQueryRepository;
         this.configService = configService;
         this.appTimeService = appTimeService;
     }
@@ -73,60 +80,26 @@ public class CityMapService {
         if (!configService.getBoolean("feature.convention_map.enabled", true)) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Convention map is disabled");
         }
-        StringBuilder sql = new StringBuilder("""
-                SELECT c.id, c.slug, c.name, c.city, c.country_code, c.province_code, c.city_code,
-                       c.start_date, c.end_date, c.status,
-                       (SELECT COUNT(*) FROM convention_checkins cc WHERE cc.convention_id = c.id) AS checkin_count
-                FROM conventions c
-                WHERE c.map_visible = TRUE
-                  AND c.status = ?
-                """);
-        List<Object> params = new ArrayList<>();
         String status = (statusFilter == null || statusFilter.isBlank()) ? "PUBLISHED"
                 : statusFilter.trim().toUpperCase(Locale.ROOT);
         if (!List.of("PUBLISHED", "ARCHIVED").contains(status)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Unsupported status filter");
         }
-        params.add(status);
-        if (countryCode != null && !countryCode.isBlank()) {
-            sql.append(" AND c.country_code = ?");
-            params.add(countryCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (provinceCode != null && !provinceCode.isBlank()) {
-            sql.append(" AND c.province_code = ?");
-            params.add(provinceCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (upcomingOnly) {
-            sql.append(" AND c.end_date >= CURRENT_DATE");
-        }
-        sql.append(" ORDER BY c.start_date DESC LIMIT 500");
-
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
         LocalDate today = appTimeService.businessToday();
+        List<ConventionRow> rows = mapQueryRepository.findConventions(
+                status, countryCode, provinceCode, upcomingOnly, today);
+
         Map<String, MutableCluster> grouped = new LinkedHashMap<>();
-        for (Map<String, Object> r : rows) {
-            String cc = str(r.get("country_code"), "CN");
-            String pc = str(r.get("province_code"), "");
-            String cityName = str(r.get("city"), "");
-            String cityCode = str(r.get("city_code"), "");
-            String groupKey = cc + "|" + pc + "|" + (cityCode.isEmpty() ? cityName : cityCode);
+        for (ConventionRow r : rows) {
+            String groupKey = r.countryCode() + "|" + r.provinceCode() + "|" + (r.cityCode().isEmpty() ? r.city() : r.cityCode());
             MutableCluster bucket = grouped.computeIfAbsent(groupKey,
-                    k -> new MutableCluster(cc, pc, cityCode, cityName));
-            LocalDate startDate = toLocalDate(r.get("start_date"));
-            LocalDate endDate = toLocalDate(r.get("end_date"));
-            long checkins = r.get("checkin_count") instanceof Number n ? n.longValue() : 0L;
+                    k -> new MutableCluster(r.countryCode(), r.provinceCode(), r.cityCode(), r.city()));
             bucket.items.add(new ConventionMapItem(
-                    ((Number) r.get("id")).longValue(),
-                    str(r.get("slug"), ""),
-                    str(r.get("name"), ""),
-                    cityName,
-                    startDate,
-                    endDate,
-                    str(r.get("status"), ""),
-                    checkins
+                    r.id(), r.slug(), r.name(), r.city(),
+                    r.startDate(), r.endDate(), r.status(), r.checkinCount()
             ));
-            bucket.totalCheckins += checkins;
-            if (endDate != null && !endDate.isBefore(today)) {
+            bucket.totalCheckins += r.checkinCount();
+            if (r.endDate() != null && !r.endDate().isBefore(today)) {
                 bucket.upcomingCount++;
             }
         }
@@ -142,36 +115,10 @@ public class CityMapService {
 
     public List<UserCityBubble> getUserMapCityBubbles(String countryCode, String provinceCode) {
         assertUserMapEnabled();
-        StringBuilder sql = new StringBuilder("""
-                SELECT u.country_code, u.province_code, u.city_code, COUNT(*) AS member_count
-                FROM users u
-                INNER JOIN user_privacy_settings p ON p.user_id = u.id
-                WHERE p.show_on_user_map = TRUE
-                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
-                  AND p.profile_visibility = 'PUBLIC'
-                  AND u.status = 'ACTIVE'
-                  AND u.deleted_at IS NULL
-                  AND u.city_code <> ''
-                """);
-        List<Object> params = new ArrayList<>();
-        if (countryCode != null && !countryCode.isBlank()) {
-            sql.append(" AND u.country_code = ?");
-            params.add(countryCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (provinceCode != null && !provinceCode.isBlank()) {
-            sql.append(" AND u.province_code = ?");
-            params.add(provinceCode.trim().toUpperCase(Locale.ROOT));
-        }
-        sql.append(" GROUP BY u.country_code, u.province_code, u.city_code ORDER BY member_count DESC LIMIT 400");
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
+        List<CityBubbleRow> rows = mapQueryRepository.findUserCityBubbles(countryCode, provinceCode);
         List<UserCityBubble> out = new ArrayList<>(rows.size());
-        for (Map<String, Object> r : rows) {
-            out.add(new UserCityBubble(
-                    str(r.get("country_code"), "CN"),
-                    str(r.get("province_code"), ""),
-                    str(r.get("city_code"), ""),
-                    r.get("member_count") instanceof Number n ? n.longValue() : 0L
-            ));
+        for (CityBubbleRow r : rows) {
+            out.add(new UserCityBubble(r.countryCode(), r.provinceCode(), r.cityCode(), r.memberCount()));
         }
         return out;
     }
@@ -187,7 +134,7 @@ public class CityMapService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "cityCode is required");
         }
         int maxPageSize = Math.max(1, Math.min(50, configService.getInt("map.user.max_page_size", 20)));
-        int maxPageDepth = Math.max(1, configService.getInt("map.user.max_page_depth", 10));
+        int maxPageDepth = Math.max(1, Math.min(20, configService.getInt("map.user.max_page_depth", 10)));
         int page = Math.max(1, requestedPage);
         int size = Math.max(1, Math.min(maxPageSize, requestedSize));
         if (page > maxPageDepth) {
@@ -199,87 +146,31 @@ public class CityMapService {
 
         boolean hideMinors = configService.getBoolean("map.user.hide_minors_from_adults", false)
                 && !isViewerMinor(viewerUserId);
+        LocalDate adultCutoff = appTimeService.businessToday().minusYears(18);
         int offset = (page - 1) * size;
-        int fetchLimit = size + 1;
-        StringBuilder sql = new StringBuilder("""
-                SELECT u.id AS user_id, u.username, u.nickname, u.avatar_media_id, u.city_code,
-                       f.name AS primary_fursona_name, f.species AS primary_fursona_species,
-                       p.map_tagline, p.map_tags
-                FROM users u
-                INNER JOIN user_privacy_settings p ON p.user_id = u.id
-                LEFT JOIN fursonas f ON f.id = u.primary_fursona_id AND f.deleted_at IS NULL AND f.visibility = 'PUBLIC'
-                WHERE p.show_on_user_map = TRUE
-                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
-                  AND p.profile_visibility = 'PUBLIC'
-                  AND u.status = 'ACTIVE'
-                  AND u.deleted_at IS NULL
-                  AND u.city_code = ?
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
-                         OR (b.blocker_id = u.id AND b.blocked_id = ?)
-                  )
-                """);
-        List<Object> params = new ArrayList<>();
-        params.add(cityCode);
-        params.add(viewerUserId);
-        params.add(viewerUserId);
-        if (hideMinors) {
-            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
-            params.add(Date.valueOf(appTimeService.businessToday().minusYears(18)));
-        }
-        if (tag != null && !tag.isBlank()) {
-            sql.append(" AND ? = ANY(p.map_tags)");
-            params.add(tag.trim());
-        }
-        sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC, u.id DESC LIMIT ? OFFSET ?");
-        params.add(fetchLimit);
-        params.add(offset);
 
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
+        List<CityMemberRow> rows = mapQueryRepository.findCityMembers(
+                viewerUserId, cityCode, tag, hideMinors, adultCutoff, size + 1, offset);
         boolean hasMore = rows.size() > size;
         int take = Math.min(rows.size(), size);
         List<UserMapCard> items = new ArrayList<>(take);
         for (int i = 0; i < take; i++) {
-            Map<String, Object> r = rows.get(i);
+            CityMemberRow r = rows.get(i);
             items.add(new UserMapCard(
-                    ((Number) r.get("user_id")).longValue(),
-                    str(r.get("username"), ""),
-                    str(r.get("nickname"), ""),
-                    r.get("avatar_media_id") instanceof Number n ? n.longValue() : null,
-                    str(r.get("city_code"), ""),
-                    str(r.get("primary_fursona_name"), ""),
-                    str(r.get("primary_fursona_species"), ""),
-                    str(r.get("map_tagline"), ""),
-                    toStringList(r.get("map_tags"))
+                    r.userId(), r.username(), r.nickname(), r.avatarMediaId(), r.cityCode(),
+                    r.primaryFursonaName(), r.primaryFursonaSpecies(), r.mapTagline(), r.mapTags()
             ));
         }
         return new UserCityMemberPage(cityCode, page, size, hasMore && page < maxPageDepth, items);
     }
 
     public MyMapSettingResponse getMyMapSetting(Long userId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT u.country_code, u.province_code, u.city_code, u.birthday,
-                       COALESCE(p.show_on_user_map, FALSE) AS show_on_user_map,
-                       COALESCE(p.map_tagline, '') AS map_tagline,
-                       p.map_tags
-                FROM users u
-                LEFT JOIN user_privacy_settings p ON p.user_id = u.id
-                WHERE u.id = ?
-                """, userId);
-        if (rows.isEmpty()) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
-        }
-        Map<String, Object> r = rows.getFirst();
-        boolean minor = isMinorByBirthday(toLocalDate(r.get("birthday")));
+        MyMapSettingRow r = mapQueryRepository.findMyMapSetting(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "User not found"));
+        boolean minor = appTimeService.isMinor(r.birthday());
         return new MyMapSettingResponse(
-                Boolean.TRUE.equals(r.get("show_on_user_map")),
-                str(r.get("country_code"), "CN"),
-                str(r.get("province_code"), ""),
-                str(r.get("city_code"), ""),
-                str(r.get("map_tagline"), ""),
-                toStringList(r.get("map_tags")),
-                minor,
+                r.showOnUserMap(), r.countryCode(), r.provinceCode(), r.cityCode(),
+                r.mapTagline(), r.mapTags(), minor,
                 minor ? MINOR_SAFETY_NOTICE : ADULT_SAFETY_NOTICE
         );
     }
@@ -292,23 +183,14 @@ public class CityMapService {
         String provinceCode = normalizeCode(req.provinceCode());
         String cityCode = normalizeCode(req.cityCode());
 
-        List<Map<String, Object>> userRows = jdbcTemplate.queryForList(
-                "SELECT u.birthday, p.map_suspended_until FROM users u LEFT JOIN user_privacy_settings p ON p.user_id = u.id WHERE u.id = ?",
-                userId);
-        if (userRows.isEmpty()) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
+        UserSuspensionRow userRow = mapQueryRepository.findUserBirthdayAndSuspension(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "User not found"));
+        if (req.showOnUserMap() && userRow.suspendedUntil() != null
+                && userRow.suspendedUntil().isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "Map visibility is suspended until " + userRow.suspendedUntil());
         }
-        Object suspendedRaw = userRows.getFirst().get("map_suspended_until");
-        if (req.showOnUserMap() && suspendedRaw != null) {
-            java.time.OffsetDateTime suspendedUntil = suspendedRaw instanceof java.sql.Timestamp ts
-                    ? ts.toInstant().atOffset(java.time.ZoneOffset.UTC)
-                    : (suspendedRaw instanceof java.time.OffsetDateTime odt ? odt : null);
-            if (suspendedUntil != null && suspendedUntil.isAfter(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
-                throw new BusinessException(ErrorCode.FORBIDDEN,
-                        "Map visibility is suspended until " + suspendedUntil);
-            }
-        }
-        boolean minor = isMinorByBirthday(toLocalDate(userRows.getFirst().get("birthday")));
+        boolean minor = appTimeService.isMinor(userRow.birthday());
         if (req.showOnUserMap() && minor && !configService.getBoolean("map.user.minor_allow_self_opt_in", true)) {
             throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Minor opt-in to map is currently disabled by policy");
         }
@@ -404,31 +286,25 @@ public class CityMapService {
         if (!requireVerified && minAgeHours == 0) {
             return;
         }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT email_verified, created_at FROM users WHERE id = ? AND deleted_at IS NULL", viewerUserId);
-        if (rows.isEmpty()) {
+        ViewerEligibilityRow row = mapQueryRepository.findViewerEligibility(viewerUserId).orElse(null);
+        if (row == null) {
             return;
         }
-        if (requireVerified && !Boolean.TRUE.equals(rows.getFirst().get("email_verified"))) {
+        if (requireVerified && !row.emailVerified()) {
             throw new BusinessException(ErrorCode.FORBIDDEN,
                     "Verify your email before browsing city member lists");
         }
-        if (minAgeHours > 0 && rows.getFirst().get("created_at") instanceof java.sql.Timestamp ts) {
-            java.time.OffsetDateTime createdAt = ts.toInstant().atOffset(java.time.ZoneOffset.UTC);
-            if (createdAt.plusHours(minAgeHours).isAfter(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
-                throw new BusinessException(ErrorCode.FORBIDDEN,
-                        "Account must be at least " + minAgeHours + " hours old to browse city member lists");
-            }
+        if (minAgeHours > 0 && row.createdAt() != null
+                && row.createdAt().plusHours(minAgeHours).isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "Account must be at least " + minAgeHours + " hours old to browse city member lists");
         }
     }
 
     private boolean isViewerMinor(Long viewerUserId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT birthday FROM users WHERE id = ?", viewerUserId);
-        if (rows.isEmpty()) {
-            return false;
-        }
-        return isMinorByBirthday(toLocalDate(rows.getFirst().get("birthday")));
+        return mapQueryRepository.findUserBirthday(viewerUserId)
+                .map(appTimeService::isMinor)
+                .orElse(false);
     }
 
     private void assertSafeMapText(String text) {
@@ -454,61 +330,8 @@ public class CityMapService {
         }
     }
 
-    private boolean isMinorByBirthday(LocalDate birthday) {
-        if (birthday == null) {
-            return false;
-        }
-        return appTimeService.isMinor(birthday);
-    }
-
     private static String normalizeCode(String raw) {
         return raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
-    }
-
-    private static String str(Object o, String fallback) {
-        return o == null ? fallback : String.valueOf(o);
-    }
-
-    private static LocalDate toLocalDate(Object o) {
-        if (o == null) {
-            return null;
-        }
-        if (o instanceof LocalDate ld) {
-            return ld;
-        }
-        if (o instanceof Date d) {
-            return d.toLocalDate();
-        }
-        return LocalDate.parse(String.valueOf(o));
-    }
-
-    private static List<String> toStringList(Object raw) {
-        if (raw == null) {
-            return List.of();
-        }
-        if (raw instanceof List<?> list) {
-            List<String> out = new ArrayList<>(list.size());
-            for (Object item : list) {
-                if (item != null) {
-                    out.add(String.valueOf(item));
-                }
-            }
-            return out;
-        }
-        if (raw instanceof String[] arr) {
-            return Arrays.asList(arr);
-        }
-        if (raw instanceof Array sqlArr) {
-            try {
-                Object value = sqlArr.getArray();
-                if (value instanceof String[] arr) {
-                    return Arrays.asList(arr);
-                }
-            } catch (Exception ignored) {
-                return List.of();
-            }
-        }
-        return List.of();
     }
 
     private static String toPgTextArray(List<String> items) {

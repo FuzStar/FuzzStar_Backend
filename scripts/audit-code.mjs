@@ -41,10 +41,7 @@ const controllerForbidden = [
 ]
 
 // Frozen baselines: no NEW occurrences allowed; shrink as modules are refactored.
-const legacyQueryForListAllowlist = new Set([
-  'src/main/java/com/fuzstar/backend/map/service/CityMapService.java',
-  'src/main/java/com/fuzstar/backend/map/service/FriendPlazaService.java'
-])
+const legacyQueryForListAllowlist = new Set([])
 
 const legacyOptionalAutowiredAllowlist = new Set([
   'src/main/java/com/fuzstar/backend/chat/service/ChatRealtimeHub.java',

@@ -9,20 +9,21 @@ import com.fuzstar.backend.map.dto.FriendPlazaDtos.BumpCardResponse;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendCard;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendMatchResponse;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendPlazaPage;
+import com.fuzstar.backend.map.repository.MapQueryRepository;
+import com.fuzstar.backend.map.repository.MapQueryRepository.BumpStateRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.PlazaCandidateRow;
+import com.fuzstar.backend.map.repository.MapQueryRepository.PlazaViewerRow;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Array;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -38,15 +39,18 @@ import java.util.Set;
 public class FriendPlazaService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final MapQueryRepository mapQueryRepository;
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
     private final AppTimeService appTimeService;
 
     public FriendPlazaService(JdbcTemplate jdbcTemplate,
+                              MapQueryRepository mapQueryRepository,
                               DynamicConfigService configService,
                               AuditLogService auditLogService,
                               AppTimeService appTimeService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.mapQueryRepository = mapQueryRepository;
         this.configService = configService;
         this.auditLogService = auditLogService;
         this.appTimeService = appTimeService;
@@ -82,42 +86,12 @@ public class FriendPlazaService {
         }
 
         boolean hideMinors = !viewer.minor() && configService.getBoolean("map.user.hide_minors_from_adults", false);
+        LocalDate adultCutoff = appTimeService.businessToday().minusYears(18);
         int offset = (page - 1) * size;
-        int fetchLimit = size + 1;
-        StringBuilder sql = new StringBuilder("""
-                SELECT u.id AS user_id, u.username, u.nickname, u.avatar_media_id,
-                       u.country_code, u.province_code, u.city_code, u.interest_tags, u.birthday,
-                       f.name AS primary_fursona_name, f.species AS primary_fursona_species,
-                       p.map_tagline, p.map_tags, COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) AS bumped_at
-                FROM users u
-                INNER JOIN user_privacy_settings p ON p.user_id = u.id
-                LEFT JOIN fursonas f ON f.id = u.primary_fursona_id AND f.deleted_at IS NULL AND f.visibility = 'PUBLIC'
-                WHERE p.show_on_user_map = TRUE
-                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
-                  AND p.profile_visibility = 'PUBLIC'
-                  AND u.status = 'ACTIVE'
-                  AND u.deleted_at IS NULL
-                  AND u.id <> ?
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
-                         OR (b.blocker_id = u.id AND b.blocked_id = ?)
-                  )
-                """);
-        List<Object> params = new ArrayList<>();
-        params.add(viewerUserId);
-        params.add(viewerUserId);
-        params.add(viewerUserId);
-        if (hideMinors) {
-            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
-            params.add(java.sql.Date.valueOf(appTimeService.businessToday().minusYears(18)));
-        }
-        appendFilters(sql, params, countryCode, provinceCode, cityCode, tag, species);
-        sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC, u.id DESC LIMIT ? OFFSET ?");
-        params.add(fetchLimit);
-        params.add(offset);
 
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
+        List<PlazaCandidateRow> rows = mapQueryRepository.findPlazaCandidates(
+                viewerUserId, countryCode, provinceCode, cityCode, tag, species,
+                false, hideMinors, adultCutoff, size + 1, offset);
         boolean hasMore = rows.size() > size;
         int take = Math.min(rows.size(), size);
         List<FriendCard> items = new ArrayList<>(take);
@@ -145,23 +119,16 @@ public class FriendPlazaService {
                 && !configService.getBoolean("feature.user_map.enabled", true)) {
             throw new BusinessException(ErrorCode.FEATURE_DISABLED, "Friend map/plaza is disabled");
         }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT show_on_user_map, map_bumped_at, map_suspended_until
-                FROM user_privacy_settings WHERE user_id = ?
-                """, userId);
-        if (rows.isEmpty() || !Boolean.TRUE.equals(rows.getFirst().get("show_on_user_map"))) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enable your map card before bumping");
-        }
-        Map<String, Object> r = rows.getFirst();
-        OffsetDateTime suspendedUntil = toOffsetDateTime(r.get("map_suspended_until"));
+        BumpStateRow state = mapQueryRepository.findBumpState(userId)
+                .filter(BumpStateRow::showOnUserMap)
+                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_FAILED, "Enable your map card before bumping"));
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        if (suspendedUntil != null && suspendedUntil.isAfter(now)) {
+        if (state.suspendedUntil() != null && state.suspendedUntil().isAfter(now)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Your map card is currently suspended");
         }
         int cooldownHours = Math.max(1, configService.getInt("map.user.bump_cooldown_hours", 24));
-        OffsetDateTime lastBump = toOffsetDateTime(r.get("map_bumped_at"));
-        if (lastBump != null) {
-            OffsetDateTime nextAllowed = lastBump.plusHours(cooldownHours);
+        if (state.lastBump() != null) {
+            OffsetDateTime nextAllowed = state.lastBump().plusHours(cooldownHours);
             if (nextAllowed.isAfter(now)) {
                 throw new BusinessException(ErrorCode.RATE_LIMITED,
                         "Card bump is in cooldown until " + nextAllowed);
@@ -263,70 +230,20 @@ public class FriendPlazaService {
                                             boolean excludeFollowing, int limit) {
         boolean hideMinors = !viewer.minor() && configService.getBoolean("map.user.hide_minors_from_adults", false);
         int poolLimit = Math.max(20, Math.min(500, configService.getInt("map.match.candidate_pool_limit", 200)));
+        LocalDate adultCutoff = appTimeService.businessToday().minusYears(18);
 
-        StringBuilder sql = new StringBuilder("""
-                SELECT u.id AS user_id, u.username, u.nickname, u.avatar_media_id,
-                       u.country_code, u.province_code, u.city_code, u.interest_tags, u.birthday,
-                       f.name AS primary_fursona_name, f.species AS primary_fursona_species,
-                       p.map_tagline, p.map_tags, COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) AS bumped_at
-                FROM users u
-                INNER JOIN user_privacy_settings p ON p.user_id = u.id
-                LEFT JOIN fursonas f ON f.id = u.primary_fursona_id AND f.deleted_at IS NULL AND f.visibility = 'PUBLIC'
-                WHERE p.show_on_user_map = TRUE
-                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
-                  AND p.profile_visibility = 'PUBLIC'
-                  AND u.status = 'ACTIVE'
-                  AND u.deleted_at IS NULL
-                  AND u.id <> ?
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
-                         OR (b.blocker_id = u.id AND b.blocked_id = ?)
-                  )
-                """);
-        List<Object> params = new ArrayList<>();
-        params.add(viewer.userId());
-        params.add(viewer.userId());
-        params.add(viewer.userId());
-        if (excludeFollowing) {
-            sql.append("""
-                    AND NOT EXISTS (
-                        SELECT 1 FROM user_follows uf
-                        WHERE uf.follower_id = ? AND uf.followee_id = u.id
-                    )
-                    """);
-            params.add(viewer.userId());
-        }
-        if (hideMinors) {
-            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
-            params.add(java.sql.Date.valueOf(appTimeService.businessToday().minusYears(18)));
-        }
-        appendFilters(sql, params, countryCode, provinceCode, cityCode, tag, species);
-        sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC LIMIT ?");
-        params.add(poolLimit);
-
-        List<Map<String, Object>> candidates = jdbcTemplate.queryForList(sql.toString(), params.toArray());
-        Set<Long> sharedConventionUsers = loadSharedConventionUsers(viewer.userId());
+        List<PlazaCandidateRow> candidates = mapQueryRepository.findPlazaCandidates(
+                viewer.userId(), countryCode, provinceCode, cityCode, tag, species,
+                excludeFollowing, hideMinors, adultCutoff, poolLimit, 0);
+        Set<Long> sharedConventionUsers = mapQueryRepository.findSharedConventionUserIds(viewer.userId());
         MatchWeights weights = loadWeights();
 
         List<FriendCard> scored = new ArrayList<>(candidates.size());
-        for (Map<String, Object> r : candidates) {
-            Long candId = ((Number) r.get("user_id")).longValue();
-            List<String> mapTags = toStringList(r.get("map_tags"));
-            List<String> interestTags = toStringList(r.get("interest_tags"));
-            String candSpecies = str(r.get("primary_fursona_species"), "");
-            OffsetDateTime bumpedAt = toOffsetDateTime(r.get("bumped_at"));
+        for (PlazaCandidateRow r : candidates) {
             ScoredMatch sm = scoreCandidate(
-                    viewer,
-                    str(r.get("country_code"), "CN"),
-                    str(r.get("province_code"), ""),
-                    str(r.get("city_code"), ""),
-                    mapTags,
-                    interestTags,
-                    candSpecies,
-                    sharedConventionUsers.contains(candId),
-                    bumpedAt,
-                    weights
+                    viewer, r.countryCode(), r.provinceCode(), r.cityCode(),
+                    r.mapTags(), r.interestTags(), r.primaryFursonaSpecies(),
+                    sharedConventionUsers.contains(r.userId()), r.bumpedAt(), weights
             );
             scored.add(toCard(r, sm.score(), sm.reasons()));
         }
@@ -339,62 +256,22 @@ public class FriendPlazaService {
         if (viewerUserId == null) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "Authentication required");
         }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT u.email_verified, u.created_at, u.birthday, u.province_code, u.city_code, u.interest_tags,
-                       f.species AS primary_species, p.map_tags
-                FROM users u
-                LEFT JOIN fursonas f ON f.id = u.primary_fursona_id AND f.deleted_at IS NULL
-                LEFT JOIN user_privacy_settings p ON p.user_id = u.id
-                WHERE u.id = ? AND u.deleted_at IS NULL
-                """, viewerUserId);
-        if (rows.isEmpty()) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED, "Viewer account not found");
-        }
-        Map<String, Object> r = rows.getFirst();
-        if (configService.getBoolean("map.user.require_email_verified", true)
-                && !Boolean.TRUE.equals(r.get("email_verified"))) {
+        PlazaViewerRow r = mapQueryRepository.findPlazaViewer(viewerUserId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED, "Viewer account not found"));
+        if (configService.getBoolean("map.user.require_email_verified", true) && !r.emailVerified()) {
             throw new BusinessException(ErrorCode.FORBIDDEN,
                     "Verify your email before browsing the friend plaza/matches");
         }
         int minAgeHours = Math.max(0, configService.getInt("map.user.min_account_age_hours", 0));
-        if (minAgeHours > 0) {
-            OffsetDateTime createdAt = toOffsetDateTime(r.get("created_at"));
-            if (createdAt != null && createdAt.plusHours(minAgeHours).isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
-                throw new BusinessException(ErrorCode.FORBIDDEN,
-                        "Account must be at least " + minAgeHours + " hours old to browse friend lists");
-            }
+        if (minAgeHours > 0 && r.createdAt() != null
+                && r.createdAt().plusHours(minAgeHours).isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "Account must be at least " + minAgeHours + " hours old to browse friend lists");
         }
-        Set<String> myMapTags = lowerSet(toStringList(r.get("map_tags")));
-        Set<String> myInterestTags = lowerSet(toStringList(r.get("interest_tags")));
-        boolean minor = isMinorByBirthday(toLocalDate(r.get("birthday")));
         return new ViewerProfile(
-                viewerUserId,
-                str(r.get("province_code"), ""),
-                str(r.get("city_code"), ""),
-                str(r.get("primary_species"), ""),
-                myMapTags,
-                myInterestTags,
-                minor
+                viewerUserId, r.provinceCode(), r.cityCode(), r.primarySpecies(),
+                lowerSet(r.mapTags()), lowerSet(r.interestTags()), appTimeService.isMinor(r.birthday())
         );
-    }
-
-    private Set<Long> loadSharedConventionUsers(Long viewerUserId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT DISTINCT other.user_id
-                FROM convention_checkins mine
-                INNER JOIN convention_checkins other
-                    ON other.convention_id = mine.convention_id AND other.user_id <> mine.user_id
-                WHERE mine.user_id = ?
-                LIMIT 500
-                """, viewerUserId);
-        Set<Long> ids = new HashSet<>(rows.size());
-        for (Map<String, Object> r : rows) {
-            Object uid = r.get("user_id");
-            if (uid instanceof Number n) {
-                ids.add(n.longValue());
-            }
-        }
-        return ids;
     }
 
     private MatchWeights loadWeights() {
@@ -409,53 +286,14 @@ public class FriendPlazaService {
         );
     }
 
-    private static void appendFilters(StringBuilder sql, List<Object> params,
-                                      String countryCode, String provinceCode, String cityCode,
-                                      String tag, String species) {
-        if (countryCode != null && !countryCode.isBlank()) {
-            sql.append(" AND u.country_code = ?");
-            params.add(countryCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (provinceCode != null && !provinceCode.isBlank()) {
-            sql.append(" AND u.province_code = ?");
-            params.add(provinceCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (cityCode != null && !cityCode.isBlank()) {
-            sql.append(" AND u.city_code = ?");
-            params.add(cityCode.trim().toUpperCase(Locale.ROOT));
-        }
-        if (tag != null && !tag.isBlank()) {
-            sql.append(" AND ? = ANY(p.map_tags)");
-            params.add(tag.trim());
-        }
-        if (species != null && !species.isBlank()) {
-            sql.append(" AND LOWER(f.species) = LOWER(?)");
-            params.add(species.trim());
-        }
-    }
-
-    private static FriendCard toCard(Map<String, Object> r, int score, List<String> reasons) {
+    private static FriendCard toCard(PlazaCandidateRow r, int score, List<String> reasons) {
         return new FriendCard(
-                ((Number) r.get("user_id")).longValue(),
-                str(r.get("username"), ""),
-                str(r.get("nickname"), ""),
-                r.get("avatar_media_id") instanceof Number n ? n.longValue() : null,
-                str(r.get("country_code"), "CN"),
-                str(r.get("province_code"), ""),
-                str(r.get("city_code"), ""),
-                str(r.get("primary_fursona_name"), ""),
-                str(r.get("primary_fursona_species"), ""),
-                str(r.get("map_tagline"), ""),
-                toStringList(r.get("map_tags")),
-                toStringList(r.get("interest_tags")),
-                toOffsetDateTime(r.get("bumped_at")),
-                score,
-                reasons
+                r.userId(), r.username(), r.nickname(), r.avatarMediaId(),
+                r.countryCode(), r.provinceCode(), r.cityCode(),
+                r.primaryFursonaName(), r.primaryFursonaSpecies(),
+                r.mapTagline(), r.mapTags(), r.interestTags(),
+                r.bumpedAt(), score, reasons
         );
-    }
-
-    private boolean isMinorByBirthday(LocalDate birthday) {
-        return appTimeService.isMinor(birthday);
     }
 
     private static Set<String> lowerSet(List<String> list) {
@@ -466,44 +304,6 @@ public class FriendPlazaService {
             }
         }
         return set;
-    }
-
-    private static String str(Object o, String fallback) {
-        return o == null ? fallback : String.valueOf(o);
-    }
-
-    private static LocalDate toLocalDate(Object o) {
-        if (o == null) return null;
-        if (o instanceof LocalDate ld) return ld;
-        if (o instanceof java.sql.Date d) return d.toLocalDate();
-        return LocalDate.parse(String.valueOf(o));
-    }
-
-    private static OffsetDateTime toOffsetDateTime(Object o) {
-        if (o == null) return null;
-        if (o instanceof OffsetDateTime odt) return odt;
-        if (o instanceof Timestamp ts) return ts.toInstant().atOffset(ZoneOffset.UTC);
-        return null;
-    }
-
-    private static List<String> toStringList(Object raw) {
-        if (raw == null) return List.of();
-        if (raw instanceof List<?> list) {
-            List<String> out = new ArrayList<>(list.size());
-            for (Object item : list) {
-                if (item != null) out.add(String.valueOf(item));
-            }
-            return out;
-        }
-        if (raw instanceof String[] arr) return Arrays.asList(arr);
-        if (raw instanceof Array sqlArr) {
-            try {
-                if (sqlArr.getArray() instanceof String[] arr) return Arrays.asList(arr);
-            } catch (Exception ignored) {
-                return List.of();
-            }
-        }
-        return List.of();
     }
 
     record ViewerProfile(
