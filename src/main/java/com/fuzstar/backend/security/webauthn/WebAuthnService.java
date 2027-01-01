@@ -60,7 +60,7 @@ public class WebAuthnService {
                            DynamicConfigService configService,
                            JwtTokenService jwtTokenService,
                            RefreshTokenService refreshTokenService,
-                           @Autowired(required = false) AuditLogService auditLogService,
+                           AuditLogService auditLogService,
                            JsonMapper jsonMapper) {
         this.credentialMapper = credentialMapper;
         this.userMapper = userMapper;

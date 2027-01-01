@@ -36,8 +36,7 @@ public class RbacService {
     private final RbacPermissionMapper permissionMapper;
     private final UserMapper userMapper;
     private final AuditLogService auditLogService;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
+    private final AuthStateCache authStateCache;
 
     private final Cache<Long, Set<String>> userPermCache = Caffeine.newBuilder()
             .maximumSize(10_000)
@@ -47,11 +46,13 @@ public class RbacService {
     public RbacService(RbacRoleMapper roleMapper,
                        RbacPermissionMapper permissionMapper,
                        UserMapper userMapper,
-                       AuditLogService auditLogService) {
+                       AuditLogService auditLogService,
+                       AuthStateCache authStateCache) {
         this.roleMapper = roleMapper;
         this.permissionMapper = permissionMapper;
         this.userMapper = userMapper;
         this.auditLogService = auditLogService;
+        this.authStateCache = authStateCache;
     }
 
     public List<RbacPermission> listPermissions() {

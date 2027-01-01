@@ -1,6 +1,7 @@
 package com.fuzstar.backend.security.rbac;
 
 import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
@@ -37,7 +38,7 @@ class RbacServiceTest {
         permissionMapper = mock(RbacPermissionMapper.class);
         userMapper = mock(UserMapper.class);
         auditLogService = mock(AuditLogService.class);
-        service = new RbacService(roleMapper, permissionMapper, userMapper, auditLogService);
+        service = new RbacService(roleMapper, permissionMapper, userMapper, auditLogService, mock(AuthStateCache.class));
     }
 
     @Test

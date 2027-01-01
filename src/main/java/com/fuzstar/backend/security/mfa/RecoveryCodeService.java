@@ -37,7 +37,7 @@ public class RecoveryCodeService {
     @Autowired
     public RecoveryCodeService(UserRecoveryCodeMapper codeMapper,
                                DynamicConfigService configService,
-                               @Autowired(required = false) AuditLogService auditLogService) {
+                               AuditLogService auditLogService) {
         this.codeMapper = codeMapper;
         this.configService = configService;
         this.auditLogService = auditLogService;

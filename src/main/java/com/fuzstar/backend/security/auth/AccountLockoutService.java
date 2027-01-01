@@ -29,7 +29,7 @@ public class AccountLockoutService {
     @Autowired
     public AccountLockoutService(StringRedisTemplate redis,
                                  DynamicConfigService configService,
-                                 @Autowired(required = false) AuditLogService auditLogService) {
+                                 AuditLogService auditLogService) {
         this.redis = redis;
         this.configService = configService;
         this.auditLogService = auditLogService;
