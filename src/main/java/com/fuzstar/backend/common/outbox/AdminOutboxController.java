@@ -12,7 +12,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/outbox")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('outbox:manage')")
 @Tag(name = "Admin - Transactional Outbox & Pluggable MQ")
 public class AdminOutboxController {
 

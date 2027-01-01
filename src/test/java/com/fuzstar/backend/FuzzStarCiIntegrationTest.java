@@ -1416,6 +1416,94 @@ class FuzzStarCiIntegrationTest {
                         .get("/api/v1/admin/roles")
                         .header("Authorization", "Bearer " + tokenA))
                 .andExpect(status().isForbidden());
+
+        // 4. Private Album owned by UserA must not be readable or deletable by UserB
+        var albumMapper = context.getBean(com.fuzstar.backend.gallery.mapper.AlbumMapper.class);
+        var album = new com.fuzstar.backend.gallery.model.Album();
+        album.setOwnerUserId(userA.getId());
+        album.setTitle("Private Album " + s);
+        album.setDescription("IDOR test");
+        album.setVisibility("PRIVATE");
+        album.setCreatedAt(now);
+        album.setUpdatedAt(now);
+        albumMapper.insert(album);
+
+        mockMvc.perform(get("/api/v1/albums/" + album.getId())
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/albums/" + album.getId())
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        // 5. Developer App owned by UserA must not allow UserB to list keys, inspect webhooks, or delete
+        var devAppMapper = context.getBean(com.fuzstar.backend.developer.mapper.DeveloperAppMapper.class);
+        var devApp = new com.fuzstar.backend.developer.model.DeveloperApp();
+        devApp.setOwnerUserId(userA.getId());
+        devApp.setAppName("IDOR App " + s);
+        devApp.setDescription("IDOR test");
+        devApp.setHomepageUrl("https://example.com");
+        devApp.setOauthClientId("ci_idor_client_" + s);
+        devApp.setRedirectUris(List.of("https://example.com/cb"));
+        devApp.setScopes(List.of("openid"));
+        devApp.setAppType("WEB");
+        devApp.setStatus("ACTIVE");
+        devApp.setCreatedAt(now);
+        devApp.setUpdatedAt(now);
+        devAppMapper.insert(devApp);
+
+        mockMvc.perform(get("/api/v1/developer/apps/" + devApp.getId() + "/keys")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/developer/apps/" + devApp.getId() + "/webhooks/deliveries")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/developer/apps/" + devApp.getId())
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        // 6. Data export job created by UserA must not be readable by UserB
+        var exportRes = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/account/data-export/async")
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Long jobId = context.getBean(tools.jackson.databind.json.JsonMapper.class).readTree(exportRes).path("data").path("id").asLong();
+        mockMvc.perform(get("/api/v1/account/data-export/jobs/" + jobId)
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
+
+        // 7. DM conversation between UserA and UserB must not be accessible by UserC
+        User userC = insertCiUser("ci_idor_c_" + s, now);
+        String tokenC = jwtSvc.issueAccessToken(userC).token();
+        var ageMapper = context.getBean(com.fuzstar.backend.compliance.age.mapper.UserAgeProfileMapper.class);
+        insertAdultProfile(ageMapper, userA.getId());
+        insertAdultProfile(ageMapper, userB.getId());
+        insertAdultProfile(ageMapper, userC.getId());
+        var dmConvMapper = context.getBean(com.fuzstar.backend.dm.mapper.DmConversationMapper.class);
+        var conv = new com.fuzstar.backend.dm.model.DmConversation();
+        long low = Math.min(userA.getId(), userB.getId());
+        long high = Math.max(userA.getId(), userB.getId());
+        conv.setUserAId(low);
+        conv.setUserBId(high);
+        conv.setIntroSenderId(userA.getId());
+        conv.setState("LOCKED");
+        conv.setVersion(0);
+        conv.setLastMessageAt(now);
+        conv.setCreatedAt(now);
+        conv.setUpdatedAt(now);
+        dmConvMapper.insert(conv);
+
+        mockMvc.perform(get("/api/v1/dm/conversations/" + conv.getId() + "/messages")
+                        .header("Authorization", "Bearer " + tokenC))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/dm/conversations/" + conv.getId() + "/messages")
+                        .header("Authorization", "Bearer " + tokenC)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"intrude\"}"))
+                .andExpect(status().isForbidden());
     }
 
     private User insertCiUser(String username, OffsetDateTime now) {

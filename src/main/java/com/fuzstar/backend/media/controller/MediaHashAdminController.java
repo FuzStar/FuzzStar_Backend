@@ -19,7 +19,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+@PreAuthorize("@rbac.hasPerm('media:moderate')")
 @Tag(name = "Media Perceptual Hash Anti-Theft & Blocklist")
 public class MediaHashAdminController {
 

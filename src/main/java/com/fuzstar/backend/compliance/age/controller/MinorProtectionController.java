@@ -71,7 +71,7 @@ public class MinorProtectionController {
     }
 
     @PostMapping("/admin/{userId}/mark-minor")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('minor:review')")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Moderator override to mark an account as MINOR_VERIFIED")
     public ApiResponse<Map<String, Object>> markMinor(@AuthenticationPrincipal AuthPrincipal principal,

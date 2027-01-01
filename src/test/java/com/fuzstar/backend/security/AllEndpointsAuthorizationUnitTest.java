@@ -64,9 +64,11 @@ class AllEndpointsAuthorizationUnitTest {
                 violations.add(ep.describe() + " -> missing @PreAuthorize");
                 continue;
             }
-            boolean checksPrivilegedRole = expr.contains("ADMIN") || expr.contains("MODERATOR");
+            boolean checksPrivilegedRole = expr.contains("ADMIN")
+                    || expr.contains("MODERATOR")
+                    || expr.contains("@rbac.hasPerm(");
             if (!checksPrivilegedRole) {
-                violations.add(ep.describe() + " -> @PreAuthorize does not check ADMIN/MODERATOR: " + expr);
+                violations.add(ep.describe() + " -> @PreAuthorize does not check ADMIN/MODERATOR/@rbac.hasPerm: " + expr);
             }
         }
         assertThat(adminCount).isGreaterThan(30);

@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **仓库定位** | 兽圈（Furry Fandom）文化社区纯后端服务（聚焦「设子/兽装档案 + 返图关联闭环」） |
 | **根包** | `com.fuzstar.backend` |
-| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V29`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V31`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
 | **JSON 库** | **Jackson 3**（`tools.jackson.databind.json.JsonMapper`）— 禁止注入 Jackson 2 `ObjectMapper` |
 | **工作目录边界** | 仅修改 `FuzzStar_Backend`，**禁止修改兄弟仓库**（如 `h:\Community\Backend`） |
 | **在线文档** | Swagger UI / OpenAPI 3 在 `prod` 默认关闭，仅 `dev` profile 开启 |
@@ -171,6 +171,8 @@ flowchart LR
 | `V27` | 论坛双模式富文本支持（`content_format`：`HTML` + `MARKDOWN`，`jsoup` 白名单净化） |
 | `V28` | 扫码登录（Redis 短周期状态机 + 2s 短轮询 + SSE + 可配数字确认码 + 可选 Step-Up + DPoP） |
 | `V29` | 纪念账号一期 MVP（默认关闭 `feature.memorial_account.enabled=false`、双人复核、全链路 `MEMORIALIZED` 拦截） |
+| `V30` | 可控管理操作强制 TOTP Step-Up（`AdminTotpStepUpInterceptor`）与动态自定义角色/权限 RBAC（`rbac_*` 表、`@rbac.hasPerm(...)`） |
+| `V31` | 全量管理端 Controller 细粒度 `@rbac.hasPerm(...)` 权限点补齐与接线（11 个新增权限键），扩展跨用户 IDOR CI 矩阵 |
 
 ---
 

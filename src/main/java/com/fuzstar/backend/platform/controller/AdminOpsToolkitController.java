@@ -14,7 +14,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/ops")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('ops:manage')")
 @Tag(name = "Admin - 360 Diagnostics & Sensitive Word Dry-Run")
 public class AdminOpsToolkitController {
 

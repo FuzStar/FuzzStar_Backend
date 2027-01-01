@@ -119,3 +119,15 @@ export async function createDpopProof(method: string, fullUrl: string, accessTok
   - `Authorization: DPoP <accessToken>`
   - `DPoP: <proof>` (with `ath = base64url(SHA-256(accessToken))`)
 - **High-risk actions (`STEP_UP_REQUIRED` / `403`)**: when `security.stepup.enforce_high_risk=true`, prompt password/MFA verification via `POST /api/v1/auth/step-up` and retry the request.
+
+---
+
+## V30–V31: Admin TOTP Step-Up & Custom RBAC Roles
+
+- **Admin TOTP Step-Up**: when `security.admin.require_totp=true`, mutating calls (or all calls when `security.admin.require_totp_for_writes_only=false`) under prefixes listed in `security.admin.require_totp_for_prefixes` require a recent **TOTP** step-up marker (password step-up alone is rejected).
+  - Prompt the admin for a 6-digit TOTP code, call `POST /api/v1/auth/step-up` with `totpCode`, then retry the original request.
+- **Custom Roles & Fine-Grained Permissions (`/api/v1/admin/roles/**`)**:
+  - `GET /api/v1/admin/roles/permissions` — list all permission keys (28 seeded keys across V30–V31).
+  - `GET /api/v1/admin/roles` / `POST /api/v1/admin/roles` / `PUT /api/v1/admin/roles/{id}` / `PUT /api/v1/admin/roles/{id}/permissions` / `DELETE /api/v1/admin/roles/{id}`.
+  - `POST /api/v1/admin/roles/users/{userId}/{roleId}` / `DELETE /api/v1/admin/roles/users/{userId}/{roleId}` / `GET /api/v1/admin/roles/users/{userId}`.
+  - All `/api/v1/admin/**` controllers now enforce `@rbac.hasPerm('...')` (with built-in `ADMIN` role bypass).

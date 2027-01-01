@@ -34,7 +34,7 @@ public class ConventionScheduleController {
     }
 
     @PostMapping("/api/v1/admin/conventions/{conventionId}/schedules")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('convention:review')")
     public ApiResponse<ConventionSchedule> createSchedule(@PathVariable Long conventionId,
                                                           @Valid @RequestBody CreateScheduleRequest req,
                                                           @AuthenticationPrincipal AuthPrincipal principal) {

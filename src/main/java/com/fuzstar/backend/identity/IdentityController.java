@@ -119,7 +119,7 @@ public class IdentityController {
     }
 
     @PostMapping("/api/v1/admin/invite-codes")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('user:manage')")
     @Operation(summary = "Generate an invite code")
     public ApiResponse<InviteCode> createInviteCode(@Valid @RequestBody CreateInviteRequest req,
                                                     @AuthenticationPrincipal AuthPrincipal principal) {

@@ -47,7 +47,7 @@ public class ConventionController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('convention:review')")
     @Operation(summary = "Create a pure-info convention wiki page (no ticketing fields)")
     public ApiResponse<Convention> create(@Valid @RequestBody CreateConventionRequest req,
                                           @AuthenticationPrincipal AuthPrincipal principal) {

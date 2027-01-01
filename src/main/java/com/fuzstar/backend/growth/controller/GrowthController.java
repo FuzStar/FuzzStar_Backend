@@ -60,7 +60,7 @@ public class GrowthController {
     }
 
     @PutMapping("/admin/levels/{levelNo}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('growth:manage')")
     @Operation(summary = "Dynamically configure a growth level threshold, title, badge, and perks")
     public ApiResponse<GrowthLevelConfig> upsertLevel(@PathVariable int levelNo,
                                                       @Valid @RequestBody LevelConfigRequest req) {
@@ -68,7 +68,7 @@ public class GrowthController {
     }
 
     @DeleteMapping("/admin/levels/{levelNo}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('growth:manage')")
     @Operation(summary = "Delete a custom growth level configuration (level 1 cannot be deleted)")
     public ApiResponse<Void> deleteLevel(@PathVariable int levelNo) {
         service.deleteLevel(levelNo);

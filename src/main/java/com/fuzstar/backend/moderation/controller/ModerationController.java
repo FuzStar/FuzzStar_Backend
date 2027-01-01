@@ -53,13 +53,13 @@ public class ModerationController {
     }
 
     @GetMapping("/api/v1/admin/reports")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     public ApiResponse<List<Report>> listReports(@RequestParam(defaultValue = "OPEN") String status) {
         return ApiResponse.ok(moderationService.listReports(status));
     }
 
     @PostMapping("/api/v1/admin/reports/{id}/handle")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     public ApiResponse<Report> handleReport(@PathVariable Long id,
                                             @Valid @RequestBody HandleReportRequest req,
                                             @AuthenticationPrincipal AuthPrincipal principal) {
@@ -68,14 +68,14 @@ public class ModerationController {
     }
 
     @GetMapping("/api/v1/admin/moderation/tasks")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     @Operation(summary = "List moderation tasks queue (PENDING / APPROVED / REJECTED)")
     public ApiResponse<List<ModerationTask>> listTasks(@RequestParam(defaultValue = "PENDING") String status) {
         return ApiResponse.ok(moderationService.listTasks(status));
     }
 
     @PostMapping("/api/v1/admin/moderation/tasks/{id}/claim")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     @Operation(summary = "Atomically claim a pending moderation task to prevent double review")
     public ApiResponse<ModerationTask> claimTask(@PathVariable Long id,
                                                  @AuthenticationPrincipal AuthPrincipal principal) {
@@ -83,7 +83,7 @@ public class ModerationController {
     }
 
     @PostMapping("/api/v1/admin/moderation/tasks/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     @Operation(summary = "Approve or reject a moderation task and update target entity status")
     public ApiResponse<ModerationTask> reviewTask(@PathVariable Long id,
                                                   @Valid @RequestBody ReviewTaskRequest req,
@@ -93,13 +93,13 @@ public class ModerationController {
     }
 
     @GetMapping("/api/v1/admin/sensitive-words")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     public ApiResponse<List<SensitiveWord>> listSensitiveWords() {
         return ApiResponse.ok(moderationService.listSensitiveWords());
     }
 
     @PostMapping("/api/v1/admin/sensitive-words")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review') and hasRole('ADMIN')")
     @Operation(summary = "Add a dynamic sensitive word and reload in-memory cache immediately")
     public ApiResponse<SensitiveWord> addSensitiveWord(@Valid @RequestBody AddSensitiveWordRequest req,
                                                        @AuthenticationPrincipal AuthPrincipal principal) {
@@ -108,7 +108,7 @@ public class ModerationController {
     }
 
     @DeleteMapping("/api/v1/admin/sensitive-words/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review') and hasRole('ADMIN')")
     public ApiResponse<Void> deleteSensitiveWord(@PathVariable Long id,
                                                  @AuthenticationPrincipal AuthPrincipal principal) {
         moderationService.deleteSensitiveWord(id, principal.userId());
@@ -116,7 +116,7 @@ public class ModerationController {
     }
 
     @GetMapping("/api/v1/admin/audit-logs")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('audit:read')")
     @Operation(summary = "List recent security and governance audit logs")
     public ApiResponse<List<AuditLog>> listAuditLogs(@RequestParam(required = false) String action,
                                                      @RequestParam(defaultValue = "50") int limit) {

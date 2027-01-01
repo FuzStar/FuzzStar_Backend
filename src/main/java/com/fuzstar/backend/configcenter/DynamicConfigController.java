@@ -35,14 +35,14 @@ public class DynamicConfigController {
     }
 
     @GetMapping("/api/v1/admin/configs")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('config:read')")
     @Operation(summary = "List all dynamic configs")
     public ApiResponse<List<SystemConfig>> listAll(@RequestParam(required = false) String category) {
         return ApiResponse.ok(configService.listAll(category));
     }
 
     @PutMapping("/api/v1/admin/configs/{key}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('config:write')")
     @Operation(summary = "Update a dynamic config value and evict Redis cache immediately")
     public ApiResponse<SystemConfig> update(
             @PathVariable String key,

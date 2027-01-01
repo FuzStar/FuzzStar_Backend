@@ -22,7 +22,7 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api/v1/admin/sms")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('sms:write')")
 @Tag(name = "Admin - Multi-Provider SMS Configuration")
 public class AdminSmsConfigController {
 

@@ -23,7 +23,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/mail")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('mail:write')")
 @Tag(name = "Admin - Dynamic Mail Config & Custom Templates")
 public class AdminMailController {
 

@@ -39,7 +39,7 @@ public class AdminForumController {
     }
 
     @PostMapping("/boards")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Create a forum board")
     public ApiResponse<ForumBoard> createBoard(@Valid @RequestBody CreateBoardRequest req,
                                                @AuthenticationPrincipal AuthPrincipal principal) {
@@ -56,7 +56,7 @@ public class AdminForumController {
     }
 
     @PutMapping("/boards/{boardId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Update forum board rules and settings")
     public ApiResponse<ForumBoard> updateBoard(@PathVariable Long boardId,
                                                @Valid @RequestBody UpdateBoardRequest req,
@@ -68,7 +68,7 @@ public class AdminForumController {
     }
 
     @PostMapping("/boards/{boardId}/moderators/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Grant board moderator permission to a user")
     public ApiResponse<Void> grantModerator(@PathVariable Long boardId,
                                             @PathVariable Long userId,
@@ -78,7 +78,7 @@ public class AdminForumController {
     }
 
     @DeleteMapping("/boards/{boardId}/moderators/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Revoke board moderator permission from a user")
     public ApiResponse<Void> revokeModerator(@PathVariable Long boardId,
                                              @PathVariable Long userId,
@@ -88,7 +88,7 @@ public class AdminForumController {
     }
 
     @PutMapping("/users/{userId}/trust-level")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Manually override and optionally lock a user's forum trust level (TL0-TL4)")
     public ApiResponse<ForumUserTrustLevel> setTrustLevel(@PathVariable Long userId,
                                                           @RequestParam @Min(0) @Max(4) int level,
@@ -98,7 +98,7 @@ public class AdminForumController {
     }
 
     @GetMapping("/anonymous/reveal")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('forum:admin')")
     @Operation(summary = "Reveal real author of an anonymous forum topic or post (audited)")
     public ApiResponse<Map<String, Object>> revealAnonymous(@RequestParam String targetType,
                                                             @RequestParam Long targetId,

@@ -44,13 +44,13 @@ public class ContentAppealController {
     }
 
     @GetMapping("/api/v1/admin/appeals/content")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     public ApiResponse<List<ContentAppeal>> listForAdmin(@RequestParam(defaultValue = "PENDING") String status) {
         return ApiResponse.ok(contentAppealService.listForAdmin(status));
     }
 
     @PostMapping("/api/v1/admin/appeals/content/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('moderation:review')")
     public ApiResponse<ContentAppeal> review(@PathVariable Long id,
                                              @Valid @RequestBody ReviewAppealRequest req,
                                              @AuthenticationPrincipal AuthPrincipal principal) {

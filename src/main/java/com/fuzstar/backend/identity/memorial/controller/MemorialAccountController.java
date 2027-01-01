@@ -58,7 +58,7 @@ public class MemorialAccountController {
     }
 
     @GetMapping("/admin/memorials/requests")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('memorial:approve')")
     @Operation(summary = "Admin: list memorial account requests")
     public ApiResponse<List<MemorialAccountService.MemorialRequestView>> listRequests(
             @RequestParam(required = false) String status) {
@@ -66,7 +66,7 @@ public class MemorialAccountController {
     }
 
     @PostMapping("/admin/memorials/requests/{id}/approve")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('memorial:approve')")
     @Operation(summary = "Admin: approve a memorial account request (strictly forbids self-approval)")
     public ApiResponse<MemorialAccountService.MemorialRequestView> approveRequest(
             @PathVariable Long id,
@@ -77,7 +77,7 @@ public class MemorialAccountController {
     }
 
     @PostMapping("/admin/memorials/requests/{id}/reject")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('memorial:approve')")
     @Operation(summary = "Admin: reject a memorial account request")
     public ApiResponse<MemorialAccountService.MemorialRequestView> rejectRequest(
             @PathVariable Long id,

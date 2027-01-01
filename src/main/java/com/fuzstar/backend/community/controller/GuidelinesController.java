@@ -36,7 +36,7 @@ public class GuidelinesController {
     }
 
     @PostMapping("/api/v1/admin/guidelines")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('guidelines:manage')")
     public ApiResponse<CommunityGuideline> publish(@Valid @RequestBody PublishGuidelineRequest req,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(guidelinesService.publish(req.version(), req.title(), req.contentMarkdown(), principal.userId()));

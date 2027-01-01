@@ -99,13 +99,13 @@ public class CommunityEngagementController {
     }
 
     @PostMapping("/api/v1/admin/badges")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('badge:grant')")
     public ApiResponse<CommunityBadge> createBadge(@Valid @RequestBody CreateBadgeRequest req) {
         return ApiResponse.ok(service.createBadge(req.code(), req.name(), req.description(), req.iconKey(), req.category()));
     }
 
     @PostMapping("/api/v1/admin/badges/grant")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('badge:grant') or hasRole('MODERATOR')")
     public ApiResponse<UserBadge> grantBadge(@Valid @RequestBody GrantBadgeRequest req,
                                              @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(service.grantBadge(req.userId(), req.badgeId(), principal.userId(), req.reason()));
@@ -124,7 +124,7 @@ public class CommunityEngagementController {
     }
 
     @PostMapping("/api/v1/admin/announcements")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('community:manage') and hasRole('ADMIN')")
     public ApiResponse<Announcement> createAnnouncement(@Valid @RequestBody CreateAnnouncementRequest req,
                                                         @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(service.createAnnouncement(

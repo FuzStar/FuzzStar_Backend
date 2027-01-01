@@ -40,14 +40,14 @@ public class CopyrightTakedownController {
     }
 
     @GetMapping("/claims")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('copyright:review')")
     @Operation(summary = "List copyright takedown claims")
     public ApiResponse<List<CopyrightTakedown>> list(@RequestParam(required = false) String status) {
         return ApiResponse.ok(service.listClaims(status));
     }
 
     @PostMapping("/claims/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('copyright:review')")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Approve (apply takedown) or reject a copyright claim")
     public ApiResponse<CopyrightTakedown> review(@AuthenticationPrincipal AuthPrincipal principal,
@@ -66,7 +66,7 @@ public class CopyrightTakedownController {
     }
 
     @PostMapping("/claims/{id}/restore")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('copyright:review')")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Restore content after reviewing a counter-notice")
     public ApiResponse<CopyrightTakedown> restore(@AuthenticationPrincipal AuthPrincipal principal,

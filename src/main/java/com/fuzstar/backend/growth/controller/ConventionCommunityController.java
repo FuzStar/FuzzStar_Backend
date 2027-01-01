@@ -42,13 +42,13 @@ public class ConventionCommunityController {
     }
 
     @GetMapping("/submissions/pending")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('convention:review')")
     public ApiResponse<List<ConventionSubmission>> pending() {
         return ApiResponse.ok(service.listPendingSubmissions());
     }
 
     @PostMapping("/submissions/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('convention:review')")
     public ApiResponse<ConventionSubmission> review(@AuthenticationPrincipal AuthPrincipal principal,
                                                     @PathVariable Long id,
                                                     @Valid @RequestBody ReviewRequest req) {
@@ -72,7 +72,7 @@ public class ConventionCommunityController {
     }
 
     @PostMapping("/claims/{claimId}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('convention:review')")
     public ApiResponse<ConventionOrganizerClaim> reviewClaim(@AuthenticationPrincipal AuthPrincipal principal,
                                                              @PathVariable Long claimId,
                                                              @Valid @RequestBody ReviewRequest req) {

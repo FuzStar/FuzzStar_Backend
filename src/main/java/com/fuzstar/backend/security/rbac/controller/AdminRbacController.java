@@ -19,7 +19,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/admin/roles")
 @Tag(name = "Admin - Custom Roles & Permissions (RBAC)")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('role:manage')")
 public class AdminRbacController {
 
     private final RbacService rbacService;

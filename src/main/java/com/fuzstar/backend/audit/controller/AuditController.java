@@ -23,19 +23,19 @@ public class AuditController {
     }
 
     @GetMapping("/verify")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('audit:read')")
     public ApiResponse<Map<String, Object>> verify() {
         return ApiResponse.ok(service.verify());
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('audit:read') or hasRole('MODERATOR')")
     public ApiResponse<List<AuditLog>> recent(@RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(service.recent(limit));
     }
 
     @GetMapping(value = "/export", produces = "text/plain;charset=UTF-8")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('audit:read')")
     public String exportJsonl(@RequestParam(defaultValue = "200") int limit) {
         return service.exportJsonl(limit);
     }

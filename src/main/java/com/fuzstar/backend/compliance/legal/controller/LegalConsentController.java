@@ -74,7 +74,7 @@ public class LegalConsentController {
     }
 
     @PostMapping("/admin/publish")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('legal:manage')")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Publish a new legal document version")
     public ApiResponse<LegalDocument> publish(@AuthenticationPrincipal AuthPrincipal principal,

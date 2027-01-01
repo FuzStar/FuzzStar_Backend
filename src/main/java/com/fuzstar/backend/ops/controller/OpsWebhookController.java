@@ -16,7 +16,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/webhooks")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('webhook:manage')")
 @Tag(name = "Ops & Security Alert Webhooks")
 public class OpsWebhookController {
 

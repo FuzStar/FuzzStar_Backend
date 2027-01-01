@@ -19,7 +19,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/approvals")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('ops:manage')")
 @Tag(name = "Admin - Four-Eyes Dual Approval")
 public class FourEyesApprovalController {
 

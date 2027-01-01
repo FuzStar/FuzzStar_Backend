@@ -13,7 +13,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/analytics")
-@PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+@PreAuthorize("@rbac.hasPerm('analytics:read')")
 @Tag(name = "Admin Governance Analytics")
 public class AdminAnalyticsController {
 

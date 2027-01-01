@@ -89,13 +89,13 @@ public class CreatorVerificationController {
     }
 
     @GetMapping("/admin/pending")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('verification:review')")
     public ApiResponse<List<CreatorVerification>> pending() {
         return ApiResponse.ok(service.listPending());
     }
 
     @PostMapping("/admin/{id}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('verification:review')")
     public ApiResponse<CreatorVerification> review(@AuthenticationPrincipal AuthPrincipal principal,
                                                    @PathVariable Long id,
                                                    @Valid @RequestBody ReviewRequest req) {
@@ -103,7 +103,7 @@ public class CreatorVerificationController {
     }
 
     @PostMapping("/admin/{id}/revoke")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('verification:review') and hasRole('ADMIN')")
     public ApiResponse<CreatorVerification> revoke(@AuthenticationPrincipal AuthPrincipal principal,
                                                    @PathVariable Long id,
                                                    @Valid @RequestBody RevokeRequest req) {

@@ -41,7 +41,7 @@ public class CommunityPromptController {
     }
 
     @PostMapping("/api/v1/admin/prompts")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('prompt:manage')")
     public ApiResponse<CommunityPrompt> create(@Valid @RequestBody PromptRequest req,
                                                @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(promptService.create(principal.userId(), req.slug(), req.title(),

@@ -84,7 +84,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/admin/penalties")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('penalty:manage')")
     @Operation(summary = "Issue a penalty (BAN, MUTE, FORCE_OFFLINE, FEATURE_RESTRICTION)")
     public ApiResponse<UserPenalty> issue(@Valid @RequestBody IssuePenaltyRequest req,
                                           @AuthenticationPrincipal AuthPrincipal principal) {
@@ -95,7 +95,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/admin/penalties/{id}/lift")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('penalty:manage') and hasRole('ADMIN')")
     @Operation(summary = "Manually lift a penalty")
     public ApiResponse<UserPenalty> lift(@PathVariable Long id,
                                          @AuthenticationPrincipal AuthPrincipal principal) {
@@ -103,7 +103,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/api/v1/admin/penalties/appeals/{appealId}/review")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('penalty:manage')")
     @Operation(summary = "Approve or reject a penalty appeal")
     public ApiResponse<PenaltyAppeal> reviewAppeal(@PathVariable Long appealId,
                                                    @Valid @RequestBody ReviewAppealRequest req,

@@ -32,7 +32,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/oidc/clients")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@rbac.hasPerm('oidc:manage')")
 @Tag(name = "OAuth 2.1 / OIDC Client Admin")
 public class OidcClientAdminController {
 

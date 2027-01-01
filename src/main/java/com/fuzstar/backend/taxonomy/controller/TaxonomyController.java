@@ -33,7 +33,7 @@ public class TaxonomyController {
     }
 
     @PostMapping("/api/v1/admin/taxonomy/species")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@rbac.hasPerm('taxonomy:manage')")
     @Operation(summary = "Create a species taxonomy node")
     public ApiResponse<SpeciesNode> createSpecies(@Valid @RequestBody CreateSpeciesRequest req) {
         return ApiResponse.ok(taxonomyService.createSpecies(
@@ -47,7 +47,7 @@ public class TaxonomyController {
     }
 
     @PostMapping("/api/v1/admin/taxonomy/tag-aliases")
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("@rbac.hasPerm('taxonomy:manage') or hasRole('MODERATOR')")
     @Operation(summary = "Create or update a tag alias mapping")
     public ApiResponse<TagAlias> upsertAlias(@Valid @RequestBody UpsertAliasRequest req) {
         return ApiResponse.ok(taxonomyService.upsertAlias(req.alias(), req.canonicalTag()));
