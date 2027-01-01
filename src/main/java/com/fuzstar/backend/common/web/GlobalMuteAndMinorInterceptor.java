@@ -2,6 +2,7 @@ package com.fuzstar.backend.common.web;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.compliance.age.service.MinorProtectionService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
@@ -24,13 +25,15 @@ public class GlobalMuteAndMinorInterceptor implements HandlerInterceptor {
     private static final Set<String> MUTATING = Set.of("POST", "PUT", "PATCH", "DELETE");
 
     private final DynamicConfigService configService;
+    private final AppTimeService appTimeService;
     @Autowired
     private PenaltyGuardService penaltyGuardService;
     @Autowired(required = false)
     private MinorProtectionService minorProtectionService;
 
-    public GlobalMuteAndMinorInterceptor(DynamicConfigService configService) {
+    public GlobalMuteAndMinorInterceptor(DynamicConfigService configService, AppTimeService appTimeService) {
         this.configService = configService;
+        this.appTimeService = appTimeService;
     }
 
     @Override
@@ -53,7 +56,7 @@ public class GlobalMuteAndMinorInterceptor implements HandlerInterceptor {
 
         if (minorProtectionService != null
                 && safeFlag("compliance.minor.enforce_interceptor")
-                && minorProtectionService.isCurfewActive(userId, java.time.LocalTime.now())) {
+                && minorProtectionService.isCurfewActive(userId, appTimeService.businessNowTime())) {
             throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Minor curfew is active");
         }
         return true;

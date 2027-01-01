@@ -2,6 +2,7 @@ package com.fuzstar.backend.compliance.age.controller;
 
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.compliance.age.model.UserAgeProfile;
 import com.fuzstar.backend.compliance.age.service.MinorProtectionService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -17,7 +18,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalTime;
 import java.util.Map;
 
 @RestController
@@ -26,9 +26,11 @@ import java.util.Map;
 public class MinorProtectionController {
 
     private final MinorProtectionService service;
+    private final AppTimeService appTimeService;
 
-    public MinorProtectionController(MinorProtectionService service) {
+    public MinorProtectionController(MinorProtectionService service, AppTimeService appTimeService) {
         this.service = service;
+        this.appTimeService = appTimeService;
     }
 
     @GetMapping("/status")
@@ -39,7 +41,7 @@ public class MinorProtectionController {
                 "effectiveTier", service.getEffectiveTier(principal.userId()),
                 "teenModeEnabled", p != null && Boolean.TRUE.equals(p.getTeenModeEnabled()),
                 "locked", p != null && p.getLockedAt() != null,
-                "curfewActive", service.isCurfewActive(principal.userId(), LocalTime.now())
+                "curfewActive", service.isCurfewActive(principal.userId(), appTimeService.businessNowTime())
         ));
     }
 

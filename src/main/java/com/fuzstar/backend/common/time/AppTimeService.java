@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneId;
@@ -76,6 +77,11 @@ public class AppTimeService {
     /** User-facing business calendar date (e.g. daily quota rollover, convention dates, default event date). */
     public LocalDate businessToday() {
         return LocalDate.ofInstant(utcClock.instant(), businessZone());
+    }
+
+    /** User-facing business wall-clock time (e.g. minor curfew checks, quiet hours / DND). */
+    public LocalTime businessNowTime() {
+        return LocalTime.ofInstant(utcClock.instant(), businessZone());
     }
 
     /** Minor check evaluated against the configured business calendar date. */

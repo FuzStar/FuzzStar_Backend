@@ -154,7 +154,8 @@ class V23ProductionSuiteTest {
         when(cfg.getBoolean("feature.global_mute_guard.enabled")).thenReturn(true);
         when(cfg.getBoolean("compliance.minor.enforce_interceptor")).thenReturn(true);
 
-        GlobalMuteAndMinorInterceptor interceptor = new GlobalMuteAndMinorInterceptor(cfg);
+        GlobalMuteAndMinorInterceptor interceptor = new GlobalMuteAndMinorInterceptor(
+                cfg, new com.fuzstar.backend.common.time.AppTimeService(cfg));
         ReflectionTestUtils.setField(interceptor, "penaltyGuardService", penalty);
         ReflectionTestUtils.setField(interceptor, "minorProtectionService", minor);
 

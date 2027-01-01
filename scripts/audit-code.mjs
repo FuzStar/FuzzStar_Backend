@@ -135,6 +135,9 @@ for (const file of files) {
     if (/\bLocalDate\.now\(\s*\)/.test(text)) {
       add(file, 'LocalDate.now() without explicit Clock/ZoneOffset.UTC')
     }
+    if (/\bLocalTime\.now\(\s*\)/.test(text)) {
+      add(file, 'LocalTime.now() without explicit Clock/AppTimeService.businessZone()')
+    }
   }
 }
 
