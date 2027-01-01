@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`89`
-- **业务端点总数**：`510`
-- **模块分组数（`@Tag`）**：`88`
+- **控制器总数**：`90`
+- **业务端点总数**：`515`
+- **模块分组数（`@Tag`）**：`89`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -121,6 +121,7 @@
 | [Auth - QR Code Login](#auth---qr-code-login) | 1 | 7 | `/api/v1/auth/qr` |
 | [Auth & Sessions](#auth-sessions) | 2 | 15 | `/api/v1/auth/otp`, `/api/v1/auth/register` |
 | [Batch Gallery & Album Import](#batch-gallery-album-import) | 1 | 1 | `/api/v1/artworks/batch-import` |
+| [City Maps](#city-maps) | 1 | 5 | `/api/v1/conventions/map`, `/api/v1/community/map` |
 | [Community Engagement (Following Feed, Co-Authors, Badges, Announcements)](#community-engagement-following-feed-co-authors-badges-announcements) | 1 | 13 | `/api/v1/feed/following`, `/api/v1/artworks/{artworkId}` |
 | [Community Guidelines Versioning](#community-guidelines-versioning) | 1 | 3 | `/api/v1/guidelines/current`, `/api/v1/guidelines/{version}` |
 | [Community Prompts (Non-Commercial Theme Events)](#community-prompts-non-commercial-theme-events) | 1 | 3 | `/api/v1/prompts`, `/api/v1/prompts/{slug}` |
@@ -446,6 +447,20 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/artworks/batch-import` | JWT 登录 | Batch import uploaded mediaIds into artworks, optional album, and bulk fursona/fursuit tags · 开关: `feature.batch_import.enabled` |
+
+### City Maps
+
+#### CityMapController（5 个端点）
+
+> 源码：[CityMapController.java](../src/main/java/com/fuzstar/backend/map/controller/CityMapController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/conventions/map` | 公开 | List city-level convention clusters (no exact venue coordinates) |
+| `GET` | `/api/v1/community/map/users` | JWT 登录 | List city-level opt-in member count bubbles (authenticated, anti-scraping) |
+| `GET` | `/api/v1/community/map/users/cities/{cityCode}` | JWT 登录 | Paginated opt-in friend-finding cards for one city (authenticated, strict anti-scraping) |
+| `GET` | `/api/v1/community/map/me` | JWT 登录 | Get current user's map opt-in setting and safety notice |
+| `PUT` | `/api/v1/community/map/me` | JWT 登录 | Update current user's map opt-in setting (default OFF for everyone including minors) |
 
 ### Community Engagement (Following Feed, Co-Authors, Badges, Announcements)
 

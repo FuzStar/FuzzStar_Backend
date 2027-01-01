@@ -33,6 +33,7 @@ public class RobotsTxtController {
             }
         }
         sb.append("User-agent: *\n");
+        sb.append("Disallow: /api/v1/community/map/\n");
         sb.append("Allow: /\n");
         return sb.toString();
     }
