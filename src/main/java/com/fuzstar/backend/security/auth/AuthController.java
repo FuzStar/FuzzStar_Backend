@@ -151,9 +151,17 @@ public class AuthController {
             @RequestHeader(value = "DPoP", required = false) String dpopHeader,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String token = (req != null && req.refreshToken() != null && !req.refreshToken().isBlank())
-                ? req.refreshToken()
-                : readRefreshCookie(request);
+        String bodyToken = req == null ? null : req.refreshToken();
+        boolean hasBodyToken = bodyToken != null && !bodyToken.isBlank();
+        String token;
+        if (hasBodyToken) {
+            token = bodyToken;
+        } else {
+            token = readRefreshCookie(request);
+            if (token != null && !token.isBlank()) {
+                assertAllowedCookieOrigin(request);
+            }
+        }
         String dpopJkt = resolveDpopJkt(dpopHeader, request);
         AuthService.TokenPairResponse pair = (dpopJkt == null)
                 ? authService.refresh(token, userAgent)
@@ -186,7 +194,16 @@ public class AuthController {
             HttpServletRequest request,
             HttpServletResponse response) {
         String bodyToken = req == null ? null : req.refreshToken();
-        String refreshToken = (bodyToken != null && !bodyToken.isBlank()) ? bodyToken : readRefreshCookie(request);
+        boolean hasBodyToken = bodyToken != null && !bodyToken.isBlank();
+        String refreshToken;
+        if (hasBodyToken) {
+            refreshToken = bodyToken;
+        } else {
+            refreshToken = readRefreshCookie(request);
+            if (refreshToken != null && !refreshToken.isBlank()) {
+                assertAllowedCookieOrigin(request);
+            }
+        }
         authService.logout(principal, refreshToken, req != null && Boolean.TRUE.equals(req.allDevices()));
         clearRefreshCookie(response);
         return ApiResponse.ok();
@@ -275,6 +292,71 @@ public class AuthController {
             }
         }
         return null;
+    }
+
+    /**
+     * CSRF defense-in-depth for cookie-authenticated auth endpoints (/refresh, /logout) when
+     * global CSRF is disabled for stateless APIs and SameSite=None is used for cross-TLD SPAs.
+     */
+    private void assertAllowedCookieOrigin(HttpServletRequest request) {
+        if (request == null) {
+            return;
+        }
+        List<String> allowedOrigins = configService.getCsvList("auth.cors.allowed_origins");
+        if (allowedOrigins == null || allowedOrigins.isEmpty()) {
+            return;
+        }
+        String origin = normalizeOrigin(request.getHeader("Origin"));
+        if (origin == null) {
+            origin = extractOriginFromReferer(request.getHeader("Referer"));
+        }
+        if (origin != null) {
+            String candidate = origin;
+            boolean permitted = allowedOrigins.stream()
+                    .map(AuthController::normalizeOrigin)
+                    .anyMatch(allowed -> allowed != null && allowed.equals(candidate));
+            if (!permitted) {
+                throw new com.fuzstar.backend.common.exception.BusinessException(
+                        com.fuzstar.backend.common.api.ErrorCode.FORBIDDEN,
+                        "Untrusted origin for cookie-authenticated request");
+            }
+            return;
+        }
+        if ("None".equalsIgnoreCase(cookieSameSite())) {
+            throw new com.fuzstar.backend.common.exception.BusinessException(
+                    com.fuzstar.backend.common.api.ErrorCode.FORBIDDEN,
+                    "Origin header required for cross-site cookie-authenticated request");
+        }
+    }
+
+    private static String normalizeOrigin(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String extractOriginFromReferer(String referer) {
+        if (referer == null || referer.isBlank()) {
+            return null;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(referer.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            int port = uri.getPort();
+            boolean defaultPort = port == -1
+                    || ("http".equalsIgnoreCase(uri.getScheme()) && port == 80)
+                    || ("https".equalsIgnoreCase(uri.getScheme()) && port == 443);
+            return normalizeOrigin(uri.getScheme() + "://" + uri.getHost() + (defaultPort ? "" : ":" + port));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private String cookieName() {

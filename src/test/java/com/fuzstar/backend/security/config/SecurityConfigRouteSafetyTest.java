@@ -50,6 +50,7 @@ class SecurityConfigRouteSafetyTest {
         assertThat(src)
                 .contains("filter(o -> !o.contains(\"*\"))")
                 .contains(".requestMatchers(\"/api/v1/admin/**\").hasAnyRole(\"ADMIN\", \"MODERATOR\")")
+                .contains(".requestMatchers(\"/actuator/info\", \"/actuator/metrics\", \"/actuator/metrics/**\").hasRole(\"ADMIN\")")
                 .contains(".anyRequest().authenticated()");
 
         String permitAllSection = src.substring(src.indexOf(".authorizeHttpRequests"), src.indexOf(".requestMatchers(\"/api/v1/admin/**\")"));

@@ -96,4 +96,41 @@ class AuthControllerTest {
         verify(authService).logout(principal, "raw-refresh-token", false);
         assertThat(response.getHeader("Set-Cookie")).contains("Max-Age=0");
     }
+
+    @Test
+    void cookieRefreshShouldRejectUntrustedOrigin() {
+        when(configService.getCsvList("auth.cors.allowed_origins"))
+                .thenReturn(java.util.List.of("https://app.fuzzstar.org"));
+        String encrypted = cipher.encrypt("raw-refresh-token");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("fs_refresh_token", encrypted));
+        request.addHeader("Origin", "https://evil.example");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> controller.refresh(null, "ua", request, new MockHttpServletResponse()))
+                .isInstanceOf(com.fuzstar.backend.common.exception.BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(com.fuzstar.backend.common.api.ErrorCode.FORBIDDEN);
+        verify(authService, never()).refresh(any(), any());
+    }
+
+    @Test
+    void cookieLogoutShouldRejectUntrustedOriginWithoutClearingCookie() {
+        when(configService.getCsvList("auth.cors.allowed_origins"))
+                .thenReturn(java.util.List.of("https://app.fuzzstar.org"));
+        String encrypted = cipher.encrypt("raw-refresh-token");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie("fs_refresh_token", encrypted));
+        request.addHeader("Origin", "https://evil.example");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AuthPrincipal principal = new AuthPrincipal(5L, "fox", "USER", 1, "jti");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> controller.logout(principal, null, request, response))
+                .isInstanceOf(com.fuzstar.backend.common.exception.BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(com.fuzstar.backend.common.api.ErrorCode.FORBIDDEN);
+        verify(authService, never()).logout(any(), any(), anyBoolean());
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+    }
 }
