@@ -1510,7 +1510,7 @@ class FuzzStarCiIntegrationTest {
                             .post("/api/v1/dm/conversations/" + conv.getId() + "/messages")
                             .header("Authorization", "Bearer " + tokenC)
                             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                            .content("{\"content\":\"intrude\"}"))
+                            .content("{\"body\":\"intrude\"}"))
                     .andExpect(status().isForbidden());
         } finally {
             cfgSvc.updateConfig("feature.dm.enabled", prevDm, adminTmp.getId());
