@@ -1,0 +1,93 @@
+package com.fuzstar.backend.features;
+
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.community.logic.CommunityDeepLogicService;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.fursona.deep.FandomDeepLogicService;
+import com.fuzstar.backend.moderation.collab.ModerationCollaborationService;
+import com.fuzstar.backend.risk.reputation.ReputationAndCredibilityService;
+import com.fuzstar.backend.social.preference.NotificationPreferenceService;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class V39DeepBusinessLogicUnitTest {
+
+    @Test
+    void cwTagsAndRelationshipTiersShouldValidateInputs() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        DynamicConfigService cfg = mock(DynamicConfigService.class);
+        when(cfg.getBoolean("feature.cw_mask.enabled", true)).thenReturn(true);
+
+        CommunityDeepLogicService svc = new CommunityDeepLogicService(jdbc, cfg);
+
+        assertThatThrownBy(() -> svc.upsertContentWarning(1L, "ARTWORK", 10L, List.of("INVALID_TAG"), "note"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.VALIDATION_FAILED);
+
+        Map<String, Object> cw = svc.upsertContentWarning(1L, "artwork", 10L, List.of("spoiler", "blood_mild"), "mild injury");
+        assertThat(cw.get("targetType")).isEqualTo("ARTWORK");
+        assertThat((List<String>) cw.get("cwTags")).containsExactly("SPOILER", "BLOOD_MILD");
+
+        assertThatThrownBy(() -> svc.setRelationshipTier(1L, 1L, "SPECIAL_CARE"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(svc.setRelationshipTier(1L, 2L, "special_care").get("tier")).isEqualTo("SPECIAL_CARE");
+    }
+
+    @Test
+    void fandomDeepLogicShouldValidateRelationTypesAndDisputes() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class), eq(10L))).thenReturn(1L);
+
+        FandomDeepLogicService svc = new FandomDeepLogicService(jdbc);
+        assertThatThrownBy(() -> svc.addRelation(1L, 10L, 10L, "CP", ""))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> svc.addRelation(1L, 10L, 20L, "UNKNOWN", ""))
+                .isInstanceOf(BusinessException.class);
+        assertThat(svc.addRelation(1L, 10L, 20L, "cp", "canon").get("relationType")).isEqualTo("CP");
+        assertThat(svc.submitPhotoTagDispute(5L, 99L, 10L, "not_me", "wrong suit").get("status")).isEqualTo("OPEN");
+    }
+
+    @Test
+    void reputationLadderAndReporterCredibilityShouldTierAndMuteAbuse() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        DynamicConfigService cfg = mock(DynamicConfigService.class);
+        when(cfg.getInt("reputation.probation_threshold", 40)).thenReturn(40);
+        when(cfg.getInt("reputation.trusted_threshold", 80)).thenReturn(80);
+        when(cfg.getInt("moderation.reporter.max_false_reports_before_mute", 5)).thenReturn(3);
+        when(cfg.getInt("moderation.reporter.mute_days", 7)).thenReturn(7);
+
+        ReputationAndCredibilityService svc = new ReputationAndCredibilityService(jdbc, cfg);
+        assertThat(svc.resolveTier(20)).isEqualTo("PROBATION");
+        assertThat(svc.resolveTier(50)).isEqualTo("STANDARD");
+        assertThat(svc.resolveTier(85)).isEqualTo("TRUSTED");
+
+        when(jdbc.queryForList(contains("reporter_credibility"), eq(7L)))
+                .thenReturn(List.of(Map.of("valid_reports", 0, "false_reports", 2)));
+        Map<String, Object> outcome = svc.recordReportOutcome(7L, false);
+        assertThat(outcome.get("falseReports")).isEqualTo(3);
+        assertThat((String) outcome.get("mutedUntil")).isNotBlank();
+    }
+
+    @Test
+    void quietHoursDndShouldSupportOvernightRangesAndModNotesValidate() {
+        assertThat(NotificationPreferenceService.isWithinQuietHours(23, 23, 7)).isTrue();
+        assertThat(NotificationPreferenceService.isWithinQuietHours(3, 23, 7)).isTrue();
+        assertThat(NotificationPreferenceService.isWithinQuietHours(12, 23, 7)).isFalse();
+        assertThat(NotificationPreferenceService.isWithinQuietHours(14, 13, 15)).isTrue();
+
+        ModerationCollaborationService modSvc = new ModerationCollaborationService(mock(JdbcTemplate.class));
+        assertThatThrownBy(() -> modSvc.addInternalNote(1L, 100L, "   "))
+                .isInstanceOf(BusinessException.class);
+    }
+}

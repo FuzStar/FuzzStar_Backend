@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`84`
-- **业务端点总数**：`488`
-- **模块分组数（`@Tag`）**：`83`
+- **控制器总数**：`89`
+- **业务端点总数**：`510`
+- **模块分组数（`@Tag`）**：`88`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -110,6 +110,7 @@
 | [Admin - Dynamic Mail Config & Custom Templates](#admin---dynamic-mail-config-custom-templates) | 1 | 8 | `/api/v1/admin/mail` |
 | [Admin - Forum Boards, Moderators & Trust Levels](#admin---forum-boards-moderators-trust-levels) | 1 | 6 | `/api/v1/admin/forum` |
 | [Admin - Four-Eyes Dual Approval](#admin---four-eyes-dual-approval) | 1 | 4 | `/api/v1/admin/approvals` |
+| [Admin - Moderation Ticket Notes & Action Templates](#admin---moderation-ticket-notes-action-templates) | 1 | 4 | `/api/v1/admin/moderation` |
 | [Admin - Multi-Provider SMS Configuration](#admin---multi-provider-sms-configuration) | 1 | 3 | `/api/v1/admin/sms` |
 | [Admin - Risk Engine Rules, Entity Lists & Events](#admin---risk-engine-rules-entity-lists-events) | 1 | 4 | `/api/v1/admin/risk` |
 | [Admin - Transactional Outbox & Pluggable MQ](#admin---transactional-outbox-pluggable-mq) | 1 | 3 | `/api/v1/admin/outbox` |
@@ -128,6 +129,7 @@
 | [Compliance - Minor Protection](#compliance---minor-protection) | 1 | 5 | `/api/v1/compliance/minor` |
 | [Compliance - Transparency Report](#compliance---transparency-report) | 1 | 1 | `/api/v1/compliance/transparency-report` |
 | [Content Moderation Appeals](#content-moderation-appeals) | 1 | 4 | `/api/v1/appeals/content`, `/api/v1/admin/appeals` |
+| [Content Warnings (CW), Series Collections & Relationship Tiers](#content-warnings-cw-series-collections-relationship-tiers) | 1 | 7 | `/api/v1/content-warnings`, `/api/v1/content-warnings/{targetType}` |
 | [Convention Schedules (Pure Wiki) & Yearly Recap](#convention-schedules-pure-wiki-yearly-recap) | 1 | 6 | `/api/v1/conventions/{conventionId}`, `/api/v1/admin/conventions` |
 | [Conventions - Community Submissions & Organizer Claims](#conventions---community-submissions-organizer-claims) | 1 | 6 | `/api/v1/conventions/community` |
 | [Conventions (Pure-Info Wiki - No Ticketing)](#conventions-pure-info-wiki---no-ticketing) | 1 | 7 | `/api/v1/conventions`, `/api/v1/conventions/{slug}` |
@@ -148,6 +150,7 @@
 | [Engagement - Fursona & Fursuit Culture](#engagement---fursona-fursuit-culture) | 1 | 12 | `/api/v1/engagement/culture` |
 | [Engagement - Guestbook, Collections, Social Cards & CW](#engagement---guestbook-collections-social-cards-cw) | 1 | 13 | `/api/v1/engagement/curation` |
 | [Engagement - Polls, Photo Spots, Meetups & Reactions](#engagement---polls-photo-spots-meetups-reactions) | 1 | 9 | `/api/v1/engagement/interactions` |
+| [Fandom Deep Logic (OC Rules/Relations & Photo Tag Disputes)](#fandom-deep-logic-oc-rulesrelations-photo-tag-disputes) | 1 | 6 | `/api/v1/fursonas/{fursonaId}`, `/api/v1/artworks/{artworkId}` |
 | [Forum (Boards, Topics, Posts, Trust & Wiki)](#forum-boards-topics-posts-trust-wiki) | 1 | 40 | `/api/v1/forum/boards`, `/api/v1/forum/topics` |
 | [Forum Enhancements (Drafts, Edit Locks, Revisions, Subscriptions)](#forum-enhancements-drafts-edit-locks-revisions-subscriptions) | 1 | 9 | `/api/v1/forum/v2` |
 | [Fursona OC Ownership Transfer & Provenance Chain](#fursona-oc-ownership-transfer-provenance-chain) | 1 | 3 | `/api/v1/fursonas/{fursonaId}`, `/api/v1/fursonas/transfers` |
@@ -162,6 +165,7 @@
 | [MFA (TOTP 2FA) & 25-Char Emergency Recovery Codes](#mfa-totp-2fa-25-char-emergency-recovery-codes) | 1 | 7 | `/api/v1/auth/mfa`, `/api/v1/auth/recovery-codes` |
 | [Moderation, Tasks, Sensitive Words & Audit](#moderation-tasks-sensitive-words-audit) | 1 | 10 | `/api/v1/reports`, `/api/v1/admin/reports` |
 | [Muted Tags & Keywords](#muted-tags-keywords) | 1 | 3 | `/api/v1/users/me` |
+| [Notification Channel Preferences & DND Quiet Hours](#notification-channel-preferences-dnd-quiet-hours) | 1 | 2 | `/api/v1/notifications/preferences` |
 | [Notifications](#notifications) | 1 | 5 | `/api/v1/notifications/stream`, `/api/v1/notifications` |
 | [OAuth 2.1 / OIDC Client Admin](#oauth-21-oidc-client-admin) | 1 | 2 | `/api/v1/admin/oidc` |
 | [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 13 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
@@ -175,6 +179,7 @@
 | [Profile Showcase & Fursona Alternate Forms](#profile-showcase-fursona-alternate-forms) | 1 | 4 | `/api/v1/profile-showcase/fursonas`, `/api/v1/profile-showcase/me` |
 | [Public Bootstrap Capabilities](#public-bootstrap-capabilities) | 1 | 1 | `/api/v1/bootstrap` |
 | [Read-Only RSS Feeds](#read-only-rss-feeds) | 1 | 2 | `/api/v1/rss/artworks`, `/api/v1/rss/users` |
+| [Reputation Ladder & Reporter Credibility](#reputation-ladder-reporter-credibility) | 1 | 3 | `/api/v1/reputation/me`, `/api/v1/admin/reputation` |
 | [RobotsTxtController](#robotstxtcontroller) | 1 | 1 | `/robots.txt` |
 | [Search - Faceted & Trending Tags](#search---faceted-trending-tags) | 1 | 2 | `/api/v1/search/trending-tags`, `/api/v1/search/faceted` |
 | [Search (Postgres + Reserved Elasticsearch SPI)](#search-postgres-reserved-elasticsearch-spi) | 1 | 1 | `/api/v1/search` |
@@ -285,6 +290,19 @@
 | `GET` | `/api/v1/admin/approvals/pending` | JWT 登录 | List pending four-eyes approval requests |
 | `POST` | `/api/v1/admin/approvals/{id}/approve` | JWT 登录 | Approve a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/admin/approvals/{id}/reject` | JWT 登录 | Reject a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
+
+### Admin - Moderation Ticket Notes & Action Templates
+
+#### ModerationCollaborationController（4 个端点）
+
+> 源码：[ModerationCollaborationController.java](../src/main/java/com/fuzstar/backend/moderation/collab/ModerationCollaborationController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/admin/moderation/tasks/{taskId}/notes` | JWT 登录 | Add an internal staff-only note to a moderation task |
+| `GET` | `/api/v1/admin/moderation/tasks/{taskId}/notes` | JWT 登录 | List internal staff notes on a moderation task |
+| `GET` | `/api/v1/admin/moderation/templates` | JWT 登录 | List standardized moderation response templates |
+| `PUT` | `/api/v1/admin/moderation/templates` | ROLE_ADMIN | Admin: create or update a moderation action template |
 
 ### Admin - Multi-Provider SMS Configuration
 
@@ -540,6 +558,22 @@
 | `GET` | `/api/v1/appeals/content/mine` | JWT 登录 | - |
 | `GET` | `/api/v1/admin/appeals/content` | JWT 登录 | - |
 | `POST` | `/api/v1/admin/appeals/content/{id}/review` | JWT 登录 | - |
+
+### Content Warnings (CW), Series Collections & Relationship Tiers
+
+#### CommunityDeepLogicController（7 个端点）
+
+> 源码：[CommunityDeepLogicController.java](../src/main/java/com/fuzstar/backend/community/logic/CommunityDeepLogicController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `PUT` | `/api/v1/content-warnings` | JWT 登录 | Attach or update Content Warning (CW) collapsible mask metadata · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/content-warnings/{targetType}/{targetId}` | JWT 登录 | Get Content Warning (CW) mask metadata for an item |
+| `POST` | `/api/v1/series` | JWT 登录 | Create an ordered content series / collection · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/series/{seriesId}/items` | JWT 登录 | Add or reorder an item inside a content series · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/series/{seriesId}/items` | JWT 登录 | List items inside a content series in reading order |
+| `PUT` | `/api/v1/social/relationships/{targetUserId}/tier` | JWT 登录 | Set relationship tier (FOLLOW / CLOSE_FRIEND / SPECIAL_CARE) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/social/relationships/tiers` | JWT 登录 | List my tiered relationships |
 
 ### Convention Schedules (Pure Wiki) & Yearly Recap
 
@@ -858,6 +892,21 @@
 | `POST` | `/api/v1/engagement/interactions/reactions/toggle` | JWT 登录 | Toggle a community reaction (PAW, SPARKLE, CAMERA, HUG, HEART, FIRE) · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/engagement/interactions/reactions` | 公开 | - |
 
+### Fandom Deep Logic (OC Rules/Relations & Photo Tag Disputes)
+
+#### FandomDeepLogicController（6 个端点）
+
+> 源码：[FandomDeepLogicController.java](../src/main/java/com/fuzstar/backend/fursona/deep/FandomDeepLogicController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `PUT` | `/api/v1/fursonas/{fursonaId}/rules` | JWT 登录 | Update OC ownership/retransfer/derivative policy rules · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/fursonas/{fursonaId}/relations` | JWT 登录 | Add a relation edge (CP/FAMILY/FRIEND/RIVAL/SAME_WORLD) between fursonas · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/fursonas/{fursonaId}/relations` | 公开 | List relationship graph edges for a fursona |
+| `POST` | `/api/v1/artworks/{artworkId}/tag-disputes` | JWT 登录 | Submit a 'not me' or privacy/minor blur dispute for a photo tag · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/admin/fursonas/transfers/{transferId}/freeze` | JWT 登录 | Admin/Mod: freeze or unfreeze a disputed fursona transfer |
+| `POST` | `/api/v1/admin/photo-tag-disputes/{disputeId}/resolve` | JWT 登录 | Admin/Mod: resolve or reject a photo tag privacy dispute |
+
 ### Forum (Boards, Topics, Posts, Trust & Wiki)
 
 #### ForumController（40 个端点）
@@ -1115,6 +1164,17 @@
 | `POST` | `/api/v1/users/me/muted-filters` | JWT 登录 | Add a muted TAG or KEYWORD filter for personal feed filtering |
 | `DELETE` | `/api/v1/users/me/muted-filters/{id}` | JWT 登录 | - |
 
+### Notification Channel Preferences & DND Quiet Hours
+
+#### NotificationPreferenceController（2 个端点）
+
+> 源码：[NotificationPreferenceController.java](../src/main/java/com/fuzstar/backend/social/preference/NotificationPreferenceController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/notifications/preferences` | JWT 登录 | Get my notification channel toggles, digest mode, and DND quiet hours |
+| `PUT` | `/api/v1/notifications/preferences` | JWT 登录 | Update my notification channel toggles, digest mode, and DND quiet hours |
+
 ### Notifications
 
 #### NotificationController（5 个端点）
@@ -1289,6 +1349,18 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/rss/artworks` | 公开 | RSS 2.0 feed of latest public approved artworks |
 | `GET` | `/api/v1/rss/users/{username}` | 公开 | RSS 2.0 feed for a creator's public artworks |
+
+### Reputation Ladder & Reporter Credibility
+
+#### ReputationController（3 个端点）
+
+> 源码：[ReputationController.java](../src/main/java/com/fuzstar/backend/risk/reputation/ReputationController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/reputation/me` | JWT 登录 | Get my current reputation score and ladder tier |
+| `POST` | `/api/v1/admin/reputation/{userId}/adjust` | JWT 登录 | Admin: adjust a user's reputation score |
+| `POST` | `/api/v1/admin/moderation/reporters/{userId}/outcome` | JWT 登录 | Admin/Mod: record report outcome to update reporter credibility and prevent abuse |
 
 ### RobotsTxtController
 
