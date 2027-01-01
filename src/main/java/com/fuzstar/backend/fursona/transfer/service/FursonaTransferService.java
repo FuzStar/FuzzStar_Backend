@@ -26,17 +26,18 @@ public class FursonaTransferService {
     private final FursonaMapper fursonaMapper;
     private final UserMapper userMapper;
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
     public FursonaTransferService(FursonaOwnershipTransferMapper transferMapper,
                                   FursonaMapper fursonaMapper,
                                   UserMapper userMapper,
-                                  DynamicConfigService configService) {
+                                  DynamicConfigService configService,
+                                  AuditLogService auditLogService) {
         this.transferMapper = transferMapper;
         this.fursonaMapper = fursonaMapper;
         this.userMapper = userMapper;
         this.configService = configService;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional

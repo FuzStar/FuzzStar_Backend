@@ -31,17 +31,18 @@ public class ForumBoardService {
     private final ForumBoardModeratorMapper moderatorMapper;
     private final ForumBoardSubscriptionMapper subscriptionMapper;
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
     public ForumBoardService(ForumBoardMapper boardMapper,
                              ForumBoardModeratorMapper moderatorMapper,
                              ForumBoardSubscriptionMapper subscriptionMapper,
-                             DynamicConfigService configService) {
+                             DynamicConfigService configService,
+                             AuditLogService auditLogService) {
         this.boardMapper = boardMapper;
         this.moderatorMapper = moderatorMapper;
         this.subscriptionMapper = subscriptionMapper;
         this.configService = configService;
+        this.auditLogService = auditLogService;
     }
 
     public void assertForumEnabled() {

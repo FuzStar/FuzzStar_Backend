@@ -24,11 +24,11 @@ public class FandomDeepLogicService {
     private static final Set<String> VALID_DISPUTES = Set.of("NOT_ME", "PRIVACY_TAKEDOWN", "MINOR_BLUR_REQUEST");
 
     private final JdbcTemplate jdbcTemplate;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
-    public FandomDeepLogicService(JdbcTemplate jdbcTemplate) {
+    public FandomDeepLogicService(JdbcTemplate jdbcTemplate, AuditLogService auditLogService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional

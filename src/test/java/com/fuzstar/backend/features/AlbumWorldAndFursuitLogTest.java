@@ -73,7 +73,9 @@ class AlbumWorldAndFursuitLogTest {
         when(suitMapper.selectById(5L)).thenReturn(s);
 
         com.fuzstar.backend.fursona.service.FursuitLogService logService =
-                new com.fuzstar.backend.fursona.service.FursuitLogService(suitMapper, logMapper, mock(AbacPolicyEngine.class), safety);
+                new com.fuzstar.backend.fursona.service.FursuitLogService(
+                        suitMapper, logMapper, mock(AbacPolicyEngine.class), safety,
+                        new com.fuzstar.backend.common.time.AppTimeService(null));
         FursuitLogController controller = new FursuitLogController(logService);
         AuthPrincipal owner = new AuthPrincipal(10L, "suiter", "USER", 1, "jti");
         FursuitLog log = controller.addLog(5L, new FursuitLogController.CreateLogRequest(null, "Wash", "Cleaned head", null, null), owner).data();

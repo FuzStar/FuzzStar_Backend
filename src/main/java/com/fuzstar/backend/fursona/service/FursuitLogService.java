@@ -3,6 +3,7 @@ package com.fuzstar.backend.fursona.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.fursona.mapper.FursuitLogMapper;
 import com.fuzstar.backend.fursona.mapper.FursuitMapper;
 import com.fuzstar.backend.fursona.model.Fursuit;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @Service
@@ -23,15 +25,18 @@ public class FursuitLogService {
     private final FursuitLogMapper logMapper;
     private final AbacPolicyEngine abac;
     private final SensitiveWordSafetyAdapter safety;
+    private final AppTimeService appTimeService;
 
     public FursuitLogService(FursuitMapper fursuitMapper,
                              FursuitLogMapper logMapper,
                              AbacPolicyEngine abac,
-                             SensitiveWordSafetyAdapter safety) {
+                             SensitiveWordSafetyAdapter safety,
+                             AppTimeService appTimeService) {
         this.fursuitMapper = fursuitMapper;
         this.logMapper = logMapper;
         this.abac = abac;
         this.safety = safety;
+        this.appTimeService = appTimeService;
     }
 
     public FursuitLog addLog(Long fursuitId, Long ownerId, String rawType, String title,
@@ -57,7 +62,7 @@ public class FursuitLogService {
         entry.setTitle(safeTitle);
         entry.setContent(safeContent);
         entry.setConventionId(conventionId);
-        entry.setEventDate(eventDate == null ? LocalDate.now() : eventDate);
+        entry.setEventDate(eventDate == null ? appTimeService.businessToday() : eventDate);
         entry.setCreatedAt(OffsetDateTime.now());
         logMapper.insert(entry);
         return entry;

@@ -6,6 +6,7 @@ import com.fuzstar.backend.community.logic.CommunityDeepLogicService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.fursona.deep.FandomDeepLogicService;
 import com.fuzstar.backend.moderation.collab.ModerationCollaborationService;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.risk.reputation.ReputationAndCredibilityService;
 import com.fuzstar.backend.social.preference.NotificationPreferenceService;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class V39DeepBusinessLogicUnitTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Long.class), eq(10L))).thenReturn(1L);
 
-        FandomDeepLogicService svc = new FandomDeepLogicService(jdbc);
+        FandomDeepLogicService svc = new FandomDeepLogicService(jdbc, mock(AuditLogService.class));
         assertThatThrownBy(() -> svc.addRelation(1L, 10L, 10L, "CP", ""))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> svc.addRelation(1L, 10L, 20L, "UNKNOWN", ""))

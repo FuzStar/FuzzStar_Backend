@@ -22,12 +22,14 @@ public class AdminBulkCleanupService {
 
     private final JdbcTemplate jdbcTemplate;
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
-    public AdminBulkCleanupService(JdbcTemplate jdbcTemplate, DynamicConfigService configService) {
+    public AdminBulkCleanupService(JdbcTemplate jdbcTemplate,
+                                   DynamicConfigService configService,
+                                   AuditLogService auditLogService) {
         this.jdbcTemplate = jdbcTemplate;
         this.configService = configService;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional

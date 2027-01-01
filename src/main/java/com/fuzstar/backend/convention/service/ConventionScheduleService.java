@@ -3,6 +3,7 @@ package com.fuzstar.backend.convention.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.convention.mapper.ConventionCheckinMapper;
 import com.fuzstar.backend.convention.mapper.ConventionScheduleBookmarkMapper;
 import com.fuzstar.backend.convention.mapper.ConventionScheduleMapper;
@@ -30,17 +31,20 @@ public class ConventionScheduleService {
     private final ConventionCheckinMapper checkinMapper;
     private final FursuitLogMapper fursuitLogMapper;
     private final ArtworkMapper artworkMapper;
+    private final AppTimeService appTimeService;
 
     public ConventionScheduleService(ConventionScheduleMapper scheduleMapper,
                                      ConventionScheduleBookmarkMapper bookmarkMapper,
                                      ConventionCheckinMapper checkinMapper,
                                      FursuitLogMapper fursuitLogMapper,
-                                     ArtworkMapper artworkMapper) {
+                                     ArtworkMapper artworkMapper,
+                                     AppTimeService appTimeService) {
         this.scheduleMapper = scheduleMapper;
         this.bookmarkMapper = bookmarkMapper;
         this.checkinMapper = checkinMapper;
         this.fursuitLogMapper = fursuitLogMapper;
         this.artworkMapper = artworkMapper;
+        this.appTimeService = appTimeService;
     }
 
     public List<ConventionSchedule> listSchedules(Long conventionId) {
@@ -103,7 +107,7 @@ public class ConventionScheduleService {
     }
 
     public Map<String, Object> yearlyRecap(Long userId, Integer year) {
-        int y = (year == null || year < 2000 || year > 2100) ? LocalDate.now().getYear() : year;
+        int y = (year == null || year < 2000 || year > 2100) ? appTimeService.businessToday().getYear() : year;
         OffsetDateTime start = OffsetDateTime.of(y, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
         OffsetDateTime end = start.plusYears(1);
 

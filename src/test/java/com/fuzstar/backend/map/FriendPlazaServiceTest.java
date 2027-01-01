@@ -2,6 +2,7 @@ package com.fuzstar.backend.map;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.AdminMapTakedownResponse;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.BumpCardResponse;
@@ -10,7 +11,6 @@ import com.fuzstar.backend.moderation.service.AuditLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -41,8 +41,7 @@ class FriendPlazaServiceTest {
         jdbcTemplate = mock(JdbcTemplate.class);
         configService = mock(DynamicConfigService.class);
         auditLogService = mock(AuditLogService.class);
-        service = new FriendPlazaService(jdbcTemplate, configService);
-        ReflectionTestUtils.setField(service, "auditLogService", auditLogService);
+        service = new FriendPlazaService(jdbcTemplate, configService, auditLogService, new AppTimeService(configService));
         when(configService.getBoolean("feature.friend_plaza.enabled", true)).thenReturn(true);
         when(configService.getBoolean("feature.friend_match.enabled", true)).thenReturn(true);
         when(configService.getBoolean("map.user.require_email_verified", true)).thenReturn(true);
@@ -81,6 +80,31 @@ class FriendPlazaServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    void hideMinorsShouldFailClosedWhenBirthdayIsNull() {
+        when(configService.getBoolean("map.user.hide_minors_from_adults", false)).thenReturn(true);
+        java.util.List<String> capturedSql = new java.util.ArrayList<>();
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            Object[] args = inv.getArguments();
+            if (args.length == 2 && Long.valueOf(14L).equals(args[1])) {
+                return List.of(Map.of(
+                        "email_verified", true,
+                        "birthday", java.sql.Date.valueOf(java.time.LocalDate.now(ZoneOffset.UTC).minusYears(25)),
+                        "province_code", "310000",
+                        "city_code", "310100"));
+            }
+            capturedSql.add(sql);
+            return List.of();
+        });
+
+        service.listPlaza(14L, null, null, null, null, null, "LATEST", 1, 20);
+        assertThat(capturedSql).hasSize(1);
+        assertThat(capturedSql.getFirst())
+                .contains("u.birthday IS NOT NULL AND u.birthday <= ?")
+                .doesNotContain("u.birthday IS NULL OR");
     }
 
     @Test

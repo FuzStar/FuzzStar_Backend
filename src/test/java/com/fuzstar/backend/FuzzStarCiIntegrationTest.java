@@ -1642,6 +1642,43 @@ class FuzzStarCiIntegrationTest {
         assertThat(afterTakedown.items()).extracting("userId").doesNotContain(u2.getId());
     }
 
+    @Test
+    void v42AppTimezoneAndFailClosedMinorFilterShouldWork() {
+        var timeSvc = context.getBean(com.fuzstar.backend.common.time.AppTimeService.class);
+        assertThat(timeSvc.businessZone().getId()).isEqualTo("Asia/Shanghai");
+        assertThat(timeSvc.utcNow().getOffset()).isEqualTo(java.time.ZoneOffset.UTC);
+        assertThat(timeSvc.businessToday()).isNotNull();
+
+        OffsetDateTime now = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        User adult = insertCiUser("ci_v42_adult", now);
+        User unknownAge = insertCiUser("ci_v42_null_bday", now);
+        var ageMapper = context.getBean(com.fuzstar.backend.compliance.age.mapper.UserAgeProfileMapper.class);
+        insertAdultProfile(ageMapper, adult.getId());
+        var jdbcTemplate = context.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        jdbcTemplate.update("UPDATE users SET birthday = ? WHERE id = ?",
+                java.sql.Date.valueOf(timeSvc.businessToday().minusYears(25)), adult.getId());
+        jdbcTemplate.update("UPDATE users SET birthday = NULL WHERE id = ?", unknownAge.getId());
+
+        var mapSvc = context.getBean(com.fuzstar.backend.map.service.CityMapService.class);
+        var plazaSvc = context.getBean(com.fuzstar.backend.map.service.FriendPlazaService.class);
+        var optIn = new com.fuzstar.backend.map.dto.CityMapDtos.UpdateMyMapSettingRequest(
+                true, "CN", "310000", "310100", "Timezone check", List.of("摄影"));
+        mapSvc.updateMyMapSetting(adult.getId(), optIn);
+        mapSvc.updateMyMapSetting(unknownAge.getId(), optIn);
+
+        var configService = context.getBean(com.fuzstar.backend.configcenter.DynamicConfigService.class);
+        String prevHide = configService.getString("map.user.hide_minors_from_adults");
+        try {
+            configService.updateConfig("map.user.hide_minors_from_adults", "true", adult.getId());
+            var plaza = plazaSvc.listPlaza(adult.getId(), "CN", "310000", "310100", "摄影", null, "LATEST", 1, 20);
+            assertThat(plaza.items()).extracting("userId").doesNotContain(unknownAge.getId());
+            var city = mapSvc.listCityMembers(adult.getId(), "310100", "摄影", 1, 20);
+            assertThat(city.items()).extracting("userId").doesNotContain(unknownAge.getId());
+        } finally {
+            configService.updateConfig("map.user.hide_minors_from_adults", prevHide == null ? "false" : prevHide, adult.getId());
+        }
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);

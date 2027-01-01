@@ -13,6 +13,7 @@ import com.fuzstar.backend.fursona.mapper.FursuitMapper;
 import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.gallery.mapper.AlbumMapper;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.penalty.PenaltyGuardService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,8 +109,9 @@ class V26ForumSuiteTest {
         when(config.getInt("forum.trust.wiki_edit_min_level")).thenReturn(1);
 
         JsonMapper jsonMapper = JsonMapper.builder().build();
-        trustService = new ForumTrustLevelService(trustMapper, config, penaltyGuard);
-        boardService = new ForumBoardService(boardMapper, modMapper, boardSubMapper, config);
+        AuditLogService auditLogService = mock(AuditLogService.class);
+        trustService = new ForumTrustLevelService(trustMapper, config, penaltyGuard, auditLogService);
+        boardService = new ForumBoardService(boardMapper, modMapper, boardSubMapper, config, auditLogService);
         topicService = new ForumTopicService(topicMapper, postMapper, boardMapper, pollMapper,
                 boardService, trustService, config, penaltyGuard, jsonMapper);
         fursonaMapper = mock(FursonaMapper.class);

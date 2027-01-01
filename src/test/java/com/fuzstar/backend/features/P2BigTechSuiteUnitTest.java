@@ -22,6 +22,7 @@ import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
 import com.fuzstar.backend.moderation.service.TencentCloudContentSafetyAdapter;
 import org.junit.jupiter.api.Test;
@@ -99,7 +100,8 @@ class P2BigTechSuiteUnitTest {
         pending.setStatus("PENDING");
         when(transferMapper.selectById(9L)).thenReturn(pending);
 
-        FursonaTransferService svc = new FursonaTransferService(transferMapper, fursonaMapper, userMapper, cfg);
+        FursonaTransferService svc = new FursonaTransferService(
+                transferMapper, fursonaMapper, userMapper, cfg, mock(AuditLogService.class));
 
         // Wrong user cannot respond
         assertThatThrownBy(() -> svc.respond(99L, 9L, true))
@@ -147,7 +149,7 @@ class P2BigTechSuiteUnitTest {
         when(cfg.getInt("ops.bulk_purge.max_hours", 168)).thenReturn(168);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(42L), any(OffsetDateTime.class))).thenReturn(3);
 
-        AdminBulkCleanupService svc = new AdminBulkCleanupService(jdbc, cfg);
+        AdminBulkCleanupService svc = new AdminBulkCleanupService(jdbc, cfg, mock(AuditLogService.class));
 
         assertThatThrownBy(() -> svc.purgeRecentByUser(1L, 42L, 999, true, "spam"))
                 .isInstanceOf(BusinessException.class)

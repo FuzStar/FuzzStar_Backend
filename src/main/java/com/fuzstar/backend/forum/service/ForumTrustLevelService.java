@@ -24,15 +24,16 @@ public class ForumTrustLevelService {
     private final ForumUserTrustLevelMapper trustMapper;
     private final DynamicConfigService configService;
     private final PenaltyGuardService penaltyGuard;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
     public ForumTrustLevelService(ForumUserTrustLevelMapper trustMapper,
                                   DynamicConfigService configService,
-                                  PenaltyGuardService penaltyGuard) {
+                                  PenaltyGuardService penaltyGuard,
+                                  AuditLogService auditLogService) {
         this.trustMapper = trustMapper;
         this.configService = configService;
         this.penaltyGuard = penaltyGuard;
+        this.auditLogService = auditLogService;
     }
 
     public ForumUserTrustLevel getOrCreate(Long userId) {

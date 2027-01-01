@@ -2,6 +2,7 @@ package com.fuzstar.backend.map.service;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.AdminMapTakedownResponse;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.BumpCardResponse;
@@ -9,7 +10,6 @@ import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendCard;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendMatchResponse;
 import com.fuzstar.backend.map.dto.FriendPlazaDtos.FriendPlazaPage;
 import com.fuzstar.backend.moderation.service.AuditLogService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,12 +39,17 @@ public class FriendPlazaService {
 
     private final JdbcTemplate jdbcTemplate;
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
+    private final AppTimeService appTimeService;
 
-    public FriendPlazaService(JdbcTemplate jdbcTemplate, DynamicConfigService configService) {
+    public FriendPlazaService(JdbcTemplate jdbcTemplate,
+                              DynamicConfigService configService,
+                              AuditLogService auditLogService,
+                              AppTimeService appTimeService) {
         this.jdbcTemplate = jdbcTemplate;
         this.configService = configService;
+        this.auditLogService = auditLogService;
+        this.appTimeService = appTimeService;
     }
 
     public FriendPlazaPage listPlaza(Long viewerUserId, String countryCode, String provinceCode,
@@ -104,8 +109,8 @@ public class FriendPlazaService {
         params.add(viewerUserId);
         params.add(viewerUserId);
         if (hideMinors) {
-            sql.append(" AND (u.birthday IS NULL OR u.birthday <= ?)");
-            params.add(java.sql.Date.valueOf(LocalDate.now().minusYears(18)));
+            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
+            params.add(java.sql.Date.valueOf(appTimeService.businessToday().minusYears(18)));
         }
         appendFilters(sql, params, countryCode, provinceCode, cityCode, tag, species);
         sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC, u.id DESC LIMIT ? OFFSET ?");
@@ -188,13 +193,11 @@ public class FriendPlazaService {
                     updated_at = NOW()
                 """, targetUserId, suspendedUntil == null ? null : Timestamp.from(suspendedUntil.toInstant()), cleanReason);
 
-        if (auditLogService != null) {
-            Map<String, Object> detail = new LinkedHashMap<>();
-            detail.put("targetUserId", targetUserId);
-            detail.put("suspendDays", suspendDays);
-            detail.put("reason", cleanReason);
-            auditLogService.record(actorId, "MAP_CARD_TAKEDOWN", "USER", targetUserId, detail);
-        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("targetUserId", targetUserId);
+        detail.put("suspendDays", suspendDays);
+        detail.put("reason", cleanReason);
+        auditLogService.record(actorId, "MAP_CARD_TAKEDOWN", "USER", targetUserId, detail);
         return new AdminMapTakedownResponse(targetUserId, false, suspendedUntil, cleanReason);
     }
 
@@ -295,8 +298,8 @@ public class FriendPlazaService {
             params.add(viewer.userId());
         }
         if (hideMinors) {
-            sql.append(" AND (u.birthday IS NULL OR u.birthday <= ?)");
-            params.add(java.sql.Date.valueOf(LocalDate.now().minusYears(18)));
+            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
+            params.add(java.sql.Date.valueOf(appTimeService.businessToday().minusYears(18)));
         }
         appendFilters(sql, params, countryCode, provinceCode, cityCode, tag, species);
         sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC LIMIT ?");
@@ -451,8 +454,8 @@ public class FriendPlazaService {
         );
     }
 
-    private static boolean isMinorByBirthday(LocalDate birthday) {
-        return birthday != null && Period.between(birthday, LocalDate.now()).getYears() < 18;
+    private boolean isMinorByBirthday(LocalDate birthday) {
+        return appTimeService.isMinor(birthday);
     }
 
     private static Set<String> lowerSet(List<String> list) {

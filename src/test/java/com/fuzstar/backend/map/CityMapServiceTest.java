@@ -2,6 +2,7 @@ package com.fuzstar.backend.map;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.map.dto.CityMapDtos.ConventionCityCluster;
 import com.fuzstar.backend.map.dto.CityMapDtos.MyMapSettingResponse;
@@ -37,7 +38,7 @@ class CityMapServiceTest {
     void setUp() {
         jdbcTemplate = mock(JdbcTemplate.class);
         configService = mock(DynamicConfigService.class);
-        service = new CityMapService(jdbcTemplate, configService);
+        service = new CityMapService(jdbcTemplate, configService, new AppTimeService(configService));
         when(configService.getBoolean("feature.convention_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("feature.user_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("map.user.minor_allow_self_opt_in", true)).thenReturn(true);

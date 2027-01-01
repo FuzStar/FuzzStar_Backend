@@ -9,7 +9,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 - **Pure SFW Only**: Do not add NSFW flags, toggles, or adult-content workflows.
 - **Human-Created Only (No AI Content)**: Never add AI image/text generation features. Uploaded artworks/photos require human-created declarations, and `X-Robots-Tag: noai, noimageai` + dynamic `/robots.txt` must remain intact.
 - **Zero Payments, Trading, Escrow, or Ticketing**: Do not add wallets, payments, commission escrow, adoption/trading markets, or convention ticket sales. Conventions are pure-info wikis only; maker directories are showcase-only.
-- **Restricted Icebreaker DMs Only (No Group Chat / No Open Inbox)**: Public interactions (comments, guestbooks, mentions, reactions, free meetups) stay the default. 1v1 DMs allow only a single plain-text icebreaker to non-mutual users, unlocking full conversation on reply or follow-back; a per-user daily stranger cap and permanent per-pair dedup apply; group DMs and media/links in icebreakers are forbidden. Minors and any adult-minor conversation are hard-blocked. Gated by `feature.dm.enabled` in `system_configs` (default `false`) with platform-enforced minor settings.
+- **Restricted Icebreaker DMs Only & Open Group Chat (V35)**: Public interactions (comments, guestbooks, mentions, reactions, free meetups) stay the default. 1v1 DMs allow only a single plain-text icebreaker to non-mutual users, unlocking full conversation on reply or follow-back; a per-user daily stranger cap and permanent per-pair dedup apply; media/links in icebreakers are forbidden. Minors and any adult-minor 1v1 DM conversation are hard-blocked. 1v1 DMs are gated by `feature.dm.enabled` in `system_configs` (default `false`) with platform-enforced minor settings. Community open group chat rooms (`V35`, `/api/v1/chat/**`, SSE + WebSocket dual transport) are enabled separately under room-level `minAgePolicy`, slow mode, and moderation controls.
 - **Chronological Feeds by Default**: Do not introduce opaque personalized recommendation algorithms. Default feed/search sorting is `CHRONOLOGICAL` / pure count-based stats.
 - **Data Minimization (No Plaintext National IDs)**: Never collect or store plaintext national ID numbers. Use `AgeVerificationGateway` SPI and locked birth year/month for minor protection.
 
@@ -19,7 +19,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 
 - **Scope**: Only modify files inside `FuzzStar_Backend`. Never touch sibling repositories (e.g., `h:\Community\Backend`).
 - **Root package**: `com.fuzstar.backend`
-- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V27+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
+- **Core stack**: Java 21, Spring Boot 4.2.0, Spring Security 7.0, Spring Authorization Server (OAuth 2.1 + OIDC), PostgreSQL 17, MyBatis-Plus 3.5.19, Flyway (`V1`–`V41+`), Redis 7, Bucket4j, ShedLock, Micrometer, S3/RustFS.
 - **JSON library**: Use Jackson 3 (`tools.jackson.databind.json.JsonMapper`). Do not inject Jackson 2 `com.fasterxml.jackson.databind.ObjectMapper`.
 
 ---
@@ -60,7 +60,7 @@ This document defines mandatory rules for all AI coding agents and contributors 
 - **PostgreSQL Array / JSONB Columns**: Annotate entities with `@TableName(value = "...", autoResultMap = true)` and use `StringArrayTypeHandler`, `LongArrayTypeHandler`, or `JsonbStringTypeHandler` as appropriate.
 - **ShedLock `@SchedulerLock`**: Every annotated scheduled method **MUST return `void`**, never a primitive (`int`, `boolean`, etc.).
 - **Spring Boot 4.2 `application.yml` Strict Binding**: Never add unverified properties under `ignoreUnknownFields=false` prefixes (e.g., Tomcat multipart part limit is `server.tomcat.max-part-count`, not `spring.servlet.multipart.max-file-count`).
-- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V27`). Always add a new strictly ascending version (`V28__...sql`).
+- **Flyway Immutability**: Never edit or rename already-applied migration files (`V1`–`V41`). Always add a new strictly ascending version (`V42__...sql`).
 - **Map Construction**: Avoid `Map.of(...)` with potentially `null` values (e.g., mock entity IDs in unit tests); use `LinkedHashMap`.
 
 ---

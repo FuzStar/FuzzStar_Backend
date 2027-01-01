@@ -2,6 +2,7 @@ package com.fuzstar.backend.map.service;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.common.time.AppTimeService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.map.dto.CityMapDtos.ConventionCityCluster;
 import com.fuzstar.backend.map.dto.CityMapDtos.ConventionMapItem;
@@ -24,6 +25,7 @@ import java.sql.Date;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -52,14 +54,18 @@ public class CityMapService {
 
     private final JdbcTemplate jdbcTemplate;
     private final DynamicConfigService configService;
+    private final AppTimeService appTimeService;
     @Autowired(required = false)
     private StringRedisTemplate redisTemplate;
     @Autowired(required = false)
     private ContentSafetyGateway contentSafetyGateway;
 
-    public CityMapService(JdbcTemplate jdbcTemplate, DynamicConfigService configService) {
+    public CityMapService(JdbcTemplate jdbcTemplate,
+                          DynamicConfigService configService,
+                          AppTimeService appTimeService) {
         this.jdbcTemplate = jdbcTemplate;
         this.configService = configService;
+        this.appTimeService = appTimeService;
     }
 
     public List<ConventionCityCluster> getConventionMap(String countryCode, String provinceCode,
@@ -96,7 +102,7 @@ public class CityMapService {
         sql.append(" ORDER BY c.start_date DESC LIMIT 500");
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
-        LocalDate today = LocalDate.now();
+        LocalDate today = appTimeService.businessToday();
         Map<String, MutableCluster> grouped = new LinkedHashMap<>();
         for (Map<String, Object> r : rows) {
             String cc = str(r.get("country_code"), "CN");
@@ -219,8 +225,8 @@ public class CityMapService {
         params.add(viewerUserId);
         params.add(viewerUserId);
         if (hideMinors) {
-            sql.append(" AND (u.birthday IS NULL OR u.birthday <= ?)");
-            params.add(Date.valueOf(LocalDate.now().minusYears(18)));
+            sql.append(" AND u.birthday IS NOT NULL AND u.birthday <= ?");
+            params.add(Date.valueOf(appTimeService.businessToday().minusYears(18)));
         }
         if (tag != null && !tag.isBlank()) {
             sql.append(" AND ? = ANY(p.map_tags)");
@@ -378,7 +384,7 @@ public class CityMapService {
             return;
         }
         int maxCities = Math.max(1, configService.getInt("map.user.max_cities_per_day", 10));
-        String key = "fs:map:cities:" + LocalDate.now() + ":" + viewerUserId;
+        String key = "fs:map:cities:" + appTimeService.businessToday() + ":" + viewerUserId;
         Boolean isMember = redisTemplate.opsForSet().isMember(key, cityCode);
         if (Boolean.TRUE.equals(isMember)) {
             return;
@@ -448,11 +454,11 @@ public class CityMapService {
         }
     }
 
-    private static boolean isMinorByBirthday(LocalDate birthday) {
+    private boolean isMinorByBirthday(LocalDate birthday) {
         if (birthday == null) {
             return false;
         }
-        return Period.between(birthday, LocalDate.now()).getYears() < 18;
+        return appTimeService.isMinor(birthday);
     }
 
     private static String normalizeCode(String raw) {
