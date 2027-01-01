@@ -16,6 +16,9 @@ public class DmMessage {
     private String bodyEncrypted;
     private String status;
     private OffsetDateTime readAt;
+    private OffsetDateTime recalledAt;
+    private String cardType;
+    private Long cardRefId;
     private OffsetDateTime createdAt;
 
     public Long getId() { return id; }
@@ -32,6 +35,12 @@ public class DmMessage {
     public void setStatus(String status) { this.status = status; }
     public OffsetDateTime getReadAt() { return readAt; }
     public void setReadAt(OffsetDateTime readAt) { this.readAt = readAt; }
+    public OffsetDateTime getRecalledAt() { return recalledAt; }
+    public void setRecalledAt(OffsetDateTime recalledAt) { this.recalledAt = recalledAt; }
+    public String getCardType() { return cardType; }
+    public void setCardType(String cardType) { this.cardType = cardType; }
+    public Long getCardRefId() { return cardRefId; }
+    public void setCardRefId(Long cardRefId) { this.cardRefId = cardRefId; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
 }

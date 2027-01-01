@@ -4,6 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.creator.mapper.CreatorCommissionBoardMapper;
+import com.fuzstar.backend.creator.mapper.CreatorQueueSlotMapper;
+import com.fuzstar.backend.creator.model.CreatorCommissionBoard;
+import com.fuzstar.backend.creator.model.CreatorQueueSlot;
 import com.fuzstar.backend.creator.schedule.mapper.CreatorCommissionProfileMapper;
 import com.fuzstar.backend.creator.schedule.mapper.CreatorScheduleSlotMapper;
 import com.fuzstar.backend.creator.schedule.mapper.CreatorStatusSubscriptionMapper;
@@ -34,6 +38,10 @@ public class CreatorScheduleService {
     private final CreatorStatusSubscriptionMapper subMapper;
     private final DynamicConfigService configService;
     private final JsonMapper jsonMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreatorCommissionBoardMapper legacyBoardMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreatorQueueSlotMapper legacySlotMapper;
 
     public CreatorScheduleService(CreatorCommissionProfileMapper profileMapper,
                                   CreatorScheduleSlotMapper slotMapper,
@@ -94,6 +102,7 @@ public class CreatorScheduleService {
             existing.setNote(note == null ? "" : note.trim());
             existing.setUpdatedAt(now);
             profileMapper.insert(existing);
+            syncLegacyBoard(userId, light, note, safeLinks, now);
             return existing;
         }
         existing.setRoleType(role);
@@ -109,6 +118,7 @@ public class CreatorScheduleService {
         existing.setNote(note == null ? "" : note.trim());
         existing.setUpdatedAt(now);
         profileMapper.updateById(existing);
+        syncLegacyBoard(userId, light, note, safeLinks, now);
         return existing;
     }
 
@@ -117,19 +127,73 @@ public class CreatorScheduleService {
         CreatorCommissionProfile profile = profileMapper.selectById(creatorId);
         LambdaQueryWrapper<CreatorScheduleSlot> wrapper = new LambdaQueryWrapper<CreatorScheduleSlot>()
                 .eq(CreatorScheduleSlot::getCreatorId, creatorId)
-                .orderByAsc(CreatorScheduleSlot::getSortOrder);
+                .orderByAsc(CreatorScheduleSlot::getSortOrder)
+                .last("LIMIT 100");
         if (!includePrivate) {
             wrapper.eq(CreatorScheduleSlot::getIsPublic, true);
         }
         List<CreatorScheduleSlot> slots = slotMapper.selectList(wrapper);
+        // Bridge legacy V23 commission board/slots when V34 profile/slots have not been migrated yet
+        Object effectiveProfile = profile;
+        if (effectiveProfile == null && legacyBoardMapper != null) {
+            CreatorCommissionBoard legacyBoard = legacyBoardMapper.selectById(creatorId);
+            if (legacyBoard != null) {
+                effectiveProfile = Map.of(
+                        "userId", creatorId,
+                        "statusLight", legacyBoard.getStatus(),
+                        "note", legacyBoard.getHeadline() == null ? "" : legacyBoard.getHeadline(),
+                        "externalQueueUrl", legacyBoard.getExternalQueueUrl() == null ? "" : legacyBoard.getExternalQueueUrl()
+                );
+            }
+        }
+        List<?> effectiveSlots = slots;
+        if ((slots == null || slots.isEmpty()) && legacySlotMapper != null) {
+            List<CreatorQueueSlot> legacySlots = legacySlotMapper.selectList(new LambdaQueryWrapper<CreatorQueueSlot>()
+                    .eq(CreatorQueueSlot::getCreatorUserId, creatorId)
+                    .orderByAsc(CreatorQueueSlot::getSortOrder)
+                    .last("LIMIT 100"));
+            if (legacySlots != null && !legacySlots.isEmpty()) {
+                effectiveSlots = legacySlots;
+            }
+        }
         Long subscriberCount = subMapper.selectCount(new LambdaQueryWrapper<CreatorStatusSubscription>()
                 .eq(CreatorStatusSubscription::getCreatorId, creatorId));
         return Map.of(
                 "creatorId", creatorId,
-                "profile", profile == null ? Map.of() : profile,
-                "slots", slots,
+                "profile", effectiveProfile == null ? Map.of() : effectiveProfile,
+                "slots", effectiveSlots == null ? List.of() : effectiveSlots,
                 "subscriberCount", subscriberCount == null ? 0L : subscriberCount
         );
+    }
+
+    private void syncLegacyBoard(Long userId, String statusLight, String note, List<String> links, OffsetDateTime now) {
+        if (legacyBoardMapper == null) {
+            return;
+        }
+        String mappedStatus = "PAUSED".equals(statusLight) ? "CLOSED" : statusLight;
+        String firstLink = (links == null || links.isEmpty() || links.get(0) == null) ? "" : links.get(0).trim();
+        CreatorCommissionBoard legacy = legacyBoardMapper.selectById(userId);
+        boolean isNew = (legacy == null);
+        if (isNew) {
+            legacy = new CreatorCommissionBoard();
+            legacy.setUserId(userId);
+            legacy.setTurnaroundNote("");
+            legacy.setRulesMarkdown("");
+        }
+        legacy.setStatus(mappedStatus);
+        if (note != null) {
+            String trimmed = note.trim();
+            legacy.setHeadline(trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed);
+        }
+        if (!firstLink.isEmpty()) {
+            legacy.setExternalQueueUrl(firstLink);
+        }
+        legacy.setUpdatedAt(now);
+        if (isNew) {
+            legacyBoardMapper.insert(legacy);
+        } else {
+            legacyBoardMapper.updateById(legacy);
+        }
     }
 
     @Transactional

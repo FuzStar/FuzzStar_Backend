@@ -74,14 +74,15 @@ public class ArtworkController {
 
     @GetMapping
     @RequireFeature(configKey = "feature.gallery.enabled")
-    @Operation(summary = "Cursor-paginated public artworks feed (chronological, no personalized algorithm)")
+    @Operation(summary = "Cursor-paginated public artworks feed (supports configured recommendation strategy and one-click chronological opt-out)")
     public ApiResponse<CursorPage<Artwork>> feed(@RequestParam(required = false) Long conventionId,
                                                  @RequestParam(required = false) String kind,
                                                  @RequestParam(required = false) Long cursor,
                                                  @RequestParam(defaultValue = "20") int limit,
+                                                 @RequestParam(defaultValue = "false") boolean chronological,
                                                  @AuthenticationPrincipal AuthPrincipal principal) {
         Long viewerId = principal == null ? null : principal.userId();
-        return ApiResponse.ok(artworkService.feed(conventionId, kind, cursor, limit, viewerId));
+        return ApiResponse.ok(artworkService.feed(conventionId, kind, cursor, limit, viewerId, chronological));
     }
 
     @PostMapping("/claims/{claimId}/review")

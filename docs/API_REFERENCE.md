@@ -668,7 +668,7 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/dm/leads` | JWT 登录 | Send a single plain-text icebreaker to a non-mutual user · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
+| `POST` | `/api/v1/dm/leads` | JWT 登录 | Send a single plain-text icebreaker (optionally carrying a whitelisted internal card) to a non-mutual user · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
 | `GET` | `/api/v1/dm/conversations` | JWT 登录 | List own conversations (cursor paginated) · 开关: `feature.dm.enabled` |
 | `GET` | `/api/v1/dm/conversations/{conversationId}/messages` | JWT 登录 | List messages in a conversation (cursor paginated, participant only) · 开关: `feature.dm.enabled` |
 | `POST` | `/api/v1/dm/conversations/{conversationId}/messages` | JWT 登录 | Send a message; the recipient's first reply unlocks a PENDING conversation · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
@@ -936,7 +936,7 @@
 | `GET` | `/api/v1/artworks/{id}` | 公开 | Get artwork detail with ordered media IDs and approved fursona tags |
 | `PUT` | `/api/v1/artworks/{id}` | JWT 登录 | 开关: `feature.gallery.enabled` |
 | `DELETE` | `/api/v1/artworks/{id}` | JWT 登录 | - |
-| `GET` | `/api/v1/artworks` | JWT 登录 | Cursor-paginated public artworks feed (chronological, no personalized algorithm) · 开关: `feature.gallery.enabled` |
+| `GET` | `/api/v1/artworks` | JWT 登录 | Cursor-paginated public artworks feed (supports configured recommendation strategy and one-click chronological opt-out) · 开关: `feature.gallery.enabled` |
 | `POST` | `/api/v1/artworks/claims/{claimId}/review` | JWT 登录 | Fursona owner approves or rejects an @fursona tag claim |
 | `GET` | `/api/v1/artworks/drafts` | JWT 登录 | List current user's draft and scheduled artworks |
 | `POST` | `/api/v1/artworks/{id}/publish` | JWT 登录 | Publish a draft or scheduled artwork immediately |

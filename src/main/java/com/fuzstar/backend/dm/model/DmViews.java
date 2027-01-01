@@ -28,7 +28,19 @@ public final class DmViews {
             String body,
             String status,
             OffsetDateTime readAt,
-            OffsetDateTime createdAt
+            OffsetDateTime createdAt,
+            String cardType,
+            Long cardRefId
     ) {
+        public MessageView(Long id,
+                           Long conversationId,
+                           Long senderId,
+                           String kind,
+                           String body,
+                           String status,
+                           OffsetDateTime readAt,
+                           OffsetDateTime createdAt) {
+            this(id, conversationId, senderId, kind, body, status, readAt, createdAt, null, null);
+        }
     }
 }

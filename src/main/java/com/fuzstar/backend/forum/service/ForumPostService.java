@@ -6,6 +6,7 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.forum.mapper.ForumBoardMapper;
+import com.fuzstar.backend.forum.enhanced.service.ForumEnhancedService;
 import com.fuzstar.backend.forum.mapper.ForumPostLikeMapper;
 import com.fuzstar.backend.forum.mapper.ForumPostMapper;
 import com.fuzstar.backend.forum.mapper.ForumPostReactionMapper;
@@ -48,6 +49,8 @@ public class ForumPostService {
     private final ForumTopicMapper topicMapper;
     private final ForumBoardMapper boardMapper;
     private final ForumTopicSubscriptionMapper topicSubMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ForumEnhancedService forumEnhancedService;
     private final ForumTopicService topicService;
     private final ForumBoardService boardService;
     private final ForumTrustLevelService trustLevelService;
@@ -260,6 +263,9 @@ public class ForumPostService {
         }
         ForumTopic topic = topicService.requireVisibleTopic(post.getTopicId(), editorId, editorRole);
         boolean isMod = boardService.canModerateBoard(editorId, editorRole, topic.getBoardId());
+        if (forumEnhancedService != null && !isMod) {
+            forumEnhancedService.assertNotLockedByOther(postId, editorId);
+        }
         boolean isOwner = Objects.equals(post.getAuthorUserId(), editorId);
         boolean isWiki = Boolean.TRUE.equals(post.getIsWikiEditable());
         if (!isMod) {
@@ -302,6 +308,10 @@ public class ForumPostService {
         post.setLastEditedAt(now);
         post.setUpdatedAt(now);
         postMapper.updateById(post);
+        if (forumEnhancedService != null) {
+            forumEnhancedService.recordRevision(postId, editorId, topic.getTitle(), sanitized.safeHtml(), editReason);
+            forumEnhancedService.releaseEditLock(postId, editorId, true);
+        }
         return ForumTopicService.maskPost(post);
     }
 

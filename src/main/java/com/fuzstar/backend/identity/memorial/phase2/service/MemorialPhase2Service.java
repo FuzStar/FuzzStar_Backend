@@ -134,7 +134,8 @@ public class MemorialPhase2Service {
         return tributeMapper.selectList(new LambdaQueryWrapper<MemorialTribute>()
                 .eq(MemorialTribute::getMemorialUserId, memorialUserId)
                 .eq(MemorialTribute::getStatus, "VISIBLE")
-                .orderByDesc(MemorialTribute::getCreatedAt));
+                .orderByDesc(MemorialTribute::getCreatedAt)
+                .last("LIMIT 100"));
     }
 
     @Transactional

@@ -14,6 +14,9 @@ import com.fuzstar.backend.gallery.model.Artwork;
 import com.fuzstar.backend.gallery.model.ArtworkFursonaTag;
 import com.fuzstar.backend.gallery.model.ArtworkMedia;
 import com.fuzstar.backend.gallery.ranking.FeedRankingRouter;
+import com.fuzstar.backend.recommendation.service.RecommendationEngineService;
+import com.fuzstar.backend.recommendation.service.RecommendationEngineService.CandidateItem;
+import com.fuzstar.backend.recommendation.service.RecommendationEngineService.ScoredCandidate;
 import com.fuzstar.backend.identity.mapper.UserBlockMapper;
 import com.fuzstar.backend.identity.mapper.UserPrivacySettingMapper;
 import com.fuzstar.backend.identity.model.UserPrivacySetting;
@@ -58,6 +61,8 @@ public class ArtworkService {
     private final DynamicConfigService configService;
     private final UserMutedFilterMapper mutedFilterMapper;
     private final FeedRankingRouter rankingRouter;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RecommendationEngineService recommendationEngineService;
     @Autowired
     private MediaOwnershipGuard mediaOwnershipGuard;
     @Autowired(required = false)
@@ -352,39 +357,103 @@ public class ArtworkService {
     }
 
     public CursorPage<Artwork> feed(Long conventionId, String kind, Long cursor, int limit, Long viewerId) {
-        int safeLimit = Math.max(1, Math.min(50, limit));
-        LambdaQueryWrapper<Artwork> q = new LambdaQueryWrapper<Artwork>()
-                .eq(Artwork::getVisibility, "PUBLIC")
-                .eq(Artwork::getModerationStatus, "APPROVED")
-                .eq(Artwork::getPublishStatus, "PUBLISHED")
-                .isNull(Artwork::getDeletedAt)
-                .eq(conventionId != null, Artwork::getConventionId, conventionId)
-                .eq(kind != null && !kind.isBlank(), Artwork::getKind, kind)
-                .lt(cursor != null, Artwork::getId, cursor)
-                .orderByDesc(Artwork::getId)
-                .last("LIMIT " + (safeLimit + 1));
+        return feed(conventionId, kind, cursor, limit, viewerId, false);
+    }
 
-        List<Artwork> rows = artworkMapper.selectList(q);
-        boolean hasMore = rows.size() > safeLimit;
-        List<Artwork> page = hasMore ? rows.subList(0, safeLimit) : rows;
-        Long rawLastId = page.isEmpty() ? null : page.get(page.size() - 1).getId();
-        if (viewerId != null && blockMapper != null) {
-            List<Long> blocked = blockMapper.findBlockedIds(viewerId);
-            if (!blocked.isEmpty()) {
-                page = page.stream().filter(a -> !blocked.contains(a.getAuthorUserId())).toList();
+    public CursorPage<Artwork> feed(Long conventionId, String kind, Long cursor, int limit, Long viewerId, boolean chronologicalOptOut) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        List<Long> blocked = (viewerId != null && blockMapper != null)
+                ? blockMapper.findBlockedIds(viewerId) : List.of();
+        List<UserMutedFilter> muted = (viewerId != null && mutedFilterMapper != null)
+                ? mutedFilterMapper.selectList(new LambdaQueryWrapper<UserMutedFilter>()
+                        .eq(UserMutedFilter::getUserId, viewerId))
+                : List.of();
+
+        boolean useRecEngine = recommendationEngineService != null && !chronologicalOptOut
+                && !"CHRONOLOGICAL".equalsIgnoreCase(recommendationEngineService.resolveStrategy(viewerId, false));
+        int targetRecall = useRecEngine ? Math.max(safeLimit * 3, 90) : safeLimit;
+
+        List<Artwork> collected = new java.util.ArrayList<>();
+        Long scanCursor = cursor;
+        boolean dbHasMore = false;
+        int hops = 0;
+
+        // Multi-hop scan prevents post-filtering (muted tags/keywords) from returning empty pages while more rows exist
+        while (collected.size() < targetRecall && hops < 4) {
+            hops++;
+            int batchSize = (targetRecall - collected.size()) + 1;
+            LambdaQueryWrapper<Artwork> q = new LambdaQueryWrapper<Artwork>()
+                    .eq(Artwork::getVisibility, "PUBLIC")
+                    .eq(Artwork::getModerationStatus, "APPROVED")
+                    .eq(Artwork::getPublishStatus, "PUBLISHED")
+                    .isNull(Artwork::getDeletedAt)
+                    .eq(conventionId != null, Artwork::getConventionId, conventionId)
+                    .eq(kind != null && !kind.isBlank(), Artwork::getKind, kind)
+                    .notIn(blocked != null && !blocked.isEmpty(), Artwork::getAuthorUserId, blocked)
+                    .lt(scanCursor != null, Artwork::getId, scanCursor)
+                    .orderByDesc(Artwork::getId)
+                    .last("LIMIT " + batchSize);
+
+            List<Artwork> rows = artworkMapper.selectList(q);
+            if (rows == null || rows.isEmpty()) {
+                dbHasMore = false;
+                break;
+            }
+            dbHasMore = rows.size() >= batchSize;
+            List<Artwork> slice = dbHasMore ? rows.subList(0, batchSize - 1) : rows;
+            scanCursor = slice.get(slice.size() - 1).getId();
+
+            for (Artwork a : slice) {
+                if (muted == null || muted.isEmpty() || !isMuted(a, muted)) {
+                    collected.add(a);
+                }
+            }
+            if (!dbHasMore) {
+                break;
             }
         }
-        if (viewerId != null && mutedFilterMapper != null) {
-            List<UserMutedFilter> muted = mutedFilterMapper.selectList(new LambdaQueryWrapper<UserMutedFilter>()
-                    .eq(UserMutedFilter::getUserId, viewerId));
-            if (!muted.isEmpty()) {
-                page = page.stream().filter(a -> !isMuted(a, muted)).toList();
+
+        boolean hasMore = dbHasMore || collected.size() > safeLimit;
+        Long nextCursorId = scanCursor;
+
+        List<Artwork> page;
+        if (useRecEngine && !collected.isEmpty()) {
+            java.util.Map<Long, Artwork> byId = new java.util.LinkedHashMap<>();
+            List<CandidateItem> cands = new java.util.ArrayList<>(collected.size());
+            for (Artwork a : collected) {
+                byId.put(a.getId(), a);
+                cands.add(new CandidateItem(
+                        a.getId(),
+                        a.getAuthorUserId(),
+                        a.getLikeCount() == null ? 0 : a.getLikeCount(),
+                        a.getCommentCount() == null ? 0 : a.getCommentCount(),
+                        a.getBookmarkCount() == null ? 0 : a.getBookmarkCount(),
+                        a.getTags(),
+                        a.getPublishedAt() != null ? a.getPublishedAt() : a.getCreatedAt()
+                ));
+            }
+            List<ScoredCandidate> ranked = recommendationEngineService.rankCandidates(viewerId, false, cands);
+            page = ranked.stream()
+                    .map(sc -> byId.get(sc.itemId()))
+                    .filter(java.util.Objects::nonNull)
+                    .limit(safeLimit)
+                    .toList();
+            if (!collected.isEmpty() && collected.size() > safeLimit) {
+                // Advance cursor monotonically based on chronological scan window
+                int cursorIdx = Math.min(safeLimit - 1, collected.size() - 1);
+                nextCursorId = collected.get(cursorIdx).getId();
+            }
+        } else {
+            page = collected.size() > safeLimit ? collected.subList(0, safeLimit) : collected;
+            if (!page.isEmpty()) {
+                nextCursorId = page.get(page.size() - 1).getId();
+            }
+            if (!chronologicalOptOut && rankingRouter != null) {
+                page = rankingRouter.rank(page, viewerId);
             }
         }
-        if (rankingRouter != null) {
-            page = rankingRouter.rank(page, viewerId);
-        }
-        String nextCursor = (hasMore && rawLastId != null) ? String.valueOf(rawLastId) : null;
+
+        String nextCursor = (hasMore && nextCursorId != null) ? String.valueOf(nextCursorId) : null;
         return CursorPage.of(page, nextCursor, hasMore);
     }
 

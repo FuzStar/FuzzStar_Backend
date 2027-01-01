@@ -6,6 +6,8 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.security.PiiProtectionService;
 import com.fuzstar.backend.compliance.age.service.MinorProtectionService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.dm.enhanced.DmEnhancedService;
+import com.fuzstar.backend.dm.enhanced.DmSseHub;
 import com.fuzstar.backend.dm.mapper.DmConversationHideMapper;
 import com.fuzstar.backend.dm.mapper.DmConversationMapper;
 import com.fuzstar.backend.dm.mapper.DmMessageMapper;
@@ -59,6 +61,10 @@ public class DirectMessageService {
     private final ApplicationEventPublisher eventPublisher;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private UserMapper userMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DmEnhancedService dmEnhancedService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DmSseHub dmSseHub;
 
     public DirectMessageService(DmConversationMapper conversationMapper,
                                 DmMessageMapper messageMapper,
@@ -88,11 +94,18 @@ public class DirectMessageService {
 
     @Transactional
     public DmViews.ConversationView sendLead(Long senderId, Long targetId, String rawBody) {
+        return sendLead(senderId, targetId, rawBody, null, null);
+    }
+
+    @Transactional
+    public DmViews.ConversationView sendLead(Long senderId, Long targetId, String rawBody,
+                                             String cardType, Long cardRefId) {
         requireEnabled();
         if (senderId.equals(targetId)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Cannot send an icebreaker to yourself");
         }
         validateBody(rawBody, configService.getInt("dm.lead.max_length"), true);
+        String normCardType = validateOptionalCard(cardType, cardRefId);
         assertDmAllowed(senderId, targetId);
         abac.assertNotBlocked(senderId, targetId);
 
@@ -121,19 +134,41 @@ public class DirectMessageService {
             throw new BusinessException(ErrorCode.CONFLICT, "An icebreaker has already been sent to this user");
         }
 
-        DmMessage intro = insertMessage(conv.getId(), senderId, "INTRO", rawBody, now);
+        DmMessage intro = insertMessage(conv.getId(), senderId, "INTRO", rawBody, normCardType, cardRefId, now);
         conv.setIntroMessageId(intro.getId());
         conversationMapper.updateById(conv);
-        auditLogService.record(senderId, "DM_LEAD_SENT", "DM_CONVERSATION", conv.getId(),
-                Map.of("from", senderId, "to", targetId));
+        Map<String, Object> leadAudit = new java.util.LinkedHashMap<>();
+        leadAudit.put("from", senderId);
+        leadAudit.put("to", targetId);
+        if (normCardType != null) {
+            leadAudit.put("cardType", normCardType);
+            leadAudit.put("cardRefId", cardRefId);
+        }
+        auditLogService.record(senderId, "DM_LEAD_SENT", "DM_CONVERSATION", conv.getId(), leadAudit);
+        if (dmSseHub != null) {
+            Map<String, Object> ssePayload = new java.util.LinkedHashMap<>();
+            ssePayload.put("conversationId", conv.getId());
+            ssePayload.put("messageId", intro.getId());
+            ssePayload.put("senderId", senderId);
+            ssePayload.put("cardType", normCardType == null ? "" : normCardType);
+            ssePayload.put("cardRefId", cardRefId == null ? 0L : cardRefId);
+            dmSseHub.pushToUser(targetId, "dm_lead", ssePayload);
+        }
         return toConversationView(conv, senderId);
     }
 
     @Transactional
     public DmViews.MessageView sendMessage(Long senderId, Long conversationId, String rawBody) {
+        return sendMessage(senderId, conversationId, rawBody, null, null);
+    }
+
+    @Transactional
+    public DmViews.MessageView sendMessage(Long senderId, Long conversationId, String rawBody,
+                                           String cardType, Long cardRefId) {
         requireEnabled();
         DmConversation conv = requireParticipant(conversationId, senderId);
         validateBody(rawBody, configService.getInt("dm.message.max_length"), false);
+        String normCardType = validateOptionalCard(cardType, cardRefId);
         assertDmAllowed(conv.getUserAId(), conv.getUserBId());
         abac.assertNotBlocked(conv.getUserAId(), conv.getUserBId());
 
@@ -154,15 +189,20 @@ public class DirectMessageService {
             unlockedNow = true;
         }
 
-        DmMessage msg = insertMessage(conv.getId(), senderId, "TEXT", rawBody, now);
+        DmMessage msg = insertMessage(conv.getId(), senderId, "TEXT", rawBody, normCardType, cardRefId, now);
         conversationMapper.touchLastMessage(conv.getId(), now);
         Map<String, Object> details = new java.util.LinkedHashMap<>();
         details.put("messageId", msg.getId());
         auditLogService.record(senderId, unlockedNow ? "DM_UNLOCKED_BY_REPLY" : "DM_MESSAGE_SENT",
                 "DM_CONVERSATION", conv.getId(), details);
         notifyOtherParty(conv, senderId, msg.getId());
-        return new DmViews.MessageView(msg.getId(), conv.getId(), senderId, "TEXT", rawBody, msg.getStatus(),
-                msg.getReadAt(), msg.getCreatedAt());
+        DmViews.MessageView view = new DmViews.MessageView(msg.getId(), conv.getId(), senderId, "TEXT", rawBody,
+                msg.getStatus(), msg.getReadAt(), msg.getCreatedAt(), msg.getCardType(), msg.getCardRefId());
+        Long recipientId = conv.otherParty(senderId);
+        if (dmSseHub != null && recipientId != null) {
+            dmSseHub.pushToUser(recipientId, "dm_message", view);
+        }
+        return view;
     }
 
     @Transactional
@@ -247,7 +287,7 @@ public class DirectMessageService {
             if ("DELETED_BY_RECEIVER".equals(m.getStatus()) && !own) continue;
             String body = "RECALLED".equals(m.getStatus()) ? "" : piiProtectionService.decrypt(m.getBodyEncrypted());
             items.add(new DmViews.MessageView(m.getId(), m.getConversationId(), m.getSenderId(), m.getKind(),
-                    body, m.getStatus(), m.getReadAt(), m.getCreatedAt()));
+                    body, m.getStatus(), m.getReadAt(), m.getCreatedAt(), m.getCardType(), m.getCardRefId()));
         }
         String nextCursor = hasMore && !rows.isEmpty() ? String.valueOf(rows.get(rows.size() - 1).getId()) : null;
         if (lastReadId == null || (beforeId == Long.MAX_VALUE && !rows.isEmpty())) {
@@ -266,17 +306,21 @@ public class DirectMessageService {
     @Transactional
     public void markRead(Long userId, Long conversationId) {
         requireEnabled();
-        requireParticipant(conversationId, userId);
+        DmConversation conv = requireParticipant(conversationId, userId);
         Long maxId = messageMapper.maxMessageId(conversationId);
         if (maxId != null) {
             hideMapper.upsert(userId, conversationId, maxId);
+            if (dmSseHub != null) {
+                dmSseHub.pushToUser(conv.otherParty(userId), "dm_read",
+                        Map.of("conversationId", conversationId, "lastReadMessageId", maxId, "readerId", userId));
+            }
         }
     }
 
     @Transactional
     public void deleteMessage(Long userId, Long conversationId, Long messageId) {
         requireEnabled();
-        requireParticipant(conversationId, userId);
+        DmConversation conv = requireParticipant(conversationId, userId);
         DmMessage msg = messageMapper.findById(messageId);
         if (msg == null || !msg.getConversationId().equals(conversationId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Message not found");
@@ -288,6 +332,10 @@ public class DirectMessageService {
             }
             if (messageMapper.recall(msg.getId(), userId, since) == 0) {
                 throw new BusinessException(ErrorCode.CONFLICT, "Message no longer recallable");
+            }
+            if (dmSseHub != null) {
+                dmSseHub.pushToUser(conv.otherParty(userId), "dm_recalled",
+                        Map.of("conversationId", conversationId, "messageId", messageId));
             }
         } else {
             messageMapper.deleteForUser(msg.getId(), conversationId, userId);
@@ -350,13 +398,32 @@ public class DirectMessageService {
                 Map.of("messageId", event.messageId() == null ? "" : event.messageId()));
     }
 
-    private DmMessage insertMessage(Long conversationId, Long senderId, String kind, String body, OffsetDateTime now) {
+    private String validateOptionalCard(String cardType, Long cardRefId) {
+        if (cardType == null || cardType.isBlank()) {
+            if (cardRefId != null) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "cardType is required when cardRefId is set");
+            }
+            return null;
+        }
+        String normalized = cardType.trim().toUpperCase(java.util.Locale.ROOT);
+        if (dmEnhancedService != null) {
+            dmEnhancedService.validateInternalCard(normalized, cardRefId);
+        } else if (cardRefId == null || cardRefId <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "cardRefId is required for internal cards");
+        }
+        return normalized;
+    }
+
+    private DmMessage insertMessage(Long conversationId, Long senderId, String kind, String body,
+                                    String cardType, Long cardRefId, OffsetDateTime now) {
         DmMessage m = new DmMessage();
         m.setConversationId(conversationId);
         m.setSenderId(senderId);
         m.setKind(kind);
         m.setBodyEncrypted(piiProtectionService.encrypt(body));
         m.setStatus("NORMAL");
+        m.setCardType(cardType);
+        m.setCardRefId(cardRefId);
         m.setCreatedAt(now);
         messageMapper.insert(m);
         return m;

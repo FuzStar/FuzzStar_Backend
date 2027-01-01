@@ -8,6 +8,8 @@ import com.fuzstar.backend.creator.mapper.CreatorCommissionBoardMapper;
 import com.fuzstar.backend.creator.mapper.CreatorQueueSlotMapper;
 import com.fuzstar.backend.creator.model.CreatorCommissionBoard;
 import com.fuzstar.backend.creator.model.CreatorQueueSlot;
+import com.fuzstar.backend.creator.schedule.mapper.CreatorCommissionProfileMapper;
+import com.fuzstar.backend.creator.schedule.model.CreatorCommissionProfile;
 import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,8 @@ public class CommissionBoardService {
     private final DynamicConfigService configService;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private CreatorCommissionProfileMapper v34ProfileMapper;
 
     public CommissionBoardService(CreatorCommissionBoardMapper boardMapper,
                                   CreatorQueueSlotMapper slotMapper,
@@ -59,6 +63,27 @@ public class CommissionBoardService {
         row.setRulesMarkdown(cleanMarkdown(rulesMarkdown, 5000));
         row.setUpdatedAt(OffsetDateTime.now());
         if (existing == null) boardMapper.insert(row); else boardMapper.updateById(row);
+        if (v34ProfileMapper != null) {
+            CreatorCommissionProfile p = v34ProfileMapper.selectById(userId);
+            OffsetDateTime now = row.getUpdatedAt();
+            if (p == null) {
+                p = new CreatorCommissionProfile();
+                p.setUserId(userId);
+                p.setRoleType("ARTIST");
+                p.setCurrencyHint("CNY");
+                p.setTermsUrl("");
+                p.setExternalLinksJson(url.isEmpty() ? "[]" : "[\"" + url.replace("\"", "") + "\"]");
+                p.setStatusLight(normStatus);
+                p.setNote(row.getHeadline());
+                p.setUpdatedAt(now);
+                v34ProfileMapper.insert(p);
+            } else {
+                p.setStatusLight(normStatus);
+                p.setNote(row.getHeadline());
+                p.setUpdatedAt(now);
+                v34ProfileMapper.updateById(p);
+            }
+        }
         return row;
     }
 

@@ -1532,16 +1532,22 @@ class FuzzStarCiIntegrationTest {
         forumEnh.releaseEditLock(draft.getId(), u1.getId(), false);
         forumEnh.deleteDraft(u1.getId(), draft.getId());
 
-        // V32: Search synonym expansion
+        // V32: Search synonym expansion + unified SearchService integration
         var synSvc = context.getBean(com.fuzstar.backend.search.synonym.service.SearchSynonymService.class);
         assertThat(synSvc.expandQuery("OC")).contains("设子");
+        var mainSearchSvc = context.getBean(com.fuzstar.backend.search.SearchService.class);
+        var searchRes = mainSearchSvc.searchAll("OC", null, null, null, 10);
+        assertThat((List<String>) searchRes.get("expandedTerms")).contains("OC", "设子");
 
-        // V34: Creator schedule board & slot
+        // V34 -> V23 bridge: Creator schedule board syncs legacy commission board
         var schedSvc = context.getBean(com.fuzstar.backend.creator.schedule.service.CreatorScheduleService.class);
         schedSvc.upsertProfile(u1.getId(), "FURSUIT_MAKER", "OPEN", 5000, 12000, "CNY", 8,
                 "https://mihuashi.com/u/demo", List.of("https://bilibili.com/demo"), "Open slots");
         var slot = schedSvc.addSlot(u1.getId(), "Head #1", "WIP", 40, "2027-03", true, 1);
         assertThat(schedSvc.getBoard(u1.getId(), false)).containsKey("slots");
+        var legacyBoardMapper = context.getBean(com.fuzstar.backend.creator.mapper.CreatorCommissionBoardMapper.class);
+        assertThat(legacyBoardMapper.selectById(u1.getId())).isNotNull();
+        assertThat(legacyBoardMapper.selectById(u1.getId()).getStatus()).isEqualTo("OPEN");
         schedSvc.deleteSlot(u1.getId(), slot.getId());
 
         // V35: Open group chat + risk scoring wired + single-use ws_ticket

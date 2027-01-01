@@ -10,6 +10,12 @@ import com.fuzstar.backend.forum.enhanced.mapper.ForumThreadSubscriptionMapper;
 import com.fuzstar.backend.forum.enhanced.model.ForumPostDraft;
 import com.fuzstar.backend.forum.enhanced.model.ForumPostEditRevision;
 import com.fuzstar.backend.forum.enhanced.model.ForumThreadSubscription;
+import com.fuzstar.backend.forum.mapper.ForumPostRevisionMapper;
+import com.fuzstar.backend.forum.mapper.ForumTopicMapper;
+import com.fuzstar.backend.forum.mapper.ForumTopicSubscriptionMapper;
+import com.fuzstar.backend.forum.model.ForumPostRevision;
+import com.fuzstar.backend.forum.model.ForumTopicSubscription;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +37,12 @@ public class ForumEnhancedService {
     private final ForumThreadSubscriptionMapper subscriptionMapper;
     private final DynamicConfigService configService;
     private final StringRedisTemplate redisTemplate;
+    @Autowired(required = false)
+    private ForumPostRevisionMapper legacyRevisionMapper;
+    @Autowired(required = false)
+    private ForumTopicMapper forumTopicMapper;
+    @Autowired(required = false)
+    private ForumTopicSubscriptionMapper legacyTopicSubMapper;
 
     public ForumEnhancedService(ForumPostDraftMapper draftMapper,
                                 ForumPostEditRevisionMapper revisionMapper,
@@ -87,7 +99,8 @@ public class ForumEnhancedService {
     public List<ForumPostDraft> listMyDrafts(Long userId) {
         return draftMapper.selectList(new LambdaQueryWrapper<ForumPostDraft>()
                 .eq(ForumPostDraft::getUserId, userId)
-                .orderByDesc(ForumPostDraft::getUpdatedAt));
+                .orderByDesc(ForumPostDraft::getUpdatedAt)
+                .last("LIMIT 100"));
     }
 
     @Transactional
@@ -111,6 +124,16 @@ public class ForumEnhancedService {
         }
         redisTemplate.opsForValue().set(key, String.valueOf(userId), Duration.ofSeconds(ttlSeconds));
         return Map.of("postId", postId, "lockedBy", userId, "ttlSeconds", ttlSeconds);
+    }
+
+    public void assertNotLockedByOther(Long postId, Long userId) {
+        if (postId == null || userId == null) {
+            return;
+        }
+        String current = redisTemplate.opsForValue().get(EDIT_LOCK_PREFIX + postId);
+        if (current != null && !current.equals(String.valueOf(userId))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Post is currently locked for editing by another user");
+        }
     }
 
     public void releaseEditLock(Long postId, Long userId, boolean isAdmin) {
@@ -149,9 +172,31 @@ public class ForumEnhancedService {
     }
 
     public List<ForumPostEditRevision> listRevisions(Long postId) {
-        return revisionMapper.selectList(new LambdaQueryWrapper<ForumPostEditRevision>()
+        List<ForumPostEditRevision> v2 = revisionMapper.selectList(new LambdaQueryWrapper<ForumPostEditRevision>()
                 .eq(ForumPostEditRevision::getPostId, postId)
-                .orderByDesc(ForumPostEditRevision::getVersionNo));
+                .orderByDesc(ForumPostEditRevision::getVersionNo)
+                .last("LIMIT 100"));
+        if ((v2 == null || v2.isEmpty()) && legacyRevisionMapper != null) {
+            List<ForumPostRevision> v1 = legacyRevisionMapper.selectList(new LambdaQueryWrapper<ForumPostRevision>()
+                    .eq(ForumPostRevision::getPostId, postId)
+                    .orderByDesc(ForumPostRevision::getRevisionNumber)
+                    .last("LIMIT 100"));
+            if (v1 != null && !v1.isEmpty()) {
+                return v1.stream().map(r -> {
+                    ForumPostEditRevision mapped = new ForumPostEditRevision();
+                    mapped.setId(r.getId());
+                    mapped.setPostId(r.getPostId());
+                    mapped.setEditorId(r.getEditorUserId());
+                    mapped.setVersionNo(r.getRevisionNumber());
+                    mapped.setTitle("");
+                    mapped.setContentHtml(r.getNewContentMd() == null ? "" : r.getNewContentMd());
+                    mapped.setDiffSummary(r.getEditReason() == null ? "" : r.getEditReason());
+                    mapped.setCreatedAt(r.getCreatedAt());
+                    return mapped;
+                }).toList();
+            }
+        }
+        return v2 == null ? List.of() : v2;
     }
 
     @Transactional
@@ -168,15 +213,16 @@ public class ForumEnhancedService {
             sub.setNotifyMode(mode);
             sub.setUpdatedAt(now);
             subscriptionMapper.updateById(sub);
-            return sub;
+        } else {
+            sub = new ForumThreadSubscription();
+            sub.setThreadId(threadId);
+            sub.setUserId(userId);
+            sub.setNotifyMode(mode);
+            sub.setCreatedAt(now);
+            sub.setUpdatedAt(now);
+            subscriptionMapper.insert(sub);
         }
-        sub = new ForumThreadSubscription();
-        sub.setThreadId(threadId);
-        sub.setUserId(userId);
-        sub.setNotifyMode(mode);
-        sub.setCreatedAt(now);
-        sub.setUpdatedAt(now);
-        subscriptionMapper.insert(sub);
+        syncLegacyTopicSubscription(userId, threadId, mode, now);
         return sub;
     }
 
@@ -185,11 +231,37 @@ public class ForumEnhancedService {
         subscriptionMapper.delete(new LambdaQueryWrapper<ForumThreadSubscription>()
                 .eq(ForumThreadSubscription::getThreadId, threadId)
                 .eq(ForumThreadSubscription::getUserId, userId));
+        if (legacyTopicSubMapper != null) {
+            legacyTopicSubMapper.delete(new LambdaQueryWrapper<ForumTopicSubscription>()
+                    .eq(ForumTopicSubscription::getTopicId, threadId)
+                    .eq(ForumTopicSubscription::getUserId, userId));
+        }
     }
 
     public List<ForumThreadSubscription> listMySubscriptions(Long userId) {
         return subscriptionMapper.selectList(new LambdaQueryWrapper<ForumThreadSubscription>()
                 .eq(ForumThreadSubscription::getUserId, userId)
-                .orderByDesc(ForumThreadSubscription::getUpdatedAt));
+                .orderByDesc(ForumThreadSubscription::getUpdatedAt)
+                .last("LIMIT 200"));
+    }
+
+    private void syncLegacyTopicSubscription(Long userId, Long threadId, String v2Mode, OffsetDateTime now) {
+        if (legacyTopicSubMapper == null || forumTopicMapper == null || forumTopicMapper.selectById(threadId) == null) {
+            return;
+        }
+        String level = switch (v2Mode) {
+            case "ALL" -> "WATCHING";
+            case "MENTIONS" -> "TRACKING";
+            default -> "MUTED";
+        };
+        legacyTopicSubMapper.delete(new LambdaQueryWrapper<ForumTopicSubscription>()
+                .eq(ForumTopicSubscription::getTopicId, threadId)
+                .eq(ForumTopicSubscription::getUserId, userId));
+        ForumTopicSubscription legacy = new ForumTopicSubscription();
+        legacy.setTopicId(threadId);
+        legacy.setUserId(userId);
+        legacy.setLevel(level);
+        legacy.setUpdatedAt(now);
+        legacyTopicSubMapper.insert(legacy);
     }
 }

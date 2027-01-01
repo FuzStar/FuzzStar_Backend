@@ -30,10 +30,11 @@ public class DmController {
     @PostMapping("/leads")
     @RequireFeature(configKey = "feature.dm.enabled", penaltyFeature = "DM", blockWhenMuted = true)
     @RateLimit(configKey = "ratelimit.dm_per_minute")
-    @Operation(summary = "Send a single plain-text icebreaker to a non-mutual user")
+    @Operation(summary = "Send a single plain-text icebreaker (optionally carrying a whitelisted internal card) to a non-mutual user")
     public ApiResponse<DmViews.ConversationView> sendLead(@Valid @RequestBody SendLeadRequest req,
                                                           @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(service.sendLead(principal.userId(), req.targetUserId(), req.body()));
+        return ApiResponse.ok(service.sendLead(principal.userId(), req.targetUserId(), req.body(),
+                req.cardType(), req.cardRefId()));
     }
 
     @GetMapping("/conversations")
@@ -65,7 +66,8 @@ public class DmController {
             @PathVariable Long conversationId,
             @Valid @RequestBody SendMessageRequest req,
             @AuthenticationPrincipal AuthPrincipal principal) {
-        return ApiResponse.ok(service.sendMessage(principal.userId(), conversationId, req.body()));
+        return ApiResponse.ok(service.sendMessage(principal.userId(), conversationId, req.body(),
+                req.cardType(), req.cardRefId()));
     }
 
     @PostMapping("/conversations/{conversationId}/read")
@@ -110,10 +112,21 @@ public class DmController {
         return ApiResponse.ok();
     }
 
-    public record SendLeadRequest(@NotNull Long targetUserId, @NotBlank @Size(max = 4000) String body) {
+    public record SendLeadRequest(@NotNull Long targetUserId,
+                                  @NotBlank @Size(max = 4000) String body,
+                                  @Size(max = 48) String cardType,
+                                  Long cardRefId) {
+        public SendLeadRequest(Long targetUserId, String body) {
+            this(targetUserId, body, null, null);
+        }
     }
 
-    public record SendMessageRequest(@NotBlank @Size(max = 4000) String body) {
+    public record SendMessageRequest(@NotBlank @Size(max = 4000) String body,
+                                     @Size(max = 48) String cardType,
+                                     Long cardRefId) {
+        public SendMessageRequest(String body) {
+            this(body, null, null);
+        }
     }
 
     public record ReportMessageRequest(@NotBlank @Size(max = 64) String reason,

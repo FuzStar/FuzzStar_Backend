@@ -43,4 +43,19 @@ public class ElasticsearchSearchGateway implements SearchEngineGateway {
         log.warn("Elasticsearch client not wired; falling back to POSTGRES for convention query={}", query);
         return postgresFallback != null ? postgresFallback.searchConventions(query, city, limit) : List.of();
     }
+
+    @Override
+    public List<Fursona> searchFursonas(List<String> expandedTerms, String species, int limit) {
+        return postgresFallback != null ? postgresFallback.searchFursonas(expandedTerms, species, limit) : List.of();
+    }
+
+    @Override
+    public List<Artwork> searchArtworks(List<String> expandedTerms, String kind, int limit) {
+        return postgresFallback != null ? postgresFallback.searchArtworks(expandedTerms, kind, limit) : List.of();
+    }
+
+    @Override
+    public List<Convention> searchConventions(List<String> expandedTerms, String city, int limit) {
+        return postgresFallback != null ? postgresFallback.searchConventions(expandedTerms, city, limit) : List.of();
+    }
 }
