@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
-import com.fuzstar.backend.gallery.coauthor.mapper.ArtworkCoauthorMapper;
+import com.fuzstar.backend.gallery.coauthor.mapper.ArtworkCollabCreditMapper;
 import com.fuzstar.backend.gallery.coauthor.model.ArtworkCoauthor;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
 import com.fuzstar.backend.gallery.model.Artwork;
@@ -19,12 +19,12 @@ import java.util.Locale;
 @Service
 public class ArtworkCoauthorService {
 
-    private final ArtworkCoauthorMapper coauthorMapper;
+    private final ArtworkCollabCreditMapper coauthorMapper;
     private final ArtworkMapper artworkMapper;
     private final UserMapper userMapper;
     private final DynamicConfigService configService;
 
-    public ArtworkCoauthorService(ArtworkCoauthorMapper coauthorMapper,
+    public ArtworkCoauthorService(ArtworkCollabCreditMapper coauthorMapper,
                                   ArtworkMapper artworkMapper,
                                   UserMapper userMapper,
                                   DynamicConfigService configService) {

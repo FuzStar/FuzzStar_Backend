@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS fursona_ownership_transfers (
 CREATE INDEX IF NOT EXISTS idx_fursona_transfers_fursona ON fursona_ownership_transfers (fursona_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fursona_transfers_to_user ON fursona_ownership_transfers (to_user_id, status);
 
-CREATE TABLE IF NOT EXISTS artwork_coauthors (
+CREATE TABLE IF NOT EXISTS artwork_collab_credits (
     id BIGINT PRIMARY KEY,
     artwork_id BIGINT NOT NULL REFERENCES artworks(id) ON DELETE CASCADE,
     author_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -53,5 +53,5 @@ CREATE TABLE IF NOT EXISTS artwork_coauthors (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (artwork_id, coauthor_user_id)
 );
-CREATE INDEX IF NOT EXISTS idx_artwork_coauthors_artwork ON artwork_coauthors (artwork_id, status);
-CREATE INDEX IF NOT EXISTS idx_artwork_coauthors_user ON artwork_coauthors (coauthor_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_artwork_collab_credits_artwork ON artwork_collab_credits (artwork_id, status);
+CREATE INDEX IF NOT EXISTS idx_artwork_collab_credits_user ON artwork_collab_credits (coauthor_user_id, status);

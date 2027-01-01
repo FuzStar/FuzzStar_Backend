@@ -15,7 +15,7 @@ import com.fuzstar.backend.fursona.model.Fursona;
 import com.fuzstar.backend.fursona.transfer.mapper.FursonaOwnershipTransferMapper;
 import com.fuzstar.backend.fursona.transfer.model.FursonaOwnershipTransfer;
 import com.fuzstar.backend.fursona.transfer.service.FursonaTransferService;
-import com.fuzstar.backend.gallery.coauthor.mapper.ArtworkCoauthorMapper;
+import com.fuzstar.backend.gallery.coauthor.mapper.ArtworkCollabCreditMapper;
 import com.fuzstar.backend.gallery.coauthor.model.ArtworkCoauthor;
 import com.fuzstar.backend.gallery.coauthor.service.ArtworkCoauthorService;
 import com.fuzstar.backend.gallery.mapper.ArtworkMapper;
@@ -116,7 +116,7 @@ class P2BigTechSuiteUnitTest {
 
     @Test
     void artworkCoauthorShouldEnforcePrimaryAuthorInviteAndRecipientRespond() {
-        ArtworkCoauthorMapper coauthorMapper = mock(ArtworkCoauthorMapper.class);
+        ArtworkCollabCreditMapper coauthorMapper = mock(ArtworkCollabCreditMapper.class);
         ArtworkMapper artworkMapper = mock(ArtworkMapper.class);
         UserMapper userMapper = mock(UserMapper.class);
         DynamicConfigService cfg = mock(DynamicConfigService.class);

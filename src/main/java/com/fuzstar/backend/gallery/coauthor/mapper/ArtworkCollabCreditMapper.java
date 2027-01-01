@@ -5,5 +5,5 @@ import com.fuzstar.backend.gallery.coauthor.model.ArtworkCoauthor;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
-public interface ArtworkCoauthorMapper extends BaseMapper<ArtworkCoauthor> {
+public interface ArtworkCollabCreditMapper extends BaseMapper<ArtworkCoauthor> {
 }

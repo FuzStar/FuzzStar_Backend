@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 
 import java.time.OffsetDateTime;
 
-@TableName("artwork_coauthors")
+@TableName("artwork_collab_credits")
 public class ArtworkCoauthor {
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;

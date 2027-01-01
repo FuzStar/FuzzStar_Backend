@@ -34,7 +34,7 @@ public class CreatorInsightsService {
                 "SELECT COUNT(*) FROM creator_status_subscriptions WHERE creator_id = ?",
                 Long.class, userId);
         Long coauthorCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM artwork_coauthors WHERE coauthor_user_id = ? AND status = 'ACCEPTED'",
+                "SELECT COUNT(*) FROM artwork_collab_credits WHERE coauthor_user_id = ? AND status = 'ACCEPTED'",
                 Long.class, userId);
 
         Map<String, Object> out = new LinkedHashMap<>();
