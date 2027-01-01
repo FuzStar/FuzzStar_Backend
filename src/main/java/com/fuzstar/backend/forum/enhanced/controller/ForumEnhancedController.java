@@ -3,7 +3,7 @@ package com.fuzstar.backend.forum.enhanced.controller;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.forum.enhanced.model.ForumPostDraft;
-import com.fuzstar.backend.forum.enhanced.model.ForumPostRevision;
+import com.fuzstar.backend.forum.enhanced.model.ForumPostEditRevision;
 import com.fuzstar.backend.forum.enhanced.model.ForumThreadSubscription;
 import com.fuzstar.backend.forum.enhanced.service.ForumEnhancedService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
@@ -70,7 +70,7 @@ public class ForumEnhancedController {
 
     @GetMapping("/posts/{postId}/revisions")
     @Operation(summary = "List revision history for a forum post")
-    public ApiResponse<List<ForumPostRevision>> listRevisions(@PathVariable Long postId) {
+    public ApiResponse<List<ForumPostEditRevision>> listRevisions(@PathVariable Long postId) {
         return ApiResponse.ok(service.listRevisions(postId));
     }
 

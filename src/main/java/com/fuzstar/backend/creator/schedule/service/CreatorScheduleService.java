@@ -5,10 +5,10 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.creator.schedule.mapper.CreatorCommissionProfileMapper;
-import com.fuzstar.backend.creator.schedule.mapper.CreatorQueueSlotMapper;
+import com.fuzstar.backend.creator.schedule.mapper.CreatorScheduleSlotMapper;
 import com.fuzstar.backend.creator.schedule.mapper.CreatorStatusSubscriptionMapper;
 import com.fuzstar.backend.creator.schedule.model.CreatorCommissionProfile;
-import com.fuzstar.backend.creator.schedule.model.CreatorQueueSlot;
+import com.fuzstar.backend.creator.schedule.model.CreatorScheduleSlot;
 import com.fuzstar.backend.creator.schedule.model.CreatorStatusSubscription;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,13 +30,13 @@ public class CreatorScheduleService {
     private static final Set<String> VALID_STAGES = Set.of("QUEUED", "DESIGN", "WIP", "REVIEW", "COMPLETED", "CANCELLED");
 
     private final CreatorCommissionProfileMapper profileMapper;
-    private final CreatorQueueSlotMapper slotMapper;
+    private final CreatorScheduleSlotMapper slotMapper;
     private final CreatorStatusSubscriptionMapper subMapper;
     private final DynamicConfigService configService;
     private final JsonMapper jsonMapper;
 
     public CreatorScheduleService(CreatorCommissionProfileMapper profileMapper,
-                                  CreatorQueueSlotMapper slotMapper,
+                                  CreatorScheduleSlotMapper slotMapper,
                                   CreatorStatusSubscriptionMapper subMapper,
                                   DynamicConfigService configService,
                                   JsonMapper jsonMapper) {
@@ -115,13 +115,13 @@ public class CreatorScheduleService {
     public Map<String, Object> getBoard(Long creatorId, boolean includePrivate) {
         requireEnabled();
         CreatorCommissionProfile profile = profileMapper.selectById(creatorId);
-        LambdaQueryWrapper<CreatorQueueSlot> wrapper = new LambdaQueryWrapper<CreatorQueueSlot>()
-                .eq(CreatorQueueSlot::getCreatorId, creatorId)
-                .orderByAsc(CreatorQueueSlot::getSortOrder);
+        LambdaQueryWrapper<CreatorScheduleSlot> wrapper = new LambdaQueryWrapper<CreatorScheduleSlot>()
+                .eq(CreatorScheduleSlot::getCreatorId, creatorId)
+                .orderByAsc(CreatorScheduleSlot::getSortOrder);
         if (!includePrivate) {
-            wrapper.eq(CreatorQueueSlot::getIsPublic, true);
+            wrapper.eq(CreatorScheduleSlot::getIsPublic, true);
         }
-        List<CreatorQueueSlot> slots = slotMapper.selectList(wrapper);
+        List<CreatorScheduleSlot> slots = slotMapper.selectList(wrapper);
         Long subscriberCount = subMapper.selectCount(new LambdaQueryWrapper<CreatorStatusSubscription>()
                 .eq(CreatorStatusSubscription::getCreatorId, creatorId));
         return Map.of(
@@ -133,13 +133,13 @@ public class CreatorScheduleService {
     }
 
     @Transactional
-    public CreatorQueueSlot addSlot(Long creatorId, String slotLabel, String stage,
+    public CreatorScheduleSlot addSlot(Long creatorId, String slotLabel, String stage,
                                     Integer progressPercent, String estimatedMonth,
                                     Boolean isPublic, Integer sortOrder) {
         requireEnabled();
         int maxSlots = Math.max(1, configService.getInt("creator_schedule.max_queue_slots", 50));
-        Long count = slotMapper.selectCount(new LambdaQueryWrapper<CreatorQueueSlot>()
-                .eq(CreatorQueueSlot::getCreatorId, creatorId));
+        Long count = slotMapper.selectCount(new LambdaQueryWrapper<CreatorScheduleSlot>()
+                .eq(CreatorScheduleSlot::getCreatorId, creatorId));
         if (count != null && count >= maxSlots) {
             throw new BusinessException(ErrorCode.CONFLICT, "Queue slot limit reached: " + maxSlots);
         }
@@ -149,7 +149,7 @@ public class CreatorScheduleService {
         }
         int pct = progressPercent == null ? 0 : Math.max(0, Math.min(100, progressPercent));
         OffsetDateTime now = OffsetDateTime.now();
-        CreatorQueueSlot slot = new CreatorQueueSlot();
+        CreatorScheduleSlot slot = new CreatorScheduleSlot();
         slot.setCreatorId(creatorId);
         slot.setSlotLabel(slotLabel.trim());
         slot.setStage(normalizedStage);
@@ -164,9 +164,9 @@ public class CreatorScheduleService {
     }
 
     @Transactional
-    public CreatorQueueSlot updateSlot(Long creatorId, Long slotId, String stage, Integer progressPercent, Boolean isPublic) {
+    public CreatorScheduleSlot updateSlot(Long creatorId, Long slotId, String stage, Integer progressPercent, Boolean isPublic) {
         requireEnabled();
-        CreatorQueueSlot slot = slotMapper.selectById(slotId);
+        CreatorScheduleSlot slot = slotMapper.selectById(slotId);
         if (slot == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Queue slot not found");
         }
@@ -194,7 +194,7 @@ public class CreatorScheduleService {
     @Transactional
     public void deleteSlot(Long creatorId, Long slotId) {
         requireEnabled();
-        CreatorQueueSlot slot = slotMapper.selectById(slotId);
+        CreatorScheduleSlot slot = slotMapper.selectById(slotId);
         if (slot == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Queue slot not found");
         }

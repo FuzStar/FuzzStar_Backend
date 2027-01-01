@@ -6,8 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableName;
 
 import java.time.OffsetDateTime;
 
-@TableName("creator_queue_slots")
-public class CreatorQueueSlot {
+@TableName("creator_schedule_slots")
+public class CreatorScheduleSlot {
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
     private Long creatorId;

@@ -6,8 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableName;
 
 import java.time.OffsetDateTime;
 
-@TableName("forum_post_revisions")
-public class ForumPostRevision {
+@TableName("forum_post_edit_revisions")
+public class ForumPostEditRevision {
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
     private Long postId;

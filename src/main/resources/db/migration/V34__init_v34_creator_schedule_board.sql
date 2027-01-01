@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS creator_commission_profiles (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS creator_queue_slots (
+CREATE TABLE IF NOT EXISTS creator_schedule_slots (
     id BIGINT PRIMARY KEY,
     creator_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     slot_label VARCHAR(120) NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS creator_queue_slots (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_creator_queue_slots_creator ON creator_queue_slots (creator_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_creator_schedule_slots_creator ON creator_schedule_slots (creator_id, sort_order ASC);
 
 CREATE TABLE IF NOT EXISTS creator_status_subscriptions (
     id BIGINT PRIMARY KEY,

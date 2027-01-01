@@ -5,10 +5,10 @@ import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.forum.enhanced.mapper.ForumPostDraftMapper;
-import com.fuzstar.backend.forum.enhanced.mapper.ForumPostRevisionMapper;
+import com.fuzstar.backend.forum.enhanced.mapper.ForumPostEditRevisionMapper;
 import com.fuzstar.backend.forum.enhanced.mapper.ForumThreadSubscriptionMapper;
 import com.fuzstar.backend.forum.enhanced.model.ForumPostDraft;
-import com.fuzstar.backend.forum.enhanced.model.ForumPostRevision;
+import com.fuzstar.backend.forum.enhanced.model.ForumPostEditRevision;
 import com.fuzstar.backend.forum.enhanced.model.ForumThreadSubscription;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -27,13 +27,13 @@ public class ForumEnhancedService {
     private static final Set<String> VALID_NOTIFY_MODES = Set.of("ALL", "MENTIONS", "MUTED");
 
     private final ForumPostDraftMapper draftMapper;
-    private final ForumPostRevisionMapper revisionMapper;
+    private final ForumPostEditRevisionMapper revisionMapper;
     private final ForumThreadSubscriptionMapper subscriptionMapper;
     private final DynamicConfigService configService;
     private final StringRedisTemplate redisTemplate;
 
     public ForumEnhancedService(ForumPostDraftMapper draftMapper,
-                                ForumPostRevisionMapper revisionMapper,
+                                ForumPostEditRevisionMapper revisionMapper,
                                 ForumThreadSubscriptionMapper subscriptionMapper,
                                 DynamicConfigService configService,
                                 StringRedisTemplate redisTemplate) {
@@ -126,10 +126,10 @@ public class ForumEnhancedService {
     }
 
     @Transactional
-    public ForumPostRevision recordRevision(Long postId, Long editorId, String title, String contentHtml, String diffSummary) {
-        List<ForumPostRevision> existing = listRevisions(postId);
+    public ForumPostEditRevision recordRevision(Long postId, Long editorId, String title, String contentHtml, String diffSummary) {
+        List<ForumPostEditRevision> existing = listRevisions(postId);
         int nextVersion = existing.isEmpty() ? 1 : existing.get(0).getVersionNo() + 1;
-        ForumPostRevision rev = new ForumPostRevision();
+        ForumPostEditRevision rev = new ForumPostEditRevision();
         rev.setPostId(postId);
         rev.setEditorId(editorId);
         rev.setVersionNo(nextVersion);
@@ -148,10 +148,10 @@ public class ForumEnhancedService {
         return rev;
     }
 
-    public List<ForumPostRevision> listRevisions(Long postId) {
-        return revisionMapper.selectList(new LambdaQueryWrapper<ForumPostRevision>()
-                .eq(ForumPostRevision::getPostId, postId)
-                .orderByDesc(ForumPostRevision::getVersionNo));
+    public List<ForumPostEditRevision> listRevisions(Long postId) {
+        return revisionMapper.selectList(new LambdaQueryWrapper<ForumPostEditRevision>()
+                .eq(ForumPostEditRevision::getPostId, postId)
+                .orderByDesc(ForumPostEditRevision::getVersionNo));
     }
 
     @Transactional

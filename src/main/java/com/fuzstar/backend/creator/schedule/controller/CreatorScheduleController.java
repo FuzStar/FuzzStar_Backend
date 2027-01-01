@@ -3,7 +3,7 @@ package com.fuzstar.backend.creator.schedule.controller;
 import com.fuzstar.backend.common.api.ApiResponse;
 import com.fuzstar.backend.common.ratelimit.RateLimit;
 import com.fuzstar.backend.creator.schedule.model.CreatorCommissionProfile;
-import com.fuzstar.backend.creator.schedule.model.CreatorQueueSlot;
+import com.fuzstar.backend.creator.schedule.model.CreatorScheduleSlot;
 import com.fuzstar.backend.creator.schedule.service.CreatorScheduleService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,7 +49,7 @@ public class CreatorScheduleController {
     @PostMapping("/me/slots")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Add a queue slot to my schedule board")
-    public ApiResponse<CreatorQueueSlot> addSlot(@AuthenticationPrincipal AuthPrincipal principal,
+    public ApiResponse<CreatorScheduleSlot> addSlot(@AuthenticationPrincipal AuthPrincipal principal,
                                                  @Valid @RequestBody SlotRequest req) {
         return ApiResponse.ok(service.addSlot(principal.userId(), req.slotLabel(), req.stage(),
                 req.progressPercent(), req.estimatedMonth(), req.isPublic(), req.sortOrder()));
@@ -58,7 +58,7 @@ public class CreatorScheduleController {
     @PatchMapping("/me/slots/{slotId}")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Update a queue slot stage or progress")
-    public ApiResponse<CreatorQueueSlot> updateSlot(@AuthenticationPrincipal AuthPrincipal principal,
+    public ApiResponse<CreatorScheduleSlot> updateSlot(@AuthenticationPrincipal AuthPrincipal principal,
                                                     @PathVariable Long slotId,
                                                     @Valid @RequestBody UpdateSlotRequest req) {
         return ApiResponse.ok(service.updateSlot(principal.userId(), slotId, req.stage(), req.progressPercent(), req.isPublic()));
