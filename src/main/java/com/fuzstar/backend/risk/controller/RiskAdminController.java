@@ -8,9 +8,12 @@ import com.fuzstar.backend.risk.service.RiskEngineService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @RestController
@@ -33,8 +36,10 @@ public class RiskAdminController {
 
     @PostMapping("/rules")
     @Operation(summary = "Create or update a risk rule")
-    public ApiResponse<RiskRule> saveRule(@Valid @RequestBody RiskRule rule) {
-        return ApiResponse.ok(service.saveRule(rule));
+    public ApiResponse<RiskRule> saveRule(@Valid @RequestBody SaveRiskRuleRequest req) {
+        return ApiResponse.ok(service.saveRule(req.id(), req.ruleCode(), req.scene(),
+                req.conditionExprJson(), req.scoreDelta(), req.actionHint(),
+                req.priority(), req.enabled(), req.description()));
     }
 
     @GetMapping("/events")
@@ -45,7 +50,28 @@ public class RiskAdminController {
 
     @PostMapping("/entities")
     @Operation(summary = "Add an entry to risk white/black/gray entity list")
-    public ApiResponse<RiskEntityList> addEntity(@Valid @RequestBody RiskEntityList entity) {
-        return ApiResponse.ok(service.addEntity(entity));
+    public ApiResponse<RiskEntityList> addEntity(@Valid @RequestBody AddRiskEntityRequest req) {
+        return ApiResponse.ok(service.addEntity(req.listType(), req.entityType(),
+                req.entityValue(), req.reason(), req.expiresAt()));
     }
+
+    public record SaveRiskRuleRequest(
+            Long id,
+            @NotBlank @Size(max = 80) String ruleCode,
+            @Size(max = 48) String scene,
+            @Size(max = 2000) String conditionExprJson,
+            Integer scoreDelta,
+            @Size(max = 24) String actionHint,
+            Integer priority,
+            Boolean enabled,
+            @Size(max = 500) String description
+    ) {}
+
+    public record AddRiskEntityRequest(
+            @NotBlank @Size(max = 16) String listType,
+            @NotBlank @Size(max = 24) String entityType,
+            @NotBlank @Size(max = 255) String entityValue,
+            @Size(max = 500) String reason,
+            OffsetDateTime expiresAt
+    ) {}
 }

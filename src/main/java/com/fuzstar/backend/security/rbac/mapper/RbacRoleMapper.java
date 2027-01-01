@@ -16,6 +16,11 @@ public interface RbacRoleMapper extends BaseMapper<RbacRole> {
     @Select("SELECT perm_key FROM rbac_role_permissions WHERE role_id = #{roleId} ORDER BY perm_key")
     List<String> findPermissionKeysByRoleId(@Param("roleId") Long roleId);
 
+    @Select("SELECT role_id AS roleId, perm_key AS permKey FROM rbac_role_permissions ORDER BY role_id, perm_key")
+    List<RolePermRow> findAllRolePermissions();
+
+    record RolePermRow(Long roleId, String permKey) {}
+
     @Delete("DELETE FROM rbac_role_permissions WHERE role_id = #{roleId}")
     int deleteRolePermissions(@Param("roleId") Long roleId);
 

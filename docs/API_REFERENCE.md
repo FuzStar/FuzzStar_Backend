@@ -10,7 +10,7 @@
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
 - **控制器总数**：`80`
-- **业务端点总数**：`477`
+- **业务端点总数**：`479`
 - **模块分组数（`@Tag`）**：`79`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
@@ -141,7 +141,7 @@
 | [Ecosystem - Clubs & Free Art Exchange](#ecosystem---clubs-free-art-exchange) | 1 | 8 | `/api/v1/ecosystem/clubs` |
 | [Ecosystem - Palettes, Fursuit Care & Convention Checklists](#ecosystem---palettes-fursuit-care-convention-checklists) | 1 | 9 | `/api/v1/ecosystem/culture` |
 | [Ecosystem - Provenance & i18n Translations](#ecosystem---provenance-i18n-translations) | 1 | 4 | `/api/v1/ecosystem/provenance`, `/api/v1/ecosystem/i18n` |
-| [eKYC Strong Identity Verification (Tencent Cloud)](#ekyc-strong-identity-verification-tencent-cloud) | 1 | 3 | `/api/v1/kyc/capabilities`, `/api/v1/kyc/me` |
+| [eKYC Strong Identity Verification (Tencent Cloud)](#ekyc-strong-identity-verification-tencent-cloud) | 1 | 4 | `/api/v1/kyc/capabilities`, `/api/v1/kyc/me` |
 | [Engagement - Fursona & Fursuit Culture](#engagement---fursona-fursuit-culture) | 1 | 12 | `/api/v1/engagement/culture` |
 | [Engagement - Guestbook, Collections, Social Cards & CW](#engagement---guestbook-collections-social-cards-cw) | 1 | 13 | `/api/v1/engagement/curation` |
 | [Engagement - Polls, Photo Spots, Meetups & Reactions](#engagement---polls-photo-spots-meetups-reactions) | 1 | 9 | `/api/v1/engagement/interactions` |
@@ -160,7 +160,7 @@
 | [Muted Tags & Keywords](#muted-tags-keywords) | 1 | 3 | `/api/v1/users/me` |
 | [Notifications](#notifications) | 1 | 5 | `/api/v1/notifications/stream`, `/api/v1/notifications` |
 | [OAuth 2.1 / OIDC Client Admin](#oauth-21-oidc-client-admin) | 1 | 2 | `/api/v1/admin/oidc` |
-| [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 10 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
+| [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 12 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
 | [Open Platform Public API (X-API-Key)](#open-platform-public-api-x-api-key) | 1 | 4 | `/api/open/v1/health`, `/api/open/v1/artworks` |
 | [Ops & Security Alert Webhooks](#ops-security-alert-webhooks) | 1 | 3 | `/api/v1/admin/webhooks` |
 | [Passkey / WebAuthn (FIDO2)](#passkey-webauthn-fido2) | 1 | 6 | `/api/v1/auth/passkeys` |
@@ -179,7 +179,7 @@
 | [Share Cards (Aggregated Payload for React Rendering)](#share-cards-aggregated-payload-for-react-rendering) | 1 | 2 | `/api/v1/users/{username}`, `/api/v1/fursonas/{id}` |
 | [Social (Light Public Interactions - Restricted Icebreaker DM)](#social-light-public-interactions---restricted-icebreaker-dm) | 1 | 12 | `/api/v1/social/follows`, `/api/v1/social/artworks` |
 | [Species Taxonomy & Tag Aliases](#species-taxonomy-tag-aliases) | 1 | 5 | `/api/v1/taxonomy/species`, `/api/v1/admin/taxonomy` |
-| [Unified 5-Provider CAPTCHA SPI](#unified-5-provider-captcha-spi) | 1 | 2 | `/api/v1/auth/captcha` |
+| [Unified 5-Provider CAPTCHA SPI](#unified-5-provider-captcha-spi) | 1 | 1 | `/api/v1/auth/captcha` |
 | [User Growth, Levels & Points](#user-growth-levels-points) | 1 | 7 | `/api/v1/growth/me`, `/api/v1/growth/checkin` |
 | [Worlds (Lore Universes)](#worlds-lore-universes) | 1 | 5 | `/api/v1/worlds`, `/api/v1/worlds/{slug}` |
 
@@ -750,7 +750,7 @@
 
 ### eKYC Strong Identity Verification (Tencent Cloud)
 
-#### KycController（3 个端点）
+#### KycController（4 个端点）
 
 > 源码：[KycController.java](../src/main/java/com/fuzstar/backend/compliance/kyc/controller/KycController.java)
 
@@ -759,6 +759,7 @@
 | `GET` | `/api/v1/kyc/capabilities` | 公开 | Get active eKYC provider and whether credentials are configured |
 | `GET` | `/api/v1/kyc/me` | JWT 登录 | Get my anonymized eKYC verification status |
 | `POST` | `/api/v1/kyc/sessions` | JWT 登录 | Create a Tencent Cloud eKYC verification session · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/kyc/sessions/{bizToken}/complete` | JWT 登录 | Fetch and finalize Tencent Cloud GetDetectInfoEnhanced verification result · 限流: `ratelimit.write_per_minute` |
 
 ### Engagement - Fursona & Fursuit Culture
 
@@ -1093,17 +1094,19 @@
 
 ### Open Group Chat (SSE + WebSocket Dual Transport)
 
-#### GroupChatController（10 个端点）
+#### GroupChatController（12 个端点）
 
 > 源码：[GroupChatController.java](../src/main/java/com/fuzstar/backend/chat/controller/GroupChatController.java)
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/chat/capabilities` | 公开 | Get configured group chat transport mode and policy |
-| `GET` | `/api/v1/chat/rooms` | JWT 登录 | List active group chat rooms |
+| `GET` | `/api/v1/chat/rooms` | JWT 登录 | List active public group chat rooms |
 | `POST` | `/api/v1/chat/rooms` | JWT 登录 | Create a group chat room · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/chat/rooms/{roomId}/join` | JWT 登录 | Join a group chat room · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/chat/rooms/{roomId}/invite` | JWT 登录 | Invite a member into a private or managed group chat room · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/chat/rooms/{roomId}/leave` | JWT 登录 | Leave a group chat room |
+| `POST` | `/api/v1/chat/rooms/{roomId}/ws-ticket` | JWT 登录 | Issue a single-use 30s WebSocket handshake ticket for this room · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | List recent messages in a group chat room |
 | `POST` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | Send a message to a group chat room · 限流: `ratelimit.write_per_minute` |
 | `DELETE` | `/api/v1/chat/rooms/{roomId}/messages/{messageId}` | JWT 登录 | Recall a message in a group chat room |
@@ -1341,14 +1344,13 @@
 
 ### Unified 5-Provider CAPTCHA SPI
 
-#### CaptchaController（2 个端点）
+#### CaptchaController（1 个端点）
 
 > 源码：[CaptchaController.java](../src/main/java/com/fuzstar/backend/security/captcha/CaptchaController.java)
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/auth/captcha/capabilities` | 公开 | Get active captcha provider, public key, and scene trigger modes |
-| `POST` | `/api/v1/auth/captcha/verify` | 公开 | Verify a captcha token/ticket against the active provider |
 
 ### User Growth, Levels & Points
 

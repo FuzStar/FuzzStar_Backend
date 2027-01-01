@@ -35,7 +35,7 @@ public class RabbitMqMessageQueueGateway implements MessageQueueGateway {
         if (!isConfigured()) {
             throw new IllegalStateException("RabbitMQ adapter is not configured (mq.rabbitmq.uri)");
         }
-        log.info("[RABBITMQ-RESERVED] exchange={} routingKey={} bytes={}", topic, routingKey,
-                payloadJson == null ? 0 : payloadJson.length());
+        log.error("[RABBITMQ-UNWIRED] Refusing silent drop for exchange={} routingKey={}", topic, routingKey);
+        throw new UnsupportedOperationException("RabbitMQ client driver is not wired; refusing silent message drop");
     }
 }

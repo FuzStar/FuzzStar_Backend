@@ -52,8 +52,10 @@ public class CaptchaService {
         String provider = activeProvider();
         Map<String, Object> cap = new LinkedHashMap<>();
         cap.put("provider", provider);
+        cap.put("configured", isProviderConfigured(provider));
         cap.put("sceneModes", configService.getString("captcha.scene_modes_json", "{}"));
         cap.put("failMode", configService.getString("captcha.fail_mode", "FAIL_OPEN"));
+        cap.put("headers", ListOfHeaders.SUPPORTED);
         switch (provider) {
             case "TENCENT_CAPTCHA" -> cap.put("publicKey", configService.getString("captcha.tencent.app_id", ""));
             case "CLOUDFLARE_TURNSTILE" -> cap.put("publicKey", configService.getString("captcha.turnstile.site_key", ""));
@@ -69,15 +71,37 @@ public class CaptchaService {
         return configService.getString("captcha.provider", "TENCENT_CAPTCHA").trim().toUpperCase(Locale.ROOT);
     }
 
+    public boolean isProviderConfigured(String provider) {
+        if (provider == null) return false;
+        return switch (provider.trim().toUpperCase(Locale.ROOT)) {
+            case "DISABLED" -> false;
+            case "MOCK" -> true;
+            case "TENCENT_CAPTCHA" -> !envOrConfig("TENCENT_CLOUD_SECRET_ID", "captcha.tencent.secret_id").isBlank()
+                    && !envOrConfig("TENCENT_CLOUD_SECRET_KEY", "captcha.tencent.secret_key").isBlank()
+                    && !configService.getString("captcha.tencent.app_id", "").isBlank()
+                    && !envOrConfig("TENCENT_CAPTCHA_APP_SECRET_KEY", "captcha.tencent.app_secret_key").isBlank();
+            case "CLOUDFLARE_TURNSTILE" -> !envOrConfig("CF_TURNSTILE_SECRET_KEY", "captcha.turnstile.secret_key").isBlank();
+            case "GEETEST_V4" -> !configService.getString("captcha.geetest.captcha_id", "").isBlank()
+                    && !envOrConfig("GEETEST_CAPTCHA_KEY", "captcha.geetest.captcha_key").isBlank();
+            case "RECAPTCHA" -> !envOrConfig("RECAPTCHA_SECRET_KEY", "captcha.recaptcha.secret_key").isBlank();
+            case "HCAPTCHA" -> !envOrConfig("HCAPTCHA_SECRET_KEY", "captcha.hcaptcha.secret_key").isBlank();
+            default -> false;
+        };
+    }
+
     public boolean isSceneRequired(String scene, boolean riskTriggered) {
-        if ("DISABLED".equals(activeProvider())) {
+        String provider = activeProvider();
+        if ("DISABLED".equals(provider)) {
             return false;
+        }
+        if (riskTriggered) {
+            return true;
         }
         String raw = configService.getString("captcha.scene_modes_json", "{}");
         try {
             JsonNode modes = jsonMapper.readTree(raw);
             String mode = modes.path(scene == null ? "" : scene.trim().toUpperCase(Locale.ROOT)).asText("DISABLED");
-            return "ALWAYS".equalsIgnoreCase(mode) || ("ON_RISK".equalsIgnoreCase(mode) && riskTriggered);
+            return "ALWAYS".equalsIgnoreCase(mode);
         } catch (Exception e) {
             return false;
         }
@@ -95,9 +119,21 @@ public class CaptchaService {
         if ("DISABLED".equals(provider)) {
             return new CaptchaResult(true, provider, "disabled");
         }
+        // Check provider configuration BEFORE requiring client tokens so FAIL_OPEN works cleanly when unconfigured
+        if (!isProviderConfigured(provider)) {
+            return handleFailure(provider, "not_configured");
+        }
         if ("MOCK".equals(provider)) {
-            boolean ok = payload != null && payload.token() != null && !"fail".equalsIgnoreCase(payload.token());
-            return new CaptchaResult(ok, provider, ok ? "mock_ok" : "mock_rejected");
+            if (payload == null || payload.token() == null || payload.token().isBlank()) {
+                return new CaptchaResult(false, provider, "missing_token");
+            }
+            if ("fail".equalsIgnoreCase(payload.token())) {
+                return new CaptchaResult(false, provider, "mock_rejected");
+            }
+            if (!claimReplaySlot(provider, payload.token())) {
+                return new CaptchaResult(false, provider, "replay_detected");
+            }
+            return new CaptchaResult(true, provider, "mock_ok");
         }
         if (payload == null) {
             return new CaptchaResult(false, provider, "missing_payload");
@@ -106,10 +142,8 @@ public class CaptchaService {
         if (replayToken.isEmpty()) {
             return new CaptchaResult(false, provider, "missing_token");
         }
-        int replayTtl = Math.max(30, configService.getInt("captcha.replay_ttl_seconds", 300));
-        String replayKey = REPLAY_PREFIX + provider + ":" + Tc3Signer.sha256Hex(replayToken);
-        Boolean firstUse = redisTemplate.opsForValue().setIfAbsent(replayKey, "1", Duration.ofSeconds(replayTtl));
-        if (Boolean.FALSE.equals(firstUse)) {
+        String replayKey = replayKey(provider, replayToken);
+        if (!claimReplayKey(replayKey)) {
             return new CaptchaResult(false, provider, "replay_detected");
         }
 
@@ -132,9 +166,25 @@ public class CaptchaService {
                 default -> handleFailure(provider, "unsupported_provider");
             };
         } catch (Exception e) {
+            // Release replay lock on transient upstream network error so user can retry without self-lock
+            redisTemplate.delete(replayKey);
             log.warn("Captcha verification error (provider={}): {}", provider, e.getMessage());
             return handleFailure(provider, "provider_error");
         }
+    }
+
+    private boolean claimReplaySlot(String provider, String rawToken) {
+        return claimReplayKey(replayKey(provider, rawToken));
+    }
+
+    private String replayKey(String provider, String rawToken) {
+        return REPLAY_PREFIX + provider + ":" + Tc3Signer.sha256Hex(rawToken);
+    }
+
+    private boolean claimReplayKey(String replayKey) {
+        int replayTtl = Math.max(30, configService.getInt("captcha.replay_ttl_seconds", 300));
+        Boolean firstUse = redisTemplate.opsForValue().setIfAbsent(replayKey, "1", Duration.ofSeconds(replayTtl));
+        return !Boolean.FALSE.equals(firstUse);
     }
 
     private CaptchaResult verifyTencent(CaptchaPayload p, String clientIp) throws Exception {
@@ -142,9 +192,6 @@ public class CaptchaService {
         String secretKey = envOrConfig("TENCENT_CLOUD_SECRET_KEY", "captcha.tencent.secret_key");
         String appIdStr = configService.getString("captcha.tencent.app_id", "");
         String appSecretKey = envOrConfig("TENCENT_CAPTCHA_APP_SECRET_KEY", "captcha.tencent.app_secret_key");
-        if (secretId.isBlank() || secretKey.isBlank() || appIdStr.isBlank() || appSecretKey.isBlank()) {
-            return handleFailure("TENCENT_CAPTCHA", "not_configured");
-        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("CaptchaType", 9);
         body.put("Ticket", p.ticket());
@@ -168,9 +215,6 @@ public class CaptchaService {
 
     private CaptchaResult verifySiteVerify(String provider, String url, String secret,
                                            String token, String clientIp, boolean checkScore) throws Exception {
-        if (secret.isBlank()) {
-            return handleFailure(provider, "not_configured");
-        }
         String form = String.join("&",
                 "sec" + "ret=" + enc(secret),
                 "response=" + enc(token))
@@ -194,9 +238,6 @@ public class CaptchaService {
     private CaptchaResult verifyGeeTestV4(CaptchaPayload p) throws Exception {
         String captchaId = configService.getString("captcha.geetest.captcha_id", "");
         String captchaKey = envOrConfig("GEETEST_CAPTCHA_KEY", "captcha.geetest.captcha_key");
-        if (captchaId.isBlank() || captchaKey.isBlank()) {
-            return handleFailure("GEETEST_V4", "not_configured");
-        }
         String signToken = HexFormat.of().formatHex(Tc3Signer.hmacSha256(
                 captchaKey.getBytes(StandardCharsets.UTF_8), p.lotNumber()));
         String form = "lot_number=" + enc(p.lotNumber())
@@ -231,7 +272,8 @@ public class CaptchaService {
         if (env != null && !env.isBlank()) {
             return env.trim();
         }
-        return configService.getString(cfgKey, "").trim();
+        String cfg = configService.getString(cfgKey, "");
+        return cfg == null ? "" : cfg.trim();
     }
 
     private static String firstNonBlank(String... values) {
@@ -243,6 +285,13 @@ public class CaptchaService {
 
     private static String enc(String s) {
         return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8);
+    }
+
+    private static final class ListOfHeaders {
+        private static final java.util.List<String> SUPPORTED = java.util.List.of(
+                "X-Captcha-Token", "X-Captcha-Ticket", "X-Captcha-Randstr",
+                "X-GeeTest-Lot-Number", "X-GeeTest-Captcha-Output", "X-GeeTest-Pass-Token", "X-GeeTest-Gen-Time"
+        );
     }
 
     public record CaptchaPayload(String token, String ticket, String randstr,

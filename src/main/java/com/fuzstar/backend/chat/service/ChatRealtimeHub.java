@@ -27,6 +27,7 @@ public class ChatRealtimeHub {
     private final String instanceId = UUID.randomUUID().toString();
     private final ConcurrentHashMap<Long, CopyOnWriteArrayList<SseEmitter>> sseByRoom = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, CopyOnWriteArrayList<Session>> wsByRoom = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, CopyOnWriteArrayList<Session>> wsByUser = new ConcurrentHashMap<>();
     private final DynamicConfigService configService;
     private final JsonMapper jsonMapper;
     @Autowired(required = false)
@@ -51,6 +52,22 @@ public class ChatRealtimeHub {
         return "BOTH".equals(m) || "WS".equals(m);
     }
 
+    public boolean isAllowedOrigin(String origin) {
+        if (origin == null || origin.isBlank()) {
+            return true;
+        }
+        try {
+            List<String> allowed = configService.getCsvList("auth.cors.allowed_origins");
+            if (allowed.isEmpty()) {
+                return false;
+            }
+            String norm = origin.trim();
+            return allowed.stream().anyMatch(a -> a.equalsIgnoreCase(norm));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public SseEmitter subscribeSse(Long roomId, Long userId) {
         if (!supportsSse()) {
             SseEmitter closed = new SseEmitter(0L);
@@ -71,8 +88,17 @@ public class ChatRealtimeHub {
         return emitter;
     }
 
-    public void registerWs(Long roomId, Session session) {
+    public boolean tryRegisterWs(Long roomId, Long userId, Session session) {
+        int maxPerUser = Math.max(1, configService.getInt("chat.ws.max_sessions_per_user", 5));
+        CopyOnWriteArrayList<Session> userSessions = wsByUser.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
+        userSessions.removeIf(s -> !s.isOpen());
+        if (userSessions.size() >= maxPerUser) {
+            return false;
+        }
+        session.getUserProperties().put("boundUserId", userId);
+        userSessions.add(session);
         wsByRoom.computeIfAbsent(roomId, k -> new CopyOnWriteArrayList<>()).add(session);
+        return true;
     }
 
     public void unregisterWs(Long roomId, Session session) {
@@ -81,6 +107,16 @@ public class ChatRealtimeHub {
             list.remove(session);
             if (list.isEmpty()) {
                 wsByRoom.remove(roomId, list);
+            }
+        }
+        Object uidObj = session.getUserProperties().get("boundUserId");
+        if (uidObj instanceof Long uid) {
+            List<Session> userList = wsByUser.get(uid);
+            if (userList != null) {
+                userList.remove(session);
+                if (userList.isEmpty()) {
+                    wsByUser.remove(uid, userList);
+                }
             }
         }
     }

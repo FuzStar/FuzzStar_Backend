@@ -1,6 +1,8 @@
 package com.fuzstar.backend.security.rbac.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.cache.AuthStateCache;
 import com.fuzstar.backend.common.exception.BusinessException;
@@ -18,7 +20,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +38,11 @@ public class RbacService {
     private final AuditLogService auditLogService;
     @Autowired(required = false)
     private AuthStateCache authStateCache;
+
+    private final Cache<Long, Set<String>> userPermCache = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(Duration.ofSeconds(30))
+            .build();
 
     public RbacService(RbacRoleMapper roleMapper,
                        RbacPermissionMapper permissionMapper,
@@ -51,13 +61,28 @@ public class RbacService {
     }
 
     public List<RoleView> listRoles() {
-        return roleMapper.selectList(new LambdaQueryWrapper<RbacRole>()
-                        .orderByDesc(RbacRole::getIsSystem)
-                        .orderByAsc(RbacRole::getRoleKey))
-                .stream()
+        List<RbacRole> roles = roleMapper.selectList(new LambdaQueryWrapper<RbacRole>()
+                .orderByDesc(RbacRole::getIsSystem)
+                .orderByAsc(RbacRole::getRoleKey));
+        if (roles == null || roles.isEmpty()) {
+            return List.of();
+        }
+        List<RbacRoleMapper.RolePermRow> batchRows = roleMapper.findAllRolePermissions();
+        Map<Long, List<String>> permsByRole = null;
+        if (batchRows != null && !batchRows.isEmpty()) {
+            permsByRole = new HashMap<>();
+            for (RbacRoleMapper.RolePermRow row : batchRows) {
+                permsByRole.computeIfAbsent(row.roleId(), k -> new ArrayList<>()).add(row.permKey());
+            }
+        }
+        Map<Long, List<String>> finalPermsByRole = permsByRole;
+        return roles.stream()
                 .map(r -> new RoleView(r.getId(), r.getRoleKey(), r.getDisplayName(), r.getDescription(),
                         Boolean.TRUE.equals(r.getIsSystem()), Boolean.TRUE.equals(r.getEnabled()),
-                        roleMapper.findPermissionKeysByRoleId(r.getId()), r.getCreatedAt(), r.getUpdatedAt()))
+                        finalPermsByRole != null
+                                ? finalPermsByRole.getOrDefault(r.getId(), List.of())
+                                : roleMapper.findPermissionKeysByRoleId(r.getId()),
+                        r.getCreatedAt(), r.getUpdatedAt()))
                 .toList();
     }
 
@@ -106,6 +131,7 @@ public class RbacService {
         }
         role.setUpdatedAt(OffsetDateTime.now());
         roleMapper.updateById(role);
+        userPermCache.invalidateAll();
         if (auditLogService != null) {
             auditLogService.record(actorId, "RBAC_ROLE_UPDATED", "RBAC_ROLE", role.getId(),
                     Map.of("roleKey", role.getRoleKey(), "enabled", Boolean.TRUE.equals(role.getEnabled())));
@@ -123,6 +149,7 @@ public class RbacService {
         }
         role.setUpdatedAt(OffsetDateTime.now());
         roleMapper.updateById(role);
+        userPermCache.invalidateAll();
         if (auditLogService != null) {
             auditLogService.record(actorId, "RBAC_ROLE_PERMISSIONS_UPDATED", "RBAC_ROLE", role.getId(),
                     Map.of("roleKey", role.getRoleKey(), "permissions", List.copyOf(validPerms)));
@@ -137,6 +164,7 @@ public class RbacService {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Built-in system roles cannot be deleted");
         }
         roleMapper.deleteById(roleId);
+        userPermCache.invalidateAll();
         if (auditLogService != null) {
             auditLogService.record(actorId, "RBAC_ROLE_DELETED", "RBAC_ROLE", roleId,
                     Map.of("roleKey", role.getRoleKey()));
@@ -154,6 +182,7 @@ public class RbacService {
             throw new BusinessException(ErrorCode.CONFLICT, "Cannot assign a disabled role");
         }
         roleMapper.assignUserRole(userId, roleId, actorId);
+        userPermCache.invalidate(userId);
         if (authStateCache != null) {
             authStateCache.evictUser(userId);
         }
@@ -168,6 +197,7 @@ public class RbacService {
     public UserRbacView revokeRoleFromUser(Long actorId, Long userId, Long roleId) {
         RbacRole role = requireRole(roleId);
         roleMapper.revokeUserRole(userId, roleId);
+        userPermCache.invalidate(userId);
         if (authStateCache != null) {
             authStateCache.evictUser(userId);
         }
@@ -222,8 +252,11 @@ public class RbacService {
         if ("ADMIN".equalsIgnoreCase(principal.role())) {
             return true;
         }
-        User user = userMapper.selectById(principal.userId());
-        return getEffectivePermissions(user).contains(permKey.trim().toLowerCase());
+        Set<String> cached = userPermCache.get(principal.userId(), uid -> {
+            User user = userMapper.selectById(uid);
+            return Set.copyOf(getEffectivePermissions(user));
+        });
+        return cached != null && cached.contains(permKey.trim().toLowerCase());
     }
 
     private RbacRole requireRole(Long roleId) {

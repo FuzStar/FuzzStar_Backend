@@ -4,6 +4,7 @@ import com.fuzstar.backend.common.feature.FeatureAndPenaltyInterceptor;
 import com.fuzstar.backend.common.ratelimit.DynamicRateLimitInterceptor;
 import com.fuzstar.backend.common.web.GlobalMuteAndMinorInterceptor;
 import com.fuzstar.backend.common.web.ReadOnlyModeInterceptor;
+import com.fuzstar.backend.risk.web.HighRiskEntryGuardInterceptor;
 import com.fuzstar.backend.security.stepup.AdminTotpStepUpInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private GlobalMuteAndMinorInterceptor globalMuteAndMinorInterceptor;
     @Autowired(required = false)
     private AdminTotpStepUpInterceptor adminTotpStepUpInterceptor;
+    @Autowired(required = false)
+    private HighRiskEntryGuardInterceptor highRiskEntryGuardInterceptor;
 
     public WebMvcConfig(DynamicRateLimitInterceptor rateLimitInterceptor,
                         FeatureAndPenaltyInterceptor featureAndPenaltyInterceptor,
@@ -33,6 +36,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(rateLimitInterceptor).addPathPatterns("/api/**");
         registry.addInterceptor(readOnlyModeInterceptor).addPathPatterns("/api/**");
+        if (highRiskEntryGuardInterceptor != null) {
+            registry.addInterceptor(highRiskEntryGuardInterceptor).addPathPatterns("/api/v1/**");
+        }
         if (globalMuteAndMinorInterceptor != null) {
             registry.addInterceptor(globalMuteAndMinorInterceptor).addPathPatterns("/api/**");
         }

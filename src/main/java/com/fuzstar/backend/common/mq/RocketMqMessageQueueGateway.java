@@ -35,7 +35,7 @@ public class RocketMqMessageQueueGateway implements MessageQueueGateway {
         if (!isConfigured()) {
             throw new IllegalStateException("RocketMQ adapter is not configured (mq.rocketmq.namesrv_addr)");
         }
-        log.info("[ROCKETMQ-RESERVED] topic={} tag={} bytes={}", topic, routingKey,
-                payloadJson == null ? 0 : payloadJson.length());
+        log.error("[ROCKETMQ-UNWIRED] Refusing silent drop for topic={} tag={}", topic, routingKey);
+        throw new UnsupportedOperationException("RocketMQ client driver is not wired; refusing silent message drop");
     }
 }

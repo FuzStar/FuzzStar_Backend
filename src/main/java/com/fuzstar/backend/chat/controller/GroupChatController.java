@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -41,9 +42,9 @@ public class GroupChatController {
     }
 
     @GetMapping("/rooms")
-    @Operation(summary = "List active group chat rooms")
-    public ApiResponse<List<ChatRoom>> listRooms() {
-        return ApiResponse.ok(service.listActiveRooms());
+    @Operation(summary = "List active public group chat rooms")
+    public ApiResponse<List<ChatRoom>> listRooms(@RequestParam(defaultValue = "50") int limit) {
+        return ApiResponse.ok(service.listActiveRooms(limit));
     }
 
     @PostMapping("/rooms")
@@ -63,12 +64,30 @@ public class GroupChatController {
         return ApiResponse.ok(service.joinRoom(principal.userId(), roomId));
     }
 
+    @PostMapping("/rooms/{roomId}/invite")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
+    @Operation(summary = "Invite a member into a private or managed group chat room")
+    public ApiResponse<ChatRoomMember> invite(@AuthenticationPrincipal AuthPrincipal principal,
+                                              @PathVariable Long roomId,
+                                              @Valid @RequestBody InviteMemberRequest req) {
+        return ApiResponse.ok(service.inviteMember(principal.userId(), roomId, req.userId(),
+                "ADMIN".equalsIgnoreCase(principal.role())));
+    }
+
     @PostMapping("/rooms/{roomId}/leave")
     @Operation(summary = "Leave a group chat room")
     public ApiResponse<Void> leave(@AuthenticationPrincipal AuthPrincipal principal,
                                    @PathVariable Long roomId) {
         service.leaveRoom(principal.userId(), roomId);
         return ApiResponse.ok();
+    }
+
+    @PostMapping("/rooms/{roomId}/ws-ticket")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
+    @Operation(summary = "Issue a single-use 30s WebSocket handshake ticket for this room")
+    public ApiResponse<Map<String, Object>> issueWsTicket(@AuthenticationPrincipal AuthPrincipal principal,
+                                                          @PathVariable Long roomId) {
+        return ApiResponse.ok(service.issueWsTicket(principal.userId(), roomId));
     }
 
     @GetMapping("/rooms/{roomId}/messages")
@@ -125,6 +144,8 @@ public class GroupChatController {
             Integer slowModeSeconds,
             Integer maxMembers
     ) {}
+
+    public record InviteMemberRequest(@NotNull Long userId) {}
 
     public record SendMessageRequest(
             @NotBlank @Size(max = 2000) String content,

@@ -45,5 +45,13 @@ public class KycController {
         return ApiResponse.ok(service.createSession(principal.userId(), req.scene(), req.returnUrl()));
     }
 
+    @PostMapping("/sessions/{bizToken}/complete")
+    @RateLimit(configKey = "ratelimit.write_per_minute")
+    @Operation(summary = "Fetch and finalize Tencent Cloud GetDetectInfoEnhanced verification result")
+    public ApiResponse<UserKycProfile> completeSession(@AuthenticationPrincipal AuthPrincipal principal,
+                                                       @PathVariable @Size(max = 160) String bizToken) {
+        return ApiResponse.ok(service.completeSession(principal.userId(), bizToken));
+    }
+
     public record CreateSessionRequest(@Size(max = 64) String scene, @Size(max = 500) String returnUrl) {}
 }

@@ -163,11 +163,25 @@ public class RiskEngineService {
     }
 
     @Transactional
-    public RiskRule saveRule(RiskRule rule) {
+    public RiskRule saveRule(Long id, String ruleCode, String scene, String conditionExprJson,
+                             Integer scoreDelta, String actionHint, Integer priority, Boolean enabled, String description) {
         OffsetDateTime now = OffsetDateTime.now();
-        rule.setUpdatedAt(now);
-        if (rule.getId() == null) {
+        RiskRule rule = id != null ? ruleMapper.selectById(id) : null;
+        boolean isNew = (rule == null);
+        if (isNew) {
+            rule = new RiskRule();
             rule.setCreatedAt(now);
+        }
+        rule.setRuleCode(ruleCode.trim().toUpperCase(Locale.ROOT));
+        rule.setScene((scene == null || scene.isBlank()) ? "ALL" : scene.trim().toUpperCase(Locale.ROOT));
+        rule.setConditionExprJson((conditionExprJson == null || conditionExprJson.isBlank()) ? "{}" : conditionExprJson.trim());
+        rule.setScoreDelta(scoreDelta == null ? 0 : scoreDelta);
+        rule.setActionHint((actionHint == null || actionHint.isBlank()) ? "ALLOW" : actionHint.trim().toUpperCase(Locale.ROOT));
+        rule.setPriority(priority == null ? 100 : priority);
+        rule.setEnabled(enabled == null || enabled);
+        rule.setDescription(description == null ? "" : description.trim());
+        rule.setUpdatedAt(now);
+        if (isNew) {
             ruleMapper.insert(rule);
         } else {
             ruleMapper.updateById(rule);
@@ -183,7 +197,22 @@ public class RiskEngineService {
     }
 
     @Transactional
-    public RiskEntityList addEntity(RiskEntityList item) {
+    public RiskEntityList addEntity(String listType, String entityType, String entityValue,
+                                    String reason, OffsetDateTime expiresAt) {
+        String normList = listType.trim().toUpperCase(Locale.ROOT);
+        if (!List.of("WHITE", "BLACK", "GRAY").contains(normList)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid listType: " + normList);
+        }
+        String normEntity = entityType.trim().toUpperCase(Locale.ROOT);
+        if (!List.of("USER", "IP_CIDR", "DEVICE_FP", "DOMAIN").contains(normEntity)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid entityType: " + normEntity);
+        }
+        RiskEntityList item = new RiskEntityList();
+        item.setListType(normList);
+        item.setEntityType(normEntity);
+        item.setEntityValue(entityValue.trim());
+        item.setReason(reason == null ? "" : reason.trim());
+        item.setExpiresAt(expiresAt);
         item.setCreatedAt(OffsetDateTime.now());
         entityListMapper.insert(item);
         return item;

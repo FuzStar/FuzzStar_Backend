@@ -1544,10 +1544,13 @@ class FuzzStarCiIntegrationTest {
         assertThat(schedSvc.getBoard(u1.getId(), false)).containsKey("slots");
         schedSvc.deleteSlot(u1.getId(), slot.getId());
 
-        // V35: Open group chat + risk scoring wired
+        // V35: Open group chat + risk scoring wired + single-use ws_ticket
         var chatSvc = context.getBean(com.fuzstar.backend.chat.service.GroupChatService.class);
         var room = chatSvc.createRoom(u1.getId(), "ci_room_" + s, "PUBLIC_TOPIC", "CI Room", "desc", "ALL_AGES", 0, 10);
         chatSvc.joinRoom(u2.getId(), room.getId());
+        var wsTicket = (String) chatSvc.issueWsTicket(u2.getId(), room.getId()).get("ticket");
+        assertThat(chatSvc.consumeWsTicket(wsTicket, room.getId())).isEqualTo(u2.getId());
+        assertThat(chatSvc.consumeWsTicket(wsTicket, room.getId())).isNull(); // single-use
         var msg = chatSvc.sendMessage(u2.getId(), room.getId(), "hello group " + s, null, "TEXT");
         assertThat(msg.getId()).isNotNull();
         assertThat(chatSvc.listMessages(u1.getId(), room.getId(), 10)).isNotEmpty();

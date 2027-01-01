@@ -1,5 +1,7 @@
 package com.fuzstar.backend.media.service;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
@@ -20,9 +22,11 @@ import com.fuzstar.backend.security.abac.AbacPolicyEngine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +51,17 @@ public class MediaService {
     private MediaDirectUploadMapper directUploadMapper;
     @Autowired(required = false)
     private ShortClipValidator shortClipValidator;
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    private final Cache<String, List<BlockedMediaHash>> blockedHashCache = Caffeine.newBuilder()
+            .maximumSize(2)
+            .expireAfterWrite(Duration.ofSeconds(15))
+            .build();
+
+    public void evictBlockedHashCache() {
+        blockedHashCache.invalidateAll();
+    }
 
     public MediaService(ImageSanitizerPipeline sanitizer,
                         S3StorageService storage,
@@ -71,8 +86,10 @@ public class MediaService {
         this.imageSafetyRouter = imageSafetyRouter;
     }
 
-    @Transactional
     public MediaAsset uploadImage(Long ownerUserId, MultipartFile file, Boolean requestWatermark, String label) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Uploaded file is empty");
+        }
         long dailyLimit = configService.getLong("media.quota.daily_upload_limit");
         if (mediaRepo.countUploadedSince(ownerUserId, OffsetDateTime.now().minusHours(24)) >= dailyLimit) {
             throw new BusinessException(ErrorCode.RATE_LIMITED, "Daily upload quota reached: " + dailyLimit);
@@ -80,6 +97,10 @@ public class MediaService {
         long totalLimit = configService.getLong("media.quota.total_bytes_limit");
         if (mediaRepo.sumTotalBytes(ownerUserId) + file.getSize() > totalLimit) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Total storage quota exceeded");
+        }
+        long maxSize = configService.getLong("media.max_file_size_bytes");
+        if (maxSize > 0 && file.getSize() > maxSize) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Uploaded file exceeds max allowed size");
         }
 
         byte[] raw;
@@ -96,7 +117,6 @@ public class MediaService {
             }
         }
 
-        long maxSize = configService.getLong("media.max_file_size_bytes");
         int maxDim = configService.getInt("media.max_dimension_px");
         List<String> allowedMimes = configService.getCsvList("media.allowed_mimes");
         int displayMaxWidth = configService.getInt("media.display_max_width");
@@ -115,6 +135,7 @@ public class MediaService {
         String wmText = configService.getString("media.watermark.template").replace("{label}", wmLabel);
         int wmOpacity = configService.getInt("media.watermark.opacity");
 
+        // Heavy image decoding, resizing, watermarking, and S3 upload run OUTSIDE DB transactions
         ImageSanitizerPipeline.SanitizedImage clean = sanitizer.process(
                 raw, maxSize, maxDim, allowedMimes, displayMaxWidth, thumbMaxWidth,
                 quality, applyWm, wmText, wmOpacity);
@@ -122,7 +143,10 @@ public class MediaService {
         if (blockedMediaHashMapper != null && clean.dhash() != null && !clean.dhash().isBlank()) {
             int threshold = configService.getInt("media.dhash.block_threshold");
             if (threshold <= 0) threshold = 6;
-            List<BlockedMediaHash> blocked = blockedMediaHashMapper.selectList(null);
+            List<BlockedMediaHash> blocked = blockedHashCache.get("all", k -> {
+                List<BlockedMediaHash> rows = blockedMediaHashMapper.selectList(null);
+                return rows == null ? List.of() : rows;
+            });
             for (BlockedMediaHash b : blocked) {
                 if (ImageSanitizerPipeline.hammingDistance(clean.dhash(), b.getDhash()) <= threshold) {
                     throw new BusinessException(ErrorCode.CONTENT_BLOCKED, "Image matches blocked perceptual hash");
@@ -157,17 +181,39 @@ public class MediaService {
         String modMode = configService.getString("moderation.mode");
         asset.setModerationStatus("REVIEW_THEN_POST".equals(modMode) ? "PENDING" : "APPROVED");
         asset.setCreatedAt(OffsetDateTime.now());
-        mediaRepo.insert(asset);
-        if ("PENDING".equals(asset.getModerationStatus()) && moderationTaskMapper != null) {
-            ModerationTask task = new ModerationTask();
-            task.setTargetType("MEDIA");
-            task.setTargetId(asset.getId());
-            task.setStatus("PENDING");
-            task.setReason("Pre-publish media review");
-            task.setCreatedAt(OffsetDateTime.now());
-            moderationTaskMapper.insert(task);
+
+        try {
+            Runnable persistOp = () -> {
+                mediaRepo.insert(asset);
+                if ("PENDING".equals(asset.getModerationStatus()) && moderationTaskMapper != null) {
+                    ModerationTask task = new ModerationTask();
+                    task.setTargetType("MEDIA");
+                    task.setTargetId(asset.getId());
+                    task.setStatus("PENDING");
+                    task.setReason("Pre-publish media review");
+                    task.setCreatedAt(OffsetDateTime.now());
+                    moderationTaskMapper.insert(task);
+                }
+            };
+            if (transactionTemplate != null) {
+                transactionTemplate.executeWithoutResult(status -> persistOp.run());
+            } else {
+                persistOp.run();
+            }
+        } catch (RuntimeException dbEx) {
+            // Compensate S3 uploads if the short DB metadata write fails
+            safeDeleteObject(originalKey);
+            safeDeleteObject(displayKey);
+            safeDeleteObject(thumbKey);
+            throw dbEx;
         }
         return asset;
+    }
+
+    private void safeDeleteObject(String key) {
+        try {
+            storage.deleteObject(key);
+        } catch (Exception ignored) {}
     }
 
     public Map<String, Object> getPresignedUrls(Long mediaId, Long viewerId, String viewerRole) {

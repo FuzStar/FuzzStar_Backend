@@ -2,6 +2,7 @@ package com.fuzstar.backend.chat.ws;
 
 import com.fuzstar.backend.chat.mapper.ChatRoomMemberMapper;
 import com.fuzstar.backend.chat.service.ChatRealtimeHub;
+import com.fuzstar.backend.chat.service.GroupChatService;
 import com.fuzstar.backend.security.auth.JwtTokenService;
 import jakarta.websocket.server.ServerContainer;
 import org.slf4j.Logger;
@@ -23,9 +24,10 @@ public class ChatWebSocketConfig {
 
     @Bean
     public ServletContextInitializer chatWebSocketRegistrar(ChatRealtimeHub realtimeHub,
+                                                            GroupChatService groupChatService,
                                                             JwtTokenService jwtTokenService,
                                                             ChatRoomMemberMapper memberMapper) {
-        ChatWebSocketEndpoint.configure(realtimeHub, jwtTokenService, memberMapper);
+        ChatWebSocketEndpoint.configure(realtimeHub, groupChatService, jwtTokenService, memberMapper);
         return servletContext -> {
             Object container = servletContext.getAttribute(ServerContainer.class.getName());
             if (container instanceof ServerContainer serverContainer) {

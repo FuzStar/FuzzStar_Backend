@@ -35,35 +35,39 @@ class Tc3SignerAndCaptchaTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void captchaServiceShouldHandleMockDisabledAndReplayProtection() {
+    void captchaServiceShouldHandleMockDisabledUnconfiguredAndReplayProtection() {
         DynamicConfigService cfg = mock(DynamicConfigService.class);
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         ValueOperations<String, String> ops = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
         when(ops.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true, false);
+        when(cfg.getInt("captcha.replay_ttl_seconds", 300)).thenReturn(300);
 
         CaptchaService service = new CaptchaService(cfg, redis, JsonMapper.builder().build());
 
         when(cfg.getString("captcha.provider", "TENCENT_CAPTCHA")).thenReturn("DISABLED");
         assertThat(service.verify(null, "127.0.0.1").passed()).isTrue();
 
+        // MOCK enforces single-use replay protection
         when(cfg.getString("captcha.provider", "TENCENT_CAPTCHA")).thenReturn("MOCK");
         assertThat(service.verify(new CaptchaService.CaptchaPayload("ok", null, null, null, null, null, null), "127.0.0.1").passed()).isTrue();
+        CaptchaService.CaptchaResult replay = service.verify(
+                new CaptchaService.CaptchaPayload("ok", null, null, null, null, null, null), "127.0.0.1");
+        assertThat(replay.passed()).isFalse();
+        assertThat(replay.reason()).isEqualTo("replay_detected");
         assertThat(service.verify(new CaptchaService.CaptchaPayload("fail", null, null, null, null, null, null), "127.0.0.1").passed()).isFalse();
 
-        // Fail-open when provider credentials are missing
+        // Unconfigured provider respects FAIL_OPEN even when client sends no token
         when(cfg.getString("captcha.provider", "TENCENT_CAPTCHA")).thenReturn("CLOUDFLARE_TURNSTILE");
         when(cfg.getString("captcha.turnstile.secret_key", "")).thenReturn("");
         when(cfg.getString("captcha.fail_mode", "FAIL_OPEN")).thenReturn("FAIL_OPEN");
-        when(cfg.getInt("captcha.replay_ttl_seconds", 300)).thenReturn(300);
-        CaptchaService.CaptchaResult first = service.verify(
-                new CaptchaService.CaptchaPayload("tok-1", null, null, null, null, null, null), "127.0.0.1");
-        assertThat(first.passed()).isTrue();
-        assertThat(first.reason()).contains("fail_open");
+        CaptchaService.CaptchaResult openRes = service.verify(null, "127.0.0.1");
+        assertThat(openRes.passed()).isTrue();
+        assertThat(openRes.reason()).isEqualTo("not_configured_fail_open");
 
-        CaptchaService.CaptchaResult replay = service.verify(
-                new CaptchaService.CaptchaPayload("tok-1", null, null, null, null, null, null), "127.0.0.1");
-        assertThat(replay.passed()).isFalse();
-        assertThat(replay.reason()).isEqualTo("replay_detected");
+        when(cfg.getString("captcha.fail_mode", "FAIL_OPEN")).thenReturn("FAIL_CLOSED");
+        CaptchaService.CaptchaResult closedRes = service.verify(null, "127.0.0.1");
+        assertThat(closedRes.passed()).isFalse();
+        assertThat(closedRes.reason()).isEqualTo("not_configured_fail_closed");
     }
 }

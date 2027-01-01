@@ -35,7 +35,7 @@ public class KafkaMessageQueueGateway implements MessageQueueGateway {
         if (!isConfigured()) {
             throw new IllegalStateException("Kafka adapter is not configured (mq.kafka.bootstrap_servers)");
         }
-        log.info("[KAFKA-RESERVED] topic={} routingKey={} bytes={}", topic, routingKey,
-                payloadJson == null ? 0 : payloadJson.length());
+        log.error("[KAFKA-UNWIRED] Refusing silent drop for topic={} routingKey={}", topic, routingKey);
+        throw new UnsupportedOperationException("Kafka client driver is not wired; refusing silent message drop");
     }
 }

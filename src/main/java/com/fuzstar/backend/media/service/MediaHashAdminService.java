@@ -8,6 +8,7 @@ import com.fuzstar.backend.media.mapper.MediaAssetMapper;
 import com.fuzstar.backend.media.model.BlockedMediaHash;
 import com.fuzstar.backend.media.model.MediaAsset;
 import com.fuzstar.backend.media.pipeline.ImageSanitizerPipeline;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -19,6 +20,8 @@ public class MediaHashAdminService {
 
     private final BlockedMediaHashMapper blockedHashMapper;
     private final MediaAssetMapper mediaAssetMapper;
+    @Autowired(required = false)
+    private MediaService mediaService;
 
     public MediaHashAdminService(BlockedMediaHashMapper blockedHashMapper,
                                  MediaAssetMapper mediaAssetMapper) {
@@ -47,11 +50,17 @@ public class MediaHashAdminService {
         row.setCreatedBy(actorId);
         row.setCreatedAt(OffsetDateTime.now());
         blockedHashMapper.insert(row);
+        if (mediaService != null) {
+            mediaService.evictBlockedHashCache();
+        }
         return row;
     }
 
     public void deleteBlocked(Long id) {
         blockedHashMapper.deleteById(id);
+        if (mediaService != null) {
+            mediaService.evictBlockedHashCache();
+        }
     }
 
     public List<MediaAsset> findSimilar(String dhash, int maxDistance) {

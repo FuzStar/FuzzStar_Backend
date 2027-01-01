@@ -9,7 +9,12 @@ import com.fuzstar.backend.chat.model.ChatRoom;
 import com.fuzstar.backend.chat.model.ChatRoomMember;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.compliance.age.model.UserAgeProfile;
+import com.fuzstar.backend.compliance.age.service.MinorProtectionService;
+import com.fuzstar.backend.compliance.kyc.service.KycVerificationService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.moderation.service.ContentSafetyGateway;
+import com.fuzstar.backend.moderation.service.SensitiveWordSafetyAdapter;
 import com.fuzstar.backend.risk.service.RiskEngineService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -22,11 +27,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class GroupChatService {
 
     private static final String SLOW_MODE_PREFIX = "chat:slow:";
+    private static final String WS_TICKET_PREFIX = "chat:ws_ticket:";
+    private static final Pattern URL_PATTERN = Pattern.compile(
+            "(?i)(https?://|www\\.|\\b[a-z0-9-]+\\.(com|cn|net|org|io|co|app|link|xyz|top|me|tv|cc|gg|dev|edu|gov)\\b)");
     private static final Set<String> VALID_ROOM_TYPES = Set.of("PUBLIC_TOPIC", "CLUB", "CONVENTION_TEMP", "PRIVATE_INVITE");
     private static final Set<String> VALID_AGE_POLICIES = Set.of("ADULT_ONLY", "MINOR_ONLY", "ALL_AGES", "STRICT_SEPARATED");
 
@@ -38,6 +48,12 @@ public class GroupChatService {
     private final StringRedisTemplate redisTemplate;
     @Autowired(required = false)
     private RiskEngineService riskEngineService;
+    @Autowired(required = false)
+    private MinorProtectionService minorProtectionService;
+    @Autowired(required = false)
+    private SensitiveWordSafetyAdapter safety;
+    @Autowired(required = false)
+    private KycVerificationService kycVerificationService;
 
     public GroupChatService(ChatRoomMapper roomMapper,
                             ChatRoomMemberMapper memberMapper,
@@ -63,6 +79,14 @@ public class GroupChatService {
     public ChatRoom createRoom(Long ownerId, String roomKey, String roomType, String title,
                                String description, String minAgePolicy, Integer slowModeSeconds, Integer maxMembers) {
         requireEnabled();
+        if (kycVerificationService != null) {
+            kycVerificationService.requireKycForScene(ownerId, "CREATE_GROUP_CHAT");
+            if (configService.getBoolean("chat.room.require_kyc_for_create", false)
+                    && Boolean.TRUE.equals(kycVerificationService.capabilities().get("configured"))
+                    && !kycVerificationService.isUserVerified(ownerId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Strong eKYC verification is required to create a group chat room");
+            }
+        }
         String key = roomKey.trim().toLowerCase(Locale.ROOT);
         if (roomMapper.selectOne(new LambdaQueryWrapper<ChatRoom>().eq(ChatRoom::getRoomKey, key)) != null) {
             throw new BusinessException(ErrorCode.CONFLICT, "Room key already exists: " + key);
@@ -75,6 +99,13 @@ public class GroupChatService {
         if (!VALID_AGE_POLICIES.contains(agePolicy)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid minAgePolicy: " + agePolicy);
         }
+        if ("ADULT_ONLY".equals(agePolicy) && !isConfirmedAdult(ownerId)) {
+            throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Only verified adults can create ADULT_ONLY rooms");
+        }
+        if ("MINOR_ONLY".equals(agePolicy) && !isMinorOrTeen(ownerId)) {
+            throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Adults cannot create MINOR_ONLY rooms");
+        }
+
         int defaultMax = Math.max(2, configService.getInt("chat.room.default_max_members", 200));
         int defaultSlow = Math.max(0, configService.getInt("chat.room.default_slow_mode_seconds", 3));
         OffsetDateTime now = OffsetDateTime.now();
@@ -105,10 +136,17 @@ public class GroupChatService {
     }
 
     public List<ChatRoom> listActiveRooms() {
+        return listActiveRooms(50);
+    }
+
+    public List<ChatRoom> listActiveRooms(int limit) {
         requireEnabled();
+        int safeLimit = Math.max(1, Math.min(100, limit));
         return roomMapper.selectList(new LambdaQueryWrapper<ChatRoom>()
                 .eq(ChatRoom::getStatus, "ACTIVE")
-                .orderByDesc(ChatRoom::getCreatedAt));
+                .ne(ChatRoom::getRoomType, "PRIVATE_INVITE")
+                .orderByDesc(ChatRoom::getCreatedAt)
+                .last("LIMIT " + safeLimit));
     }
 
     @Transactional
@@ -122,13 +160,41 @@ public class GroupChatService {
         if (existing != null) {
             return existing;
         }
+        if ("PRIVATE_INVITE".equalsIgnoreCase(room.getRoomType())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "This room is invite-only");
+        }
+        assertAgePolicyAllowsJoin(room, userId);
+        return insertMemberChecked(room, userId);
+    }
+
+    @Transactional
+    public ChatRoomMember inviteMember(Long actorId, Long roomId, Long targetUserId, boolean isAdmin) {
+        requireEnabled();
+        ChatRoom room = requireRoom(roomId);
+        if (!"ACTIVE".equals(room.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Room is not active");
+        }
+        ChatRoomMember actor = findMember(roomId, actorId);
+        boolean canInvite = isAdmin || (actor != null && Set.of("OWNER", "ADMIN", "MOD").contains(actor.getRole()));
+        if (!canInvite) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Insufficient room role to invite members");
+        }
+        ChatRoomMember existing = findMember(roomId, targetUserId);
+        if (existing != null) {
+            return existing;
+        }
+        assertAgePolicyAllowsJoin(room, targetUserId);
+        return insertMemberChecked(room, targetUserId);
+    }
+
+    private ChatRoomMember insertMemberChecked(ChatRoom room, Long userId) {
         Long count = memberMapper.selectCount(new LambdaQueryWrapper<ChatRoomMember>()
-                .eq(ChatRoomMember::getRoomId, roomId));
+                .eq(ChatRoomMember::getRoomId, room.getId()));
         if (count != null && count >= room.getMaxMembers()) {
             throw new BusinessException(ErrorCode.CONFLICT, "Room is full");
         }
         ChatRoomMember m = new ChatRoomMember();
-        m.setRoomId(roomId);
+        m.setRoomId(room.getId());
         m.setUserId(userId);
         m.setRole("MEMBER");
         m.setJoinedAt(OffsetDateTime.now());
@@ -161,6 +227,19 @@ public class GroupChatService {
         if (content == null || content.isBlank() || content.length() > maxLen) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Message length must be 1.." + maxLen);
         }
+        String normType = (msgType == null || msgType.isBlank()) ? "TEXT" : msgType.trim().toUpperCase(Locale.ROOT);
+        if ("IMAGE".equals(normType) && !Boolean.TRUE.equals(room.getAllowImages())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Images are disabled in this room");
+        }
+        if (!Boolean.TRUE.equals(room.getAllowLinks()) && URL_PATTERN.matcher(content).find()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "External links are disabled in this room");
+        }
+        if (safety != null) {
+            ContentSafetyGateway.SafetyCheckResult check = safety.checkText(content);
+            if (check != null && check.decision() != ContentSafetyGateway.Decision.PASS) {
+                throw new BusinessException(ErrorCode.CONTENT_BLOCKED, "Message rejected by content safety policy");
+            }
+        }
         int slowSec = room.getSlowModeSeconds() == null ? 0 : room.getSlowModeSeconds();
         if (slowSec > 0 && "MEMBER".equals(member.getRole())) {
             String slowKey = SLOW_MODE_PREFIX + roomId + ":" + senderId;
@@ -179,7 +258,7 @@ public class GroupChatService {
         msg.setRoomId(roomId);
         msg.setSenderId(senderId);
         msg.setReplyToMsgId(replyToMsgId);
-        msg.setMsgType((msgType == null || msgType.isBlank()) ? "TEXT" : msgType.trim().toUpperCase(Locale.ROOT));
+        msg.setMsgType(normType);
         msg.setContent(content.trim());
         msg.setAttachmentsJson("[]");
         msg.setRiskScore(riskScore);
@@ -242,14 +321,110 @@ public class GroupChatService {
         return target;
     }
 
+    /**
+     * Issues a single-use 30-second WebSocket handshake ticket so long-lived JWTs never appear in query URLs/access logs.
+     */
+    public Map<String, Object> issueWsTicket(Long userId, Long roomId) {
+        requireEnabled();
+        if (findMember(roomId, userId) == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Join the room before requesting a WebSocket ticket");
+        }
+        String ticket = "wst_" + UUID.randomUUID().toString().replace("-", "");
+        redisTemplate.opsForValue().set(WS_TICKET_PREFIX + ticket, userId + ":" + roomId, Duration.ofSeconds(30));
+        return Map.of("ticket", ticket, "roomId", roomId, "expiresInSeconds", 30);
+    }
+
+    public Long consumeWsTicket(String ticket, Long expectedRoomId) {
+        if (ticket == null || ticket.isBlank() || expectedRoomId == null) {
+            return null;
+        }
+        String val = redisTemplate.opsForValue().getAndDelete(WS_TICKET_PREFIX + ticket.trim());
+        if (val == null) {
+            return null;
+        }
+        String[] parts = val.split(":", 2);
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            long uid = Long.parseLong(parts[0]);
+            long rid = Long.parseLong(parts[1]);
+            return rid == expectedRoomId ? uid : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public Map<String, Object> capabilities() {
         return Map.of(
                 "enabled", configService.getBoolean("feature.group_chat.enabled", true),
                 "transportMode", realtimeHub.transportMode(),
                 "sseEndpoint", "/api/v1/chat/rooms/{roomId}/stream",
-                "wsEndpoint", "/ws/chat/rooms/{roomId}",
+                "wsEndpoint", "/ws/chat/rooms/{roomId}?ticket={wsTicket}",
+                "wsTicketEndpoint", "/api/v1/chat/rooms/{roomId}/ws-ticket",
                 "minorIsolationMode", configService.getString("chat.minor_isolation_mode", "STRICT_BLOCK")
         );
+    }
+
+    private void assertAgePolicyAllowsJoin(ChatRoom room, Long userId) {
+        if (minorProtectionService == null) {
+            return;
+        }
+        String policy = room.getMinAgePolicy() == null ? "STRICT_SEPARATED" : room.getMinAgePolicy().toUpperCase(Locale.ROOT);
+        String isolationMode = configService.getString("chat.minor_isolation_mode", "STRICT_BLOCK").trim().toUpperCase(Locale.ROOT);
+        boolean userMinor = isMinorOrTeen(userId);
+        boolean userAdult = isConfirmedAdult(userId);
+
+        if ("ADULT_ONLY".equals(policy)) {
+            if (!userAdult) {
+                throw new BusinessException(ErrorCode.AGE_RESTRICTED, "This room is restricted to verified adults");
+            }
+            return;
+        }
+        if ("MINOR_ONLY".equals(policy)) {
+            if (!userMinor) {
+                throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Adults cannot join minor-only rooms");
+            }
+            return;
+        }
+        boolean ownerMinor = isMinorOrTeen(room.getOwnerId());
+        boolean ownerAdult = isConfirmedAdult(room.getOwnerId());
+        if ("STRICT_SEPARATED".equals(policy) || "STRICT_BLOCK".equals(isolationMode)) {
+            if ((userMinor && !ownerMinor) || (ownerMinor && !userMinor)
+                    || (userMinor && ownerAdult) || (userAdult && ownerMinor)) {
+                throw new BusinessException(ErrorCode.AGE_RESTRICTED, "Minor protection policy forbids mixed adult-minor group chats");
+            }
+        }
+    }
+
+    private boolean isMinorOrTeen(Long userId) {
+        if (minorProtectionService == null || userId == null) {
+            return false;
+        }
+        try {
+            String tier = minorProtectionService.getEffectiveTier(userId);
+            if ("MINOR".equals(tier) || "MINOR_VERIFIED".equals(tier)) {
+                return true;
+            }
+            UserAgeProfile p = minorProtectionService.getProfile(userId);
+            return p != null && Boolean.TRUE.equals(p.getTeenModeEnabled());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isConfirmedAdult(Long userId) {
+        if (minorProtectionService == null || userId == null) {
+            return false;
+        }
+        try {
+            if (isMinorOrTeen(userId)) {
+                return false;
+            }
+            return "ADULT".equals(minorProtectionService.getEffectiveTier(userId));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private ChatRoom requireRoom(Long roomId) {
