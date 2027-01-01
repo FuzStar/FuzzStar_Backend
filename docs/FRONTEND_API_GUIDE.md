@@ -161,3 +161,21 @@ export async function createDpopProof(method: string, fullUrl: string, accessTok
 - **Reputation & Reporter Credibility**: `ModerationService.createReport(...)` enforces `reporter_credibility.muted_until` to curb false-report abuse.
 - **Notification Channel Preferences & DND**: `NotificationService.notifyUser(...)` honors user quiet hours (`dndEnabled`, `dndStartHour`, `dndEndHour`) before delivering notifications.
 - **Moderation Ticket Collaboration**: internal ticket notes and standardized action templates (`SFW_ONLY_REMINDER`, `HUMAN_CREATED_PROOF`, `PRIVACY_BLUR_APPROVED`).
+
+---
+
+## V40–V41: City-Level Convention Map, Friend Plaza & Explainable Matching
+
+### 1. Convention Map (Public, City-Level Only)
+- `GET /api/v1/conventions/map?countryCode=CN&provinceCode=&status=PUBLISHED&upcomingOnly=false`
+- Groups conventions by `cityCode` (no exact venue latitude/longitude).
+
+### 2. Opt-in City Friend-Finding Map & Plaza (Authenticated + Anti-Scraping)
+All endpoints below return `X-Robots-Tag: noindex, nofollow, noarchive, noai, noimageai`, require JWT auth, enforce `map.user.require_email_verified` (default `true`), hard max page size (`20`), max page depth (`10`), and daily unique-city limit (`10`):
+- `GET /api/v1/community/map/me` / `PUT /api/v1/community/map/me` — opt in/out (`showOnUserMap` defaults to `false` for **everyone including minors**). Updating tagline/tags does **not** bump ranking.
+- `POST /api/v1/community/map/me/bump` — manually bump card to top (subject to `map.user.bump_cooldown_hours`, default `24h`).
+- `GET /api/v1/community/map/users` — city-level count bubbles.
+- `GET /api/v1/community/map/users/cities/{cityCode}?tag=&page=1&size=20` — city member cards.
+- `GET /api/v1/community/map/plaza?countryCode=&provinceCode=&cityCode=&tag=&species=&sort=LATEST|MATCH&page=1&size=20` — friend-finding plaza.
+- `GET /api/v1/community/map/matches?cityCode=&tag=&excludeFollowing=true&limit=20` — explainable matching returning `matchScore` and `matchReasons[]`.
+- Admin moderation: `POST /api/v1/admin/community/map/users/{userId}/takedown` (requires `moderation:review`).

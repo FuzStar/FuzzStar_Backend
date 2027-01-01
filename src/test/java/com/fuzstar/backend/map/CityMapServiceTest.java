@@ -46,6 +46,10 @@ class CityMapServiceTest {
         when(configService.getInt("map.user.max_cities_per_day", 10)).thenReturn(10);
         when(configService.getInt("map.user.tagline_max_length", 80)).thenReturn(80);
         when(configService.getInt("map.user.max_tags", 5)).thenReturn(5);
+        when(configService.getBoolean("map.user.block_external_contacts", true)).thenReturn(true);
+        when(configService.getBoolean("map.user.require_email_verified", true)).thenReturn(false);
+        when(configService.getInt("map.user.min_account_age_hours", 0)).thenReturn(0);
+        when(configService.getBoolean("map.user.hide_minors_from_adults", false)).thenReturn(false);
     }
 
     @Test
@@ -78,7 +82,7 @@ class CityMapServiceTest {
     @Test
     void minorSelfOptInShouldSucceedWithSafetyNoticeOrBlockWhenConfigDisabled() {
         LocalDate minorBirthday = LocalDate.now().minusYears(15);
-        when(jdbcTemplate.queryForList("SELECT birthday FROM users WHERE id = ?", 7L))
+        when(jdbcTemplate.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(7L)))
                 .thenReturn(List.of(Map.of("birthday", Date.valueOf(minorBirthday))));
 
         UpdateMyMapSettingRequest req = new UpdateMyMapSettingRequest(
@@ -98,7 +102,7 @@ class CityMapServiceTest {
 
     @Test
     void externalContactsShouldBeRejectedInMapTagline() {
-        when(jdbcTemplate.queryForList("SELECT birthday FROM users WHERE id = ?", 8L))
+        when(jdbcTemplate.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(8L)))
                 .thenReturn(List.of(Map.of("birthday", Date.valueOf(LocalDate.now().minusYears(22)))));
 
         UpdateMyMapSettingRequest spamReq = new UpdateMyMapSettingRequest(

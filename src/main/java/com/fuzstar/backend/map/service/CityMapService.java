@@ -46,7 +46,9 @@ public class CityMapService {
             "地图仅展示市级代码与自愿公开的扩列信息，不会读取定位或 IP；请勿在宣言中留下详细住址或站外导流信息。";
 
     private static final Pattern EXTERNAL_CONTACT_PATTERN = Pattern.compile(
-            "(?i)(https?://|www\\.|\\bqq\\b|wechat|wxid|weixin|telegram|t\\.me/|discord\\.gg|微信号|加微信|加v|扣扣|企鹅号|\\b\\d{6,12}\\b)");
+            "(?i)(https?://|www\\.|\\bqq\\b|wechat|wxid|weixin|telegram|t\\.me/|discord\\.gg|微信号|加微信|加v|扣扣|企鹅号)");
+    private static final Pattern DIGIT_CONTACT_PATTERN = Pattern.compile("(?<!\\d)(\\d{6,12})(?!\\d)");
+    private static final Pattern DATE_LIKE_PATTERN = Pattern.compile("^(19|20)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])$");
 
     private final JdbcTemplate jdbcTemplate;
     private final DynamicConfigService configService;
@@ -139,6 +141,7 @@ public class CityMapService {
                 FROM users u
                 INNER JOIN user_privacy_settings p ON p.user_id = u.id
                 WHERE p.show_on_user_map = TRUE
+                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
                   AND p.profile_visibility = 'PUBLIC'
                   AND u.status = 'ACTIVE'
                   AND u.deleted_at IS NULL
@@ -185,8 +188,11 @@ public class CityMapService {
             throw new BusinessException(ErrorCode.RATE_LIMITED,
                     "Page depth exceeds anti-scraping limit (" + maxPageDepth + ")");
         }
+        enforceViewerEligibility(viewerUserId);
         enforceDailyCityBrowseLimit(viewerUserId, cityCode);
 
+        boolean hideMinors = configService.getBoolean("map.user.hide_minors_from_adults", false)
+                && !isViewerMinor(viewerUserId);
         int offset = (page - 1) * size;
         int fetchLimit = size + 1;
         StringBuilder sql = new StringBuilder("""
@@ -197,6 +203,7 @@ public class CityMapService {
                 INNER JOIN user_privacy_settings p ON p.user_id = u.id
                 LEFT JOIN fursonas f ON f.id = u.primary_fursona_id AND f.deleted_at IS NULL AND f.visibility = 'PUBLIC'
                 WHERE p.show_on_user_map = TRUE
+                  AND (p.map_suspended_until IS NULL OR p.map_suspended_until <= NOW())
                   AND p.profile_visibility = 'PUBLIC'
                   AND u.status = 'ACTIVE'
                   AND u.deleted_at IS NULL
@@ -211,11 +218,15 @@ public class CityMapService {
         params.add(cityCode);
         params.add(viewerUserId);
         params.add(viewerUserId);
+        if (hideMinors) {
+            sql.append(" AND (u.birthday IS NULL OR u.birthday <= ?)");
+            params.add(Date.valueOf(LocalDate.now().minusYears(18)));
+        }
         if (tag != null && !tag.isBlank()) {
             sql.append(" AND ? = ANY(p.map_tags)");
             params.add(tag.trim());
         }
-        sql.append(" ORDER BY COALESCE(p.map_updated_at, u.updated_at) DESC, u.id DESC LIMIT ? OFFSET ?");
+        sql.append(" ORDER BY COALESCE(p.map_bumped_at, p.map_updated_at, u.updated_at) DESC, u.id DESC LIMIT ? OFFSET ?");
         params.add(fetchLimit);
         params.add(offset);
 
@@ -276,9 +287,20 @@ public class CityMapService {
         String cityCode = normalizeCode(req.cityCode());
 
         List<Map<String, Object>> userRows = jdbcTemplate.queryForList(
-                "SELECT birthday FROM users WHERE id = ?", userId);
+                "SELECT u.birthday, p.map_suspended_until FROM users u LEFT JOIN user_privacy_settings p ON p.user_id = u.id WHERE u.id = ?",
+                userId);
         if (userRows.isEmpty()) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "User not found");
+        }
+        Object suspendedRaw = userRows.getFirst().get("map_suspended_until");
+        if (req.showOnUserMap() && suspendedRaw != null) {
+            java.time.OffsetDateTime suspendedUntil = suspendedRaw instanceof java.sql.Timestamp ts
+                    ? ts.toInstant().atOffset(java.time.ZoneOffset.UTC)
+                    : (suspendedRaw instanceof java.time.OffsetDateTime odt ? odt : null);
+            if (suspendedUntil != null && suspendedUntil.isAfter(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
+                throw new BusinessException(ErrorCode.FORBIDDEN,
+                        "Map visibility is suspended until " + suspendedUntil);
+            }
         }
         boolean minor = isMinorByBirthday(toLocalDate(userRows.getFirst().get("birthday")));
         if (req.showOnUserMap() && minor && !configService.getBoolean("map.user.minor_allow_self_opt_in", true)) {
@@ -324,15 +346,20 @@ public class CityMapService {
 
         String pgArrayLiteral = toPgTextArray(cleanTags);
         jdbcTemplate.update("""
-                INSERT INTO user_privacy_settings (user_id, show_on_user_map, map_tagline, map_tags, map_updated_at, updated_at)
-                VALUES (?, ?, ?, ?::text[], NOW(), NOW())
+                INSERT INTO user_privacy_settings (user_id, show_on_user_map, map_tagline, map_tags, map_bumped_at, map_updated_at, updated_at)
+                VALUES (?, ?, ?, ?::text[], CASE WHEN ? THEN NOW() ELSE NULL END, NOW(), NOW())
                 ON CONFLICT (user_id) DO UPDATE SET
                     show_on_user_map = EXCLUDED.show_on_user_map,
                     map_tagline = EXCLUDED.map_tagline,
                     map_tags = EXCLUDED.map_tags,
+                    map_bumped_at = CASE
+                        WHEN user_privacy_settings.show_on_user_map = FALSE AND EXCLUDED.show_on_user_map = TRUE
+                            THEN COALESCE(user_privacy_settings.map_bumped_at, NOW())
+                        ELSE user_privacy_settings.map_bumped_at
+                    END,
                     map_updated_at = NOW(),
                     updated_at = NOW()
-                """, userId, req.showOnUserMap(), tagline, pgArrayLiteral);
+                """, userId, req.showOnUserMap(), tagline, pgArrayLiteral, req.showOnUserMap());
 
         return new MyMapSettingResponse(
                 req.showOnUserMap(), countryCode, provinceCode, cityCode, tagline, cleanTags, minor,
@@ -365,10 +392,53 @@ public class CityMapService {
         redisTemplate.expire(key, Duration.ofHours(25));
     }
 
+    private void enforceViewerEligibility(Long viewerUserId) {
+        boolean requireVerified = configService.getBoolean("map.user.require_email_verified", true);
+        int minAgeHours = Math.max(0, configService.getInt("map.user.min_account_age_hours", 0));
+        if (!requireVerified && minAgeHours == 0) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT email_verified, created_at FROM users WHERE id = ? AND deleted_at IS NULL", viewerUserId);
+        if (rows.isEmpty()) {
+            return;
+        }
+        if (requireVerified && !Boolean.TRUE.equals(rows.getFirst().get("email_verified"))) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "Verify your email before browsing city member lists");
+        }
+        if (minAgeHours > 0 && rows.getFirst().get("created_at") instanceof java.sql.Timestamp ts) {
+            java.time.OffsetDateTime createdAt = ts.toInstant().atOffset(java.time.ZoneOffset.UTC);
+            if (createdAt.plusHours(minAgeHours).isAfter(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC))) {
+                throw new BusinessException(ErrorCode.FORBIDDEN,
+                        "Account must be at least " + minAgeHours + " hours old to browse city member lists");
+            }
+        }
+    }
+
+    private boolean isViewerMinor(Long viewerUserId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT birthday FROM users WHERE id = ?", viewerUserId);
+        if (rows.isEmpty()) {
+            return false;
+        }
+        return isMinorByBirthday(toLocalDate(rows.getFirst().get("birthday")));
+    }
+
     private void assertSafeMapText(String text) {
-        if (EXTERNAL_CONTACT_PATTERN.matcher(text).find()) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
-                    "Links and external contact numbers are not allowed on map cards");
+        if (configService.getBoolean("map.user.block_external_contacts", true)) {
+            if (EXTERNAL_CONTACT_PATTERN.matcher(text).find()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                        "Links and external contact numbers are not allowed on map cards");
+            }
+            java.util.regex.Matcher dm = DIGIT_CONTACT_PATTERN.matcher(text);
+            while (dm.find()) {
+                String digits = dm.group(1);
+                if (!DATE_LIKE_PATTERN.matcher(digits).matches()) {
+                    throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                            "Contact numbers are not allowed on map cards");
+                }
+            }
         }
         if (contentSafetyGateway != null) {
             SafetyCheckResult check = contentSafetyGateway.checkText(text);

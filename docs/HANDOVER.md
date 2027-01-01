@@ -10,8 +10,8 @@
 | :--- | :--- |
 | **仓库定位** | 兽圈（Furry Fandom）文化社区纯后端服务（聚焦「设子/兽装档案 + 返图关联闭环」） |
 | **根包** | `com.fuzstar.backend` |
-| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V39`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
-| **接口规模** | 89 Controllers · 510 Endpoints · 88 Tags · 33 Error Codes（详见 [API_REFERENCE.md](./API_REFERENCE.md)） |
+| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V41`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **接口规模** | 92 Controllers · 519 Endpoints · 91 Tags · 33 Error Codes（详见 [API_REFERENCE.md](./API_REFERENCE.md)） |
 | **JSON 库** | **Jackson 3**（`tools.jackson.databind.json.JsonMapper`）— 禁止注入 Jackson 2 `ObjectMapper` |
 | **工作目录边界** | 仅修改 `FuzzStar_Backend`，**禁止修改兄弟仓库**（如 `h:\Community\Backend`） |
 | **在线文档** | Swagger UI / OpenAPI 3 在 `prod` 默认关闭，仅 `dev` profile 开启 |
@@ -44,7 +44,7 @@ flowchart LR
     Filters --> Interceptors["Interceptor<br/>DynamicRateLimit · GlobalMuteAndMinor"]
     Interceptors --> Controllers["RestControllers<br/>@PreAuthorize · @RequireFeature · @RateLimit"]
     Controllers --> Services["领域 Services<br/>AbacPolicyEngine · DynamicConfigService · AuditLogService"]
-    Services --> PG[("PostgreSQL 17<br/>Flyway V1-V39")]
+    Services --> PG[("PostgreSQL 17<br/>Flyway V1-V41")]
     Services --> Redis[("Redis 7<br/>配置缓存 · Session · RateLimit · PubSub · CounterBuffer")]
     Services --> S3[("S3 / RustFS<br/>私有桶 + 预签名 URL")]
     Services --> Outbox["Transactional Outbox<br/>domain_event_outbox"]
@@ -137,9 +137,9 @@ flowchart LR
 
 ---
 
-## 4. 数据库演进账本（Flyway V1–V39）
+## 4. 数据库演进账本（Flyway V1–V41）
 
-> **铁律**：严禁修改已落地的 `V1`–`V39` 迁移文件！任何新表/字段/默认配置必须新建 `V40__<desc>.sql`（默认配置用 `ON CONFLICT (config_key) DO NOTHING`）。
+> **铁律**：严禁修改已落地的 `V1`–`V41` 迁移文件！任何新表/字段/默认配置必须新建 `V42__<desc>.sql`（默认配置用 `ON CONFLICT (config_key) DO NOTHING`）。
 
 | 版本 | 核心内容 |
 | :--- | :--- |
@@ -182,6 +182,8 @@ flowchart LR
 | `V37` | 腾讯云 eKYC（`GetDetectInfoEnhanced` + `/complete`）、风控规则引擎与 5 供应商人机验证 SPI（天御/CF/GeeTest v4/reCAPTCHA/hCaptcha） |
 | `V38` | P2 大厂深度套件：腾讯云 TMS/IMS 机审 SPI、群聊 `clientMsgId` 幂等与 `/messages/sync`、兽设转移溯源链、作品合创署名单 `artwork_collab_credits`、创作者数据洞察与后台批量清理 |
 | `V39` | 深度业务逻辑套件：CW 折叠警示与系列/合集、关注关系分层、兽设转移规则/冷却期/冻结与关系图谱、返图标签争议、动态信誉阶梯与举报人可信度（防滥用静默）、通知渠道偏好与免打扰时段（DND）、审核工单内部备注与标准话术模板 |
+| `V40` | 市级展会地图（无精确经纬度）与默认全关的受限同城扩列地图（强制鉴权、分页/深度/跨城日限、`robots.txt` 与 `X-Robots-Tag` 反爬） |
+| `V41` | 扩列广场、可解释匹配算法（同城/同省/标签/物种/共同展会/活跃权重可配）、顶置冷却（`map_bumped_at`）、邮箱验证门槛、未成年人对成年人隐藏开关与后台单独下架审计 |
 
 ---
 

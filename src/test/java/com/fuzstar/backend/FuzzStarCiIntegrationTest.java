@@ -1594,6 +1594,54 @@ class FuzzStarCiIntegrationTest {
         assertThat(dryRunRes.get("dryRun")).isEqualTo(true);
     }
 
+    @Test
+    void v40AndV41CityMapsPlazaAndMatchingShouldWork() {
+        String s = String.valueOf(System.nanoTime());
+        OffsetDateTime now = OffsetDateTime.now();
+        User u1 = insertCiUser("map_u1_" + s, now);
+        User u2 = insertCiUser("map_u2_" + s, now);
+
+        var mapSvc = context.getBean(com.fuzstar.backend.map.service.CityMapService.class);
+        var plazaSvc = context.getBean(com.fuzstar.backend.map.service.FriendPlazaService.class);
+        var robotsCtrl = context.getBean(com.fuzstar.backend.compliance.web.RobotsTxtController.class);
+
+        // Robots.txt blocks friend map crawling
+        assertThat(robotsCtrl.robotsTxt()).contains("Disallow: /api/v1/community/map/");
+
+        // Convention map works cleanly with city-level clusters
+        assertThat(mapSvc.getConventionMap("CN", null, "PUBLISHED", false)).isNotNull();
+
+        // Both users opt in with same city & shared tag
+        var optIn = new com.fuzstar.backend.map.dto.CityMapDtos.UpdateMyMapSettingRequest(
+                true, "CN", "310000", "310100", "Weekend furmeet photo walk", List.of("毛毛", "摄影"));
+        assertThat(mapSvc.updateMyMapSetting(u1.getId(), optIn).showOnUserMap()).isTrue();
+        assertThat(mapSvc.updateMyMapSetting(u2.getId(), optIn).showOnUserMap()).isTrue();
+
+        // City bubbles & member list work for verified users
+        assertThat(mapSvc.getUserMapCityBubbles("CN", "310000")).isNotEmpty();
+        var cityPage = mapSvc.listCityMembers(u1.getId(), "310100", "毛毛", 1, 20);
+        assertThat(cityPage.items()).extracting("userId").contains(u2.getId());
+
+        // Plaza & explainable match score return u2 with reasons
+        var plaza = plazaSvc.listPlaza(u1.getId(), "CN", "310000", "310100", "摄影", null, "LATEST", 1, 20);
+        assertThat(plaza.items()).extracting("userId").contains(u2.getId());
+        var matches = plazaSvc.getMatches(u1.getId(), "310100", null, true, 20);
+        assertThat(matches.items()).extracting("userId").contains(u2.getId());
+        var u2Match = matches.items().stream().filter(i -> i.userId().equals(u2.getId())).findFirst().orElseThrow();
+        assertThat(u2Match.matchScore()).isGreaterThan(0);
+        assertThat(u2Match.matchReasons()).contains("同城");
+
+        // Bump cooldown blocks immediate second bump
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> plazaSvc.bumpMyCard(u1.getId()))
+                .isInstanceOf(com.fuzstar.backend.common.exception.BusinessException.class);
+
+        // Admin takedown removes u2 from map & plaza
+        var takedown = plazaSvc.adminTakedownUser(u1.getId(), u2.getId(), "ci takedown", 7);
+        assertThat(takedown.showOnUserMap()).isFalse();
+        var afterTakedown = mapSvc.listCityMembers(u1.getId(), "310100", null, 1, 20);
+        assertThat(afterTakedown.items()).extracting("userId").doesNotContain(u2.getId());
+    }
+
     private User insertCiUser(String username, OffsetDateTime now) {
         User u = new User();
         u.setUsername(username);

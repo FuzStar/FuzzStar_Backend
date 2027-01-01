@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`90`
-- **业务端点总数**：`515`
-- **模块分组数（`@Tag`）**：`89`
+- **控制器总数**：`92`
+- **业务端点总数**：`519`
+- **模块分组数（`@Tag`）**：`91`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -154,6 +154,8 @@
 | [Fandom Deep Logic (OC Rules/Relations & Photo Tag Disputes)](#fandom-deep-logic-oc-rulesrelations-photo-tag-disputes) | 1 | 6 | `/api/v1/fursonas/{fursonaId}`, `/api/v1/artworks/{artworkId}` |
 | [Forum (Boards, Topics, Posts, Trust & Wiki)](#forum-boards-topics-posts-trust-wiki) | 1 | 40 | `/api/v1/forum/boards`, `/api/v1/forum/topics` |
 | [Forum Enhancements (Drafts, Edit Locks, Revisions, Subscriptions)](#forum-enhancements-drafts-edit-locks-revisions-subscriptions) | 1 | 9 | `/api/v1/forum/v2` |
+| [Friend Map Admin](#friend-map-admin) | 1 | 1 | `/api/v1/admin/community` |
+| [Friend Plaza & Matching](#friend-plaza-matching) | 1 | 3 | `/api/v1/community/map` |
 | [Fursona OC Ownership Transfer & Provenance Chain](#fursona-oc-ownership-transfer-provenance-chain) | 1 | 3 | `/api/v1/fursonas/{fursonaId}`, `/api/v1/fursonas/transfers` |
 | [Fursonas & Fursuits](#fursonas-fursuits) | 1 | 15 | `/api/v1/fursonas`, `/api/v1/fursonas/{id}` |
 | [Fursuit Care & Outing Logs](#fursuit-care-outing-logs) | 1 | 2 | `/api/v1/fursuits/{fursuitId}` |
@@ -456,11 +458,11 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/conventions/map` | 公开 | List city-level convention clusters (no exact venue coordinates) |
-| `GET` | `/api/v1/community/map/users` | JWT 登录 | List city-level opt-in member count bubbles (authenticated, anti-scraping) |
-| `GET` | `/api/v1/community/map/users/cities/{cityCode}` | JWT 登录 | Paginated opt-in friend-finding cards for one city (authenticated, strict anti-scraping) |
-| `GET` | `/api/v1/community/map/me` | JWT 登录 | Get current user's map opt-in setting and safety notice |
-| `PUT` | `/api/v1/community/map/me` | JWT 登录 | Update current user's map opt-in setting (default OFF for everyone including minors) |
+| `GET` | `/api/v1/conventions/map` | 公开 | List city-level convention clusters (no exact venue coordinates) · 限流: `ratelimit.default_per_minute` |
+| `GET` | `/api/v1/community/map/users` | JWT 登录 | List city-level opt-in member count bubbles (authenticated, anti-scraping) · 限流: `ratelimit.default_per_minute` |
+| `GET` | `/api/v1/community/map/users/cities/{cityCode}` | JWT 登录 | Paginated opt-in friend-finding cards for one city (authenticated, strict anti-scraping) · 限流: `ratelimit.default_per_minute` |
+| `GET` | `/api/v1/community/map/me` | JWT 登录 | Get current user's map opt-in setting and safety notice · 限流: `ratelimit.default_per_minute` |
+| `PUT` | `/api/v1/community/map/me` | JWT 登录 | Update current user's map opt-in setting (default OFF for everyone including minors) · 限流: `ratelimit.default_per_minute` |
 
 ### Community Engagement (Following Feed, Co-Authors, Badges, Announcements)
 
@@ -988,6 +990,28 @@
 | `POST` | `/api/v1/forum/v2/threads/{threadId}/subscription` | JWT 登录 | Subscribe to a forum thread · 限流: `ratelimit.write_per_minute` |
 | `DELETE` | `/api/v1/forum/v2/threads/{threadId}/subscription` | JWT 登录 | Unsubscribe from a forum thread |
 | `GET` | `/api/v1/forum/v2/subscriptions` | JWT 登录 | List my forum thread subscriptions |
+
+### Friend Map Admin
+
+#### FriendMapAdminController（1 个端点）
+
+> 源码：[FriendMapAdminController.java](../src/main/java/com/fuzstar/backend/map/controller/FriendMapAdminController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/admin/community/map/users/{userId}/takedown` | JWT 登录 | Remove user from map/plaza, clear tagline/tags, and optionally suspend re-enabling |
+
+### Friend Plaza & Matching
+
+#### FriendPlazaController（3 个端点）
+
+> 源码：[FriendPlazaController.java](../src/main/java/com/fuzstar/backend/map/controller/FriendPlazaController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/community/map/plaza` | JWT 登录 | Browse opted-in friend-finding plaza (authenticated, email-verified, anti-scraping) · 限流: `ratelimit.default_per_minute` |
+| `GET` | `/api/v1/community/map/matches` | JWT 登录 | Explainable friend-finding matches scored by city, tags, species, and shared conventions · 限流: `ratelimit.default_per_minute` |
+| `POST` | `/api/v1/community/map/me/bump` | JWT 登录 | Bump own friend-finding card to top (subject to cooldown) · 限流: `ratelimit.default_per_minute` |
 
 ### Fursona OC Ownership Transfer & Provenance Chain
 
