@@ -44,8 +44,7 @@ public class QrLoginService {
     private final UserMapper userMapper;
     private final AuthService authService;
     private final QrSseHub sseHub;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
     @Autowired(required = false)
     private MfaService mfaService;
     @Autowired(required = false)
@@ -55,15 +54,13 @@ public class QrLoginService {
                           DynamicConfigService configService,
                           UserMapper userMapper,
                           AuthService authService,
-                          QrSseHub sseHub) {
+                          QrSseHub sseHub,
+                          AuditLogService auditLogService) {
         this.redis = redis;
         this.configService = configService;
         this.userMapper = userMapper;
         this.authService = authService;
         this.sseHub = sseHub;
-    }
-
-    public void setAuditLogService(AuditLogService auditLogService) {
         this.auditLogService = auditLogService;
     }
 

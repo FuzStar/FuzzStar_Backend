@@ -113,7 +113,7 @@ class V26ForumSuiteTest {
         trustService = new ForumTrustLevelService(trustMapper, config, penaltyGuard, auditLogService);
         boardService = new ForumBoardService(boardMapper, modMapper, boardSubMapper, config, auditLogService);
         topicService = new ForumTopicService(topicMapper, postMapper, boardMapper, pollMapper,
-                boardService, trustService, config, penaltyGuard, jsonMapper);
+                boardService, trustService, config, penaltyGuard, jsonMapper, auditLogService);
         fursonaMapper = mock(FursonaMapper.class);
         fursuitMapper = mock(FursuitMapper.class);
         conventionMapper = mock(ConventionMapper.class);
@@ -122,7 +122,7 @@ class V26ForumSuiteTest {
         topicService.setEmbedMappers(fursonaMapper, fursuitMapper, conventionMapper, artworkMapper, albumMapper);
         postService = new ForumPostService(postMapper, revisionMapper, likeMapper, reactionMapper,
                 topicMapper, boardMapper, topicSubMapper, topicService, boardService,
-                trustService, config, penaltyGuard, redis);
+                trustService, config, penaltyGuard, redis, auditLogService);
         engagementService = new ForumEngagementService(readStateMapper, topicSubMapper, bookmarkMapper,
                 draftMapper, pollMapper, pollVoteMapper, topicMapper, trustService, config, jsonMapper);
     }

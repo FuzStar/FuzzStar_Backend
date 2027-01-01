@@ -61,8 +61,7 @@ public class ForumPostService {
     private GrowthAndPointsService growthService;
     @Autowired(required = false)
     private NotificationService notificationService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
     @Autowired(required = false)
     private FuzzStarMetrics metrics;
 
@@ -78,7 +77,8 @@ public class ForumPostService {
                             ForumTrustLevelService trustLevelService,
                             DynamicConfigService configService,
                             PenaltyGuardService penaltyGuard,
-                            StringRedisTemplate redis) {
+                            StringRedisTemplate redis,
+                            AuditLogService auditLogService) {
         this.postMapper = postMapper;
         this.revisionMapper = revisionMapper;
         this.likeMapper = likeMapper;
@@ -92,6 +92,7 @@ public class ForumPostService {
         this.configService = configService;
         this.penaltyGuard = penaltyGuard;
         this.redis = redis;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional

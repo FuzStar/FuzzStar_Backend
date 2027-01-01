@@ -68,8 +68,7 @@ public class ForumTopicService {
     private GrowthAndPointsService growthService;
     @Autowired(required = false)
     private NotificationService notificationService;
-    @Autowired(required = false)
-    private AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
     @Autowired(required = false)
     private FuzzStarMetrics metrics;
     @Autowired(required = false)
@@ -103,7 +102,8 @@ public class ForumTopicService {
                              ForumTrustLevelService trustLevelService,
                              DynamicConfigService configService,
                              PenaltyGuardService penaltyGuard,
-                             JsonMapper jsonMapper) {
+                             JsonMapper jsonMapper,
+                             AuditLogService auditLogService) {
         this.topicMapper = topicMapper;
         this.postMapper = postMapper;
         this.boardMapper = boardMapper;
@@ -113,6 +113,7 @@ public class ForumTopicService {
         this.configService = configService;
         this.penaltyGuard = penaltyGuard;
         this.jsonMapper = jsonMapper;
+        this.auditLogService = auditLogService;
     }
 
     @Transactional

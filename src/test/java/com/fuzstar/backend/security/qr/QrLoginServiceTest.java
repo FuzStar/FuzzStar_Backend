@@ -6,6 +6,7 @@ import com.fuzstar.backend.common.util.HashUtils;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.identity.mapper.UserMapper;
 import com.fuzstar.backend.identity.model.User;
+import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.auth.AuthService;
 import com.fuzstar.backend.security.dpop.DpopProofService;
 import com.fuzstar.backend.security.mfa.MfaService;
@@ -114,7 +115,7 @@ class QrLoginServiceTest {
         when(configService.getBoolean("auth.qr.require_step_up")).thenReturn(false);
         when(configService.getString("auth.qr.deep_link_prefix")).thenReturn("fuzzstar://qr-login");
 
-        service = new QrLoginService(redis, configService, userMapper, authService, sseHub);
+        service = new QrLoginService(redis, configService, userMapper, authService, sseHub, mock(AuditLogService.class));
         service.setMfaService(mfaService);
         service.setDpopProofService(dpopProofService);
     }
