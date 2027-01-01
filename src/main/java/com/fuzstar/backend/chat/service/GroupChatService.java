@@ -211,7 +211,23 @@ public class GroupChatService {
 
     @Transactional
     public ChatMessage sendMessage(Long senderId, Long roomId, String content, Long replyToMsgId, String msgType) {
+        return sendMessage(senderId, roomId, content, replyToMsgId, msgType, null);
+    }
+
+    @Transactional
+    public ChatMessage sendMessage(Long senderId, Long roomId, String content, Long replyToMsgId,
+                                   String msgType, String rawClientMsgId) {
         requireEnabled();
+        String clientMsgId = (rawClientMsgId == null || rawClientMsgId.isBlank()) ? null : rawClientMsgId.trim();
+        if (clientMsgId != null) {
+            ChatMessage existing = messageMapper.selectOne(new LambdaQueryWrapper<ChatMessage>()
+                    .eq(ChatMessage::getRoomId, roomId)
+                    .eq(ChatMessage::getSenderId, senderId)
+                    .eq(ChatMessage::getClientMsgId, clientMsgId));
+            if (existing != null) {
+                return existing;
+            }
+        }
         ChatRoom room = requireRoom(roomId);
         if (!"ACTIVE".equals(room.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "Room is read-only or archived");
@@ -261,6 +277,7 @@ public class GroupChatService {
         msg.setMsgType(normType);
         msg.setContent(content.trim());
         msg.setAttachmentsJson("[]");
+        msg.setClientMsgId(clientMsgId);
         msg.setRiskScore(riskScore);
         msg.setStatus("VISIBLE");
         msg.setCreatedAt(OffsetDateTime.now());
@@ -280,6 +297,23 @@ public class GroupChatService {
                 .eq(ChatMessage::getRoomId, roomId)
                 .eq(ChatMessage::getStatus, "VISIBLE")
                 .orderByDesc(ChatMessage::getId)
+                .last("LIMIT " + safeLimit));
+    }
+
+    /**
+     * Incremental reconnect delta sync: returns visible messages strictly newer than afterId in ascending order.
+     */
+    public List<ChatMessage> listMessagesAfter(Long userId, Long roomId, long afterId, int limit) {
+        requireEnabled();
+        if (findMember(roomId, userId) == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Join the room to sync messages");
+        }
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        return messageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getRoomId, roomId)
+                .eq(ChatMessage::getStatus, "VISIBLE")
+                .gt(ChatMessage::getId, Math.max(0L, afterId))
+                .orderByAsc(ChatMessage::getId)
                 .last("LIMIT " + safeLimit));
     }
 

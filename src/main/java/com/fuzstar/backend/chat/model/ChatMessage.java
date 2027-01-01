@@ -19,6 +19,7 @@ public class ChatMessage {
     private String content;
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String attachmentsJson;
+    private String clientMsgId;
     private OffsetDateTime recalledAt;
     private Integer riskScore;
     private String status;
@@ -38,6 +39,8 @@ public class ChatMessage {
     public void setContent(String content) { this.content = content; }
     public String getAttachmentsJson() { return attachmentsJson; }
     public void setAttachmentsJson(String attachmentsJson) { this.attachmentsJson = attachmentsJson; }
+    public String getClientMsgId() { return clientMsgId; }
+    public void setClientMsgId(String clientMsgId) { this.clientMsgId = clientMsgId; }
     public OffsetDateTime getRecalledAt() { return recalledAt; }
     public void setRecalledAt(OffsetDateTime recalledAt) { this.recalledAt = recalledAt; }
     public Integer getRiskScore() { return riskScore; }

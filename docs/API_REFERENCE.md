@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`80`
-- **业务端点总数**：`479`
-- **模块分组数（`@Tag`）**：`79`
+- **控制器总数**：`84`
+- **业务端点总数**：`488`
+- **模块分组数（`@Tag`）**：`83`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -105,6 +105,7 @@
 | :--- | :---: | :---: | :--- |
 | [Account Deletion](#account-deletion) | 1 | 3 | `/api/v1/account/deletion` |
 | [Admin - 360 Diagnostics & Sensitive Word Dry-Run](#admin---360-diagnostics-sensitive-word-dry-run) | 1 | 3 | `/api/v1/admin/ops` |
+| [Admin - Bulk Cleanup Console (Anti-Spam Purge)](#admin---bulk-cleanup-console-anti-spam-purge) | 1 | 1 | `/api/v1/admin/ops` |
 | [Admin - Custom Roles & Permissions (RBAC)](#admin---custom-roles-permissions-rbac) | 1 | 9 | `/api/v1/admin/roles` |
 | [Admin - Dynamic Mail Config & Custom Templates](#admin---dynamic-mail-config-custom-templates) | 1 | 8 | `/api/v1/admin/mail` |
 | [Admin - Forum Boards, Moderators & Trust Levels](#admin---forum-boards-moderators-trust-levels) | 1 | 6 | `/api/v1/admin/forum` |
@@ -114,6 +115,7 @@
 | [Admin - Transactional Outbox & Pluggable MQ](#admin---transactional-outbox-pluggable-mq) | 1 | 3 | `/api/v1/admin/outbox` |
 | [Admin Governance Analytics](#admin-governance-analytics) | 1 | 1 | `/api/v1/admin/analytics` |
 | [Albums (Photographer Collections)](#albums-photographer-collections) | 1 | 6 | `/api/v1/albums`, `/api/v1/albums/{id}` |
+| [Artwork Co-Authors (Multi-Creator Collaboration)](#artwork-co-authors-multi-creator-collaboration) | 1 | 3 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/coauthors` |
 | [AuditController](#auditcontroller) | 1 | 3 | `/api/v1/admin/audit` |
 | [Auth - QR Code Login](#auth---qr-code-login) | 1 | 7 | `/api/v1/auth/qr` |
 | [Auth & Sessions](#auth-sessions) | 2 | 15 | `/api/v1/auth/otp`, `/api/v1/auth/register` |
@@ -130,6 +132,7 @@
 | [Conventions - Community Submissions & Organizer Claims](#conventions---community-submissions-organizer-claims) | 1 | 6 | `/api/v1/conventions/community` |
 | [Conventions (Pure-Info Wiki - No Ticketing)](#conventions-pure-info-wiki---no-ticketing) | 1 | 7 | `/api/v1/conventions`, `/api/v1/conventions/{slug}` |
 | [Creator / Maker Schedule & Queue Board (Display-Only)](#creator-maker-schedule-queue-board-display-only) | 1 | 7 | `/api/v1/creators/schedules` |
+| [Creator Insights Dashboard](#creator-insights-dashboard) | 1 | 1 | `/api/v1/creators/insights` |
 | [Creator Tools (Commission Boards, Photo Claims, Social Bindings)](#creator-tools-commission-boards-photo-claims-social-bindings) | 1 | 13 | `/api/v1/creators/boards`, `/api/v1/creators/photo-claims` |
 | [Creator Verification Center](#creator-verification-center) | 1 | 6 | `/api/v1/verification/creators` |
 | [Culture Features (Fursuit Tagging, Ref Hotspots, Creator Directory)](#culture-features-fursuit-tagging-ref-hotspots-creator-directory) | 1 | 8 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/fursuit-tags` |
@@ -147,6 +150,7 @@
 | [Engagement - Polls, Photo Spots, Meetups & Reactions](#engagement---polls-photo-spots-meetups-reactions) | 1 | 9 | `/api/v1/engagement/interactions` |
 | [Forum (Boards, Topics, Posts, Trust & Wiki)](#forum-boards-topics-posts-trust-wiki) | 1 | 40 | `/api/v1/forum/boards`, `/api/v1/forum/topics` |
 | [Forum Enhancements (Drafts, Edit Locks, Revisions, Subscriptions)](#forum-enhancements-drafts-edit-locks-revisions-subscriptions) | 1 | 9 | `/api/v1/forum/v2` |
+| [Fursona OC Ownership Transfer & Provenance Chain](#fursona-oc-ownership-transfer-provenance-chain) | 1 | 3 | `/api/v1/fursonas/{fursonaId}`, `/api/v1/fursonas/transfers` |
 | [Fursonas & Fursuits](#fursonas-fursuits) | 1 | 15 | `/api/v1/fursonas`, `/api/v1/fursonas/{id}` |
 | [Fursuit Care & Outing Logs](#fursuit-care-outing-logs) | 1 | 2 | `/api/v1/fursuits/{fursuitId}` |
 | [Gallery & @Fursona Claims](#gallery-fursona-claims) | 1 | 9 | `/api/v1/artworks`, `/api/v1/artworks/{id}` |
@@ -160,7 +164,7 @@
 | [Muted Tags & Keywords](#muted-tags-keywords) | 1 | 3 | `/api/v1/users/me` |
 | [Notifications](#notifications) | 1 | 5 | `/api/v1/notifications/stream`, `/api/v1/notifications` |
 | [OAuth 2.1 / OIDC Client Admin](#oauth-21-oidc-client-admin) | 1 | 2 | `/api/v1/admin/oidc` |
-| [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 12 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
+| [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 13 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
 | [Open Platform Public API (X-API-Key)](#open-platform-public-api-x-api-key) | 1 | 4 | `/api/open/v1/health`, `/api/open/v1/artworks` |
 | [Ops & Security Alert Webhooks](#ops-security-alert-webhooks) | 1 | 3 | `/api/v1/admin/webhooks` |
 | [Passkey / WebAuthn (FIDO2)](#passkey-webauthn-fido2) | 1 | 6 | `/api/v1/auth/passkeys` |
@@ -208,6 +212,16 @@
 | `GET` | `/api/v1/admin/ops/users/{userId}/360` | JWT 登录 | Masked 360 diagnostic view for user support & appeal reviews |
 | `POST` | `/api/v1/admin/ops/sensitive-words/dry-run` | JWT 登录 | Test sample text against active sensitive words before publishing changes |
 | `POST` | `/api/v1/admin/ops/sensitive-words/batch-import` | JWT 登录 | - |
+
+### Admin - Bulk Cleanup Console (Anti-Spam Purge)
+
+#### AdminBulkCleanupController（1 个端点）
+
+> 源码：[AdminBulkCleanupController.java](../src/main/java/com/fuzstar/backend/admin/controller/AdminBulkCleanupController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/admin/ops/users/{userId}/purge-recent` | ROLE_ADMIN | Preview (dryRun=true) or soft-purge recent artworks, comments, forum posts, and chat messages by user |
 
 ### Admin - Custom Roles & Permissions (RBAC)
 
@@ -333,6 +347,18 @@
 | `POST` | `/api/v1/albums/{id}/artworks` | JWT 登录 | 开关: `feature.albums.enabled` |
 | `DELETE` | `/api/v1/albums/{id}/artworks/{artworkId}` | JWT 登录 | - |
 | `DELETE` | `/api/v1/albums/{id}` | JWT 登录 | - |
+
+### Artwork Co-Authors (Multi-Creator Collaboration)
+
+#### ArtworkCoauthorController（3 个端点）
+
+> 源码：[ArtworkCoauthorController.java](../src/main/java/com/fuzstar/backend/gallery/coauthor/controller/ArtworkCoauthorController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/artworks/{artworkId}/coauthors` | JWT 登录 | Invite a co-author to credit on a collaborative artwork · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/artworks/coauthors/{inviteId}/respond` | JWT 登录 | Accept or decline a co-author credit invitation · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/artworks/{artworkId}/coauthors` | 公开 | List confirmed co-authors on an artwork |
 
 ### AuditController
 
@@ -576,6 +602,16 @@
 | `DELETE` | `/api/v1/creators/schedules/me/slots/{slotId}` | JWT 登录 | Delete a queue slot from my schedule board |
 | `POST` | `/api/v1/creators/schedules/{creatorId}/subscribe` | JWT 登录 | Subscribe to open-slot notifications for a creator · 限流: `ratelimit.write_per_minute` |
 | `DELETE` | `/api/v1/creators/schedules/{creatorId}/subscribe` | JWT 登录 | Unsubscribe from open-slot notifications for a creator |
+
+### Creator Insights Dashboard
+
+#### CreatorInsightsController（1 个端点）
+
+> 源码：[CreatorInsightsController.java](../src/main/java/com/fuzstar/backend/creator/insights/CreatorInsightsController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/creators/insights/me` | 公开 | Get aggregated creator performance metrics for my account |
 
 ### Creator Tools (Commission Boards, Photo Claims, Social Bindings)
 
@@ -889,6 +925,18 @@
 | `DELETE` | `/api/v1/forum/v2/threads/{threadId}/subscription` | JWT 登录 | Unsubscribe from a forum thread |
 | `GET` | `/api/v1/forum/v2/subscriptions` | JWT 登录 | List my forum thread subscriptions |
 
+### Fursona OC Ownership Transfer & Provenance Chain
+
+#### FursonaTransferController（3 个端点）
+
+> 源码：[FursonaTransferController.java](../src/main/java/com/fuzstar/backend/fursona/transfer/controller/FursonaTransferController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/fursonas/{fursonaId}/transfers` | JWT 登录 | Initiate an OC/fursona ownership transfer to another user · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/fursonas/transfers/{transferId}/respond` | JWT 登录 | Accept or reject an incoming fursona ownership transfer · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/fursonas/{fursonaId}/provenance` | 公开 | View immutable ownership transfer provenance history for a fursona |
+
 ### Fursonas & Fursuits
 
 #### FursonaController（15 个端点）
@@ -1094,7 +1142,7 @@
 
 ### Open Group Chat (SSE + WebSocket Dual Transport)
 
-#### GroupChatController（12 个端点）
+#### GroupChatController（13 个端点）
 
 > 源码：[GroupChatController.java](../src/main/java/com/fuzstar/backend/chat/controller/GroupChatController.java)
 
@@ -1108,7 +1156,8 @@
 | `POST` | `/api/v1/chat/rooms/{roomId}/leave` | JWT 登录 | Leave a group chat room |
 | `POST` | `/api/v1/chat/rooms/{roomId}/ws-ticket` | JWT 登录 | Issue a single-use 30s WebSocket handshake ticket for this room · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | List recent messages in a group chat room |
-| `POST` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | Send a message to a group chat room · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/chat/rooms/{roomId}/messages/sync` | JWT 登录 | Incremental delta sync: fetch messages strictly after afterId in ascending order |
+| `POST` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | Send a message to a group chat room (supports idempotent clientMsgId) · 限流: `ratelimit.write_per_minute` |
 | `DELETE` | `/api/v1/chat/rooms/{roomId}/messages/{messageId}` | JWT 登录 | Recall a message in a group chat room |
 | `POST` | `/api/v1/chat/rooms/{roomId}/members/{userId}/mute` | JWT 登录 | Mute or unmute a member in a group chat room · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/chat/rooms/{roomId}/stream` | JWT 登录 | Subscribe to SSE real-time stream for a group chat room |

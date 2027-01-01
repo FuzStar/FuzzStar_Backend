@@ -98,14 +98,23 @@ public class GroupChatController {
         return ApiResponse.ok(service.listMessages(principal.userId(), roomId, limit));
     }
 
+    @GetMapping("/rooms/{roomId}/messages/sync")
+    @Operation(summary = "Incremental delta sync: fetch messages strictly after afterId in ascending order")
+    public ApiResponse<List<ChatMessage>> syncMessages(@AuthenticationPrincipal AuthPrincipal principal,
+                                                       @PathVariable Long roomId,
+                                                       @RequestParam(defaultValue = "0") long afterId,
+                                                       @RequestParam(defaultValue = "50") int limit) {
+        return ApiResponse.ok(service.listMessagesAfter(principal.userId(), roomId, afterId, limit));
+    }
+
     @PostMapping("/rooms/{roomId}/messages")
     @RateLimit(configKey = "ratelimit.write_per_minute")
-    @Operation(summary = "Send a message to a group chat room")
+    @Operation(summary = "Send a message to a group chat room (supports idempotent clientMsgId)")
     public ApiResponse<ChatMessage> sendMessage(@AuthenticationPrincipal AuthPrincipal principal,
                                                 @PathVariable Long roomId,
                                                 @Valid @RequestBody SendMessageRequest req) {
         return ApiResponse.ok(service.sendMessage(principal.userId(), roomId,
-                req.content(), req.replyToMsgId(), req.msgType()));
+                req.content(), req.replyToMsgId(), req.msgType(), req.clientMsgId()));
     }
 
     @DeleteMapping("/rooms/{roomId}/messages/{messageId}")
@@ -150,8 +159,13 @@ public class GroupChatController {
     public record SendMessageRequest(
             @NotBlank @Size(max = 2000) String content,
             Long replyToMsgId,
-            @Size(max = 24) String msgType
-    ) {}
+            @Size(max = 24) String msgType,
+            @Size(max = 64) String clientMsgId
+    ) {
+        public SendMessageRequest(String content, Long replyToMsgId, String msgType) {
+            this(content, replyToMsgId, msgType, null);
+        }
+    }
 
     public record MuteRequest(Integer minutes) {}
 }

@@ -1578,6 +1578,20 @@ class FuzzStarCiIntegrationTest {
 
         var captchaSvc = context.getBean(com.fuzstar.backend.security.captcha.CaptchaService.class);
         assertThat(captchaSvc.capabilities()).containsKey("provider");
+
+        // V38: P2 idempotency + delta sync + creator insights + admin bulk purge dry-run
+        var msgIdemp1 = chatSvc.sendMessage(u2.getId(), room.getId(), "idemp " + s, null, "TEXT", "cmid_" + s);
+        var msgIdemp2 = chatSvc.sendMessage(u2.getId(), room.getId(), "idemp " + s, null, "TEXT", "cmid_" + s);
+        assertThat(msgIdemp2.getId()).isEqualTo(msgIdemp1.getId());
+        assertThat(chatSvc.listMessagesAfter(u1.getId(), room.getId(), msg.getId(), 10))
+                .extracting("id").contains(msgIdemp1.getId());
+
+        var insightsSvc = context.getBean(com.fuzstar.backend.creator.insights.CreatorInsightsService.class);
+        assertThat(insightsSvc.getMyInsights(u1.getId())).containsKey("artworkCount");
+
+        var cleanupSvc = context.getBean(com.fuzstar.backend.admin.service.AdminBulkCleanupService.class);
+        var dryRunRes = cleanupSvc.purgeRecentByUser(u1.getId(), u2.getId(), 24, true, "ci check");
+        assertThat(dryRunRes.get("dryRun")).isEqualTo(true);
     }
 
     private User insertCiUser(String username, OffsetDateTime now) {
