@@ -232,7 +232,7 @@ class DpopAndStepUpHardeningTest {
         when(redis.opsForValue()).thenReturn(ops);
         when(cfg.getBoolean("security.step_up.enabled")).thenReturn(true);
 
-        StepUpAuthService stepUp = new StepUpAuthService(redis, cfg, null, null, null);
+        StepUpAuthService stepUp = new StepUpAuthService(redis, cfg, null, null, null, null);
 
         when(cfg.getBoolean("security.stepup.enforce_high_risk")).thenReturn(false);
         stepUp.enforceIfConfigured(1L); // no exception

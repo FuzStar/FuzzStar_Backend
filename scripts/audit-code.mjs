@@ -103,9 +103,7 @@ const legacyOptionalAutowiredAllowlist = new Set([
   'src/main/java/com/fuzstar/backend/security/auth/NewDeviceAlertService.java',
   'src/main/java/com/fuzstar/backend/security/auth/RefreshTokenService.java',
   'src/main/java/com/fuzstar/backend/security/mfa/MfaService.java',
-  'src/main/java/com/fuzstar/backend/security/qr/QrLoginService.java',
   'src/main/java/com/fuzstar/backend/security/qr/QrSseHub.java',
-  'src/main/java/com/fuzstar/backend/security/stepup/StepUpAuthService.java',
   'src/main/java/com/fuzstar/backend/social/service/NotificationService.java',
   'src/main/java/com/fuzstar/backend/social/service/NotificationSseHub.java',
   'src/main/java/com/fuzstar/backend/social/service/SocialService.java'

@@ -71,7 +71,8 @@ class P2BigTechSuiteUnitTest {
 
         GroupChatService chatSvc = new GroupChatService(
                 mock(ChatRoomMapper.class), mock(ChatRoomMemberMapper.class), msgMapper,
-                mock(ChatRealtimeHub.class), cfg, mock(StringRedisTemplate.class));
+                mock(ChatRealtimeHub.class), cfg, mock(StringRedisTemplate.class),
+                mock(com.fuzstar.backend.compliance.age.service.MinorProtectionService.class));
 
         ChatMessage result = chatSvc.sendMessage(1L, 10L, "dup send", null, "TEXT", "cmid-abc-123");
         assertThat(result.getId()).isEqualTo(555L);

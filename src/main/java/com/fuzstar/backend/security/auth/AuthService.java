@@ -48,8 +48,7 @@ public class AuthService {
     private NewDeviceAlertService newDeviceAlertService;
     @Autowired(required = false)
     private AccountLockoutService accountLockoutService;
-    @Autowired(required = false)
-    private MfaService mfaService;
+    private final MfaService mfaService;
     @Autowired(required = false)
     private PasswordPolicyService passwordPolicyService;
     @Autowired(required = false)
@@ -64,7 +63,8 @@ public class AuthService {
                        EmailOtpService emailOtpService,
                        DynamicConfigService configService,
                        AuthStateCache authStateCache,
-                       AuditLogService auditService) {
+                       AuditLogService auditService,
+                       MfaService mfaService) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.inviteCodeMapper = inviteCodeMapper;
@@ -75,6 +75,7 @@ public class AuthService {
         this.configService = configService;
         this.authStateCache = authStateCache;
         this.auditService = auditService;
+        this.mfaService = mfaService;
         // Constant-work dummy hash for unknown users, eliminates login timing/username enumeration.
         this.dummyPasswordHash = passwordEncoder.encode("fuzzstar-dummy-password-timing-equalizer");
     }

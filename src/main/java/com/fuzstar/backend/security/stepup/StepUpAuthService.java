@@ -29,20 +29,20 @@ public class StepUpAuthService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
-
-    @Autowired(required = false)
-    private MfaService mfaService;
+    private final MfaService mfaService;
 
     public StepUpAuthService(StringRedisTemplate redis,
                              DynamicConfigService configService,
                              UserMapper userMapper,
                              PasswordEncoder passwordEncoder,
-                             AuditLogService auditLogService) {
+                             AuditLogService auditLogService,
+                             MfaService mfaService) {
         this.redis = redis;
         this.configService = configService;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.auditLogService = auditLogService;
+        this.mfaService = mfaService;
     }
 
     public Map<String, Object> verifyAndGrant(Long userId, String password, String totpCode) {

@@ -39,7 +39,8 @@ class AuthServiceTest {
         when(passwordEncoder.encode(anyString())).thenReturn("dummy-hash");
         service = new AuthService(userMapper, mock(UserPrivacySettingMapper.class), mock(InviteCodeMapper.class),
                 passwordEncoder, jwtTokenService, refreshTokenService, mock(EmailOtpService.class),
-                mock(DynamicConfigService.class), mock(AuthStateCache.class), auditService);
+                mock(DynamicConfigService.class), mock(AuthStateCache.class), auditService,
+                mock(com.fuzstar.backend.security.mfa.MfaService.class));
     }
 
     @Test

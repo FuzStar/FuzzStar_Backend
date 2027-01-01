@@ -115,9 +115,8 @@ class QrLoginServiceTest {
         when(configService.getBoolean("auth.qr.require_step_up")).thenReturn(false);
         when(configService.getString("auth.qr.deep_link_prefix")).thenReturn("fuzzstar://qr-login");
 
-        service = new QrLoginService(redis, configService, userMapper, authService, sseHub, mock(AuditLogService.class));
-        service.setMfaService(mfaService);
-        service.setDpopProofService(dpopProofService);
+        service = new QrLoginService(redis, configService, userMapper, authService, sseHub,
+                mock(com.fuzstar.backend.moderation.service.AuditLogService.class), mfaService, dpopProofService);
     }
 
     private User activeUser(long id, String nickname) {

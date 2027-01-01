@@ -45,30 +45,24 @@ public class QrLoginService {
     private final AuthService authService;
     private final QrSseHub sseHub;
     private final AuditLogService auditLogService;
-    @Autowired(required = false)
-    private MfaService mfaService;
-    @Autowired(required = false)
-    private DpopProofService dpopProofService;
+    private final MfaService mfaService;
+    private final DpopProofService dpopProofService;
 
     public QrLoginService(StringRedisTemplate redis,
                           DynamicConfigService configService,
                           UserMapper userMapper,
                           AuthService authService,
                           QrSseHub sseHub,
-                          AuditLogService auditLogService) {
+                          AuditLogService auditLogService,
+                          MfaService mfaService,
+                          DpopProofService dpopProofService) {
         this.redis = redis;
         this.configService = configService;
         this.userMapper = userMapper;
         this.authService = authService;
         this.sseHub = sseHub;
         this.auditLogService = auditLogService;
-    }
-
-    public void setMfaService(MfaService mfaService) {
         this.mfaService = mfaService;
-    }
-
-    public void setDpopProofService(DpopProofService dpopProofService) {
         this.dpopProofService = dpopProofService;
     }
 

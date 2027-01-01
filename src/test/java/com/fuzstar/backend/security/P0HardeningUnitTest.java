@@ -133,8 +133,7 @@ class P0HardeningUnitTest {
         when(minorSvc.getEffectiveTier(1L)).thenReturn("ADULT");
         when(minorSvc.getEffectiveTier(2L)).thenReturn("MINOR");
 
-        GroupChatService chatSvc = new GroupChatService(roomMapper, memberMapper, messageMapper, hub, cfg, redis);
-        ReflectionTestUtils.setField(chatSvc, "minorProtectionService", minorSvc);
+        GroupChatService chatSvc = new GroupChatService(roomMapper, memberMapper, messageMapper, hub, cfg, redis, minorSvc);
 
         // 1. Private invite room blocks uninvited direct join
         ChatRoom priv = new ChatRoom();

@@ -48,8 +48,7 @@ public class GroupChatService {
     private final StringRedisTemplate redisTemplate;
     @Autowired(required = false)
     private RiskEngineService riskEngineService;
-    @Autowired(required = false)
-    private MinorProtectionService minorProtectionService;
+    private final MinorProtectionService minorProtectionService;
     @Autowired(required = false)
     private SensitiveWordSafetyAdapter safety;
     @Autowired(required = false)
@@ -60,13 +59,15 @@ public class GroupChatService {
                             ChatMessageMapper messageMapper,
                             ChatRealtimeHub realtimeHub,
                             DynamicConfigService configService,
-                            StringRedisTemplate redisTemplate) {
+                            StringRedisTemplate redisTemplate,
+                            MinorProtectionService minorProtectionService) {
         this.roomMapper = roomMapper;
         this.memberMapper = memberMapper;
         this.messageMapper = messageMapper;
         this.realtimeHub = realtimeHub;
         this.configService = configService;
         this.redisTemplate = redisTemplate;
+        this.minorProtectionService = minorProtectionService;
     }
 
     private void requireEnabled() {

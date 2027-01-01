@@ -29,7 +29,8 @@ class StepUpAuthServiceTotpTest {
                 mock(DynamicConfigService.class),
                 mock(UserMapper.class),
                 mock(PasswordEncoder.class),
-                mock(AuditLogService.class));
+                mock(AuditLogService.class),
+                mock(com.fuzstar.backend.security.mfa.MfaService.class));
 
         when(valueOps.get("fs:stepup:1")).thenReturn("PASSWORD:9999999999");
         assertThat(svc.hasValidTotpStepUp(1L)).isFalse();

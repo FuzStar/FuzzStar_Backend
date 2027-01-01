@@ -92,7 +92,8 @@ class StepUpPasswordPolicyAndPiiTest {
         user.setPasswordHash(encoder.encode("StrongPass!42"));
         when(userMapper.selectById(7L)).thenReturn(user);
 
-        StepUpAuthService stepUp = new StepUpAuthService(redis, cfg, userMapper, encoder, audit);
+        StepUpAuthService stepUp = new StepUpAuthService(redis, cfg, userMapper, encoder, audit,
+                mock(com.fuzstar.backend.security.mfa.MfaService.class));
         assertThatThrownBy(() -> stepUp.requireStepUp(7L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.STEP_UP_REQUIRED);
