@@ -69,6 +69,27 @@ public class CaptchaService {
         return configService.getString("captcha.provider", "TENCENT_CAPTCHA").trim().toUpperCase(Locale.ROOT);
     }
 
+    public boolean isSceneRequired(String scene, boolean riskTriggered) {
+        if ("DISABLED".equals(activeProvider())) {
+            return false;
+        }
+        String raw = configService.getString("captcha.scene_modes_json", "{}");
+        try {
+            JsonNode modes = jsonMapper.readTree(raw);
+            String mode = modes.path(scene == null ? "" : scene.trim().toUpperCase(Locale.ROOT)).asText("DISABLED");
+            return "ALWAYS".equalsIgnoreCase(mode) || ("ON_RISK".equalsIgnoreCase(mode) && riskTriggered);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public CaptchaResult verifyIfRequired(String scene, CaptchaPayload payload, String clientIp, boolean riskTriggered) {
+        if (!isSceneRequired(scene, riskTriggered)) {
+            return new CaptchaResult(true, activeProvider(), "not_required");
+        }
+        return verify(payload, clientIp);
+    }
+
     public CaptchaResult verify(CaptchaPayload payload, String clientIp) {
         String provider = activeProvider();
         if ("DISABLED".equals(provider)) {

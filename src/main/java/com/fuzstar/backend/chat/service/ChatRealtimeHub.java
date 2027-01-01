@@ -2,23 +2,35 @@ package com.fuzstar.backend.chat.service;
 
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import jakarta.websocket.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 @Service
 public class ChatRealtimeHub {
 
+    public static final String REDIS_CHANNEL = "fs:chat:broadcast";
+    private static final Logger log = LoggerFactory.getLogger(ChatRealtimeHub.class);
+
+    private final String instanceId = UUID.randomUUID().toString();
     private final ConcurrentHashMap<Long, CopyOnWriteArrayList<SseEmitter>> sseByRoom = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, CopyOnWriteArrayList<Session>> wsByRoom = new ConcurrentHashMap<>();
     private final DynamicConfigService configService;
     private final JsonMapper jsonMapper;
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
 
     public ChatRealtimeHub(DynamicConfigService configService, JsonMapper jsonMapper) {
         this.configService = configService;
@@ -74,6 +86,40 @@ public class ChatRealtimeHub {
     }
 
     public void broadcast(Long roomId, String eventName, Object payload) {
+        dispatchLocal(roomId, eventName, payload);
+        if (redisTemplate != null) {
+            try {
+                String envelope = jsonMapper.writeValueAsString(Map.of(
+                        "origin", instanceId,
+                        "roomId", roomId,
+                        "event", eventName,
+                        "data", payload
+                ));
+                redisTemplate.convertAndSend(REDIS_CHANNEL, envelope);
+            } catch (Exception e) {
+                log.debug("Chat Redis Pub/Sub publish skipped: {}", e.getMessage());
+            }
+        }
+    }
+
+    public void onRedisMessage(String rawJson) {
+        try {
+            JsonNode node = jsonMapper.readTree(rawJson);
+            if (instanceId.equals(node.path("origin").asText(""))) {
+                return;
+            }
+            long roomId = node.path("roomId").asLong(-1L);
+            String eventName = node.path("event").asText("message");
+            JsonNode data = node.path("data");
+            if (roomId > 0) {
+                dispatchLocal(roomId, eventName, data);
+            }
+        } catch (Exception e) {
+            log.debug("Ignoring malformed chat pub/sub message: {}", e.getMessage());
+        }
+    }
+
+    private void dispatchLocal(Long roomId, String eventName, Object payload) {
         if (supportsSse()) {
             List<SseEmitter> sseList = sseByRoom.get(roomId);
             if (sseList != null) {

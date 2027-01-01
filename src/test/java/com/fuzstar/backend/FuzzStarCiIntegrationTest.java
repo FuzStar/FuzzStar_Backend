@@ -1491,7 +1491,7 @@ class FuzzStarCiIntegrationTest {
         conv.setUserAId(low);
         conv.setUserBId(high);
         conv.setIntroSenderId(userA.getId());
-        conv.setState("LOCKED");
+        conv.setState("PENDING");
         conv.setVersion(0);
         conv.setLastMessageAt(now);
         conv.setCreatedAt(now);
@@ -1507,6 +1507,60 @@ class FuzzStarCiIntegrationTest {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"intrude\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void v32ToV37SuiteShouldWorkOnPostgresAndRedis() {
+        OffsetDateTime now = OffsetDateTime.now();
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        User u1 = insertCiUser("ci_v37_a_" + s, now);
+        User u2 = insertCiUser("ci_v37_b_" + s, now);
+
+        // V32: Forum draft + edit lock + subscription
+        var forumEnh = context.getBean(com.fuzstar.backend.forum.enhanced.service.ForumEnhancedService.class);
+        var draft = forumEnh.saveDraft(u1.getId(), null, null, null, "Draft " + s, "<p>hi</p>", "hi");
+        assertThat(forumEnh.listMyDrafts(u1.getId())).extracting("id").contains(draft.getId());
+        assertThat(forumEnh.acquireEditLock(draft.getId(), u1.getId())).containsKey("ttlSeconds");
+        forumEnh.releaseEditLock(draft.getId(), u1.getId(), false);
+        forumEnh.deleteDraft(u1.getId(), draft.getId());
+
+        // V32: Search synonym expansion
+        var synSvc = context.getBean(com.fuzstar.backend.search.synonym.service.SearchSynonymService.class);
+        assertThat(synSvc.expandQuery("OC")).contains("设子");
+
+        // V34: Creator schedule board & slot
+        var schedSvc = context.getBean(com.fuzstar.backend.creator.schedule.service.CreatorScheduleService.class);
+        schedSvc.upsertProfile(u1.getId(), "FURSUIT_MAKER", "OPEN", 5000, 12000, "CNY", 8,
+                "https://mihuashi.com/u/demo", List.of("https://bilibili.com/demo"), "Open slots");
+        var slot = schedSvc.addSlot(u1.getId(), "Head #1", "WIP", 40, "2027-03", true, 1);
+        assertThat(schedSvc.getBoard(u1.getId(), false)).containsKey("slots");
+        schedSvc.deleteSlot(u1.getId(), slot.getId());
+
+        // V35: Open group chat + risk scoring wired
+        var chatSvc = context.getBean(com.fuzstar.backend.chat.service.GroupChatService.class);
+        var room = chatSvc.createRoom(u1.getId(), "ci_room_" + s, "PUBLIC_TOPIC", "CI Room", "desc", "ALL_AGES", 0, 10);
+        chatSvc.joinRoom(u2.getId(), room.getId());
+        var msg = chatSvc.sendMessage(u2.getId(), room.getId(), "hello group " + s, null, "TEXT");
+        assertThat(msg.getId()).isNotNull();
+        assertThat(chatSvc.listMessages(u1.getId(), room.getId(), 10)).isNotEmpty();
+
+        // V36: Recommendation engine signal & ranking
+        var recSvc = context.getBean(com.fuzstar.backend.recommendation.service.RecommendationEngineService.class);
+        recSvc.recordSignal(u1.getId(), "TAG", "fursuit", 5.0);
+        var ranked = recSvc.rankCandidates(u1.getId(), false, List.of(
+                new com.fuzstar.backend.recommendation.service.RecommendationEngineService.CandidateItem(100L, 10L, 1, 0, 0, List.of("misc"), now.minusHours(1)),
+                new com.fuzstar.backend.recommendation.service.RecommendationEngineService.CandidateItem(200L, 20L, 1, 0, 0, List.of("fursuit"), now.minusHours(2))
+        ));
+        assertThat(ranked.get(0).itemId()).isEqualTo(200L);
+
+        // V37: Risk engine evaluation + Captcha capabilities
+        var riskSvc = context.getBean(com.fuzstar.backend.risk.service.RiskEngineService.class);
+        var decision = riskSvc.evaluate(new com.fuzstar.backend.risk.service.RiskEngineService.RiskContext(
+                u1.getId(), false, "FORUM_POST", "127.0.0.1", "fp-ci", "POST", "1"));
+        assertThat(decision.decision()).isEqualTo("ALLOW");
+
+        var captchaSvc = context.getBean(com.fuzstar.backend.security.captcha.CaptchaService.class);
+        assertThat(captchaSvc.capabilities()).containsKey("provider");
     }
 
     private User insertCiUser(String username, OffsetDateTime now) {

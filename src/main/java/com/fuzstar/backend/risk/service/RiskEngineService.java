@@ -1,6 +1,8 @@
 package com.fuzstar.backend.risk.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.risk.mapper.RiskEntityListMapper;
 import com.fuzstar.backend.risk.mapper.RiskEventMapper;
@@ -106,6 +108,17 @@ public class RiskEngineService {
         recordEvent(ctx, scene, ipHash, totalScore, hitRules, decision, mode);
         String effective = "SHADOW".equals(mode) ? "ALLOW" : decision;
         return new RiskDecision(totalScore, effective, mode, hitRules);
+    }
+
+    public RiskDecision enforceOrThrow(RiskContext ctx) {
+        RiskDecision d = evaluate(ctx);
+        if ("BLOCK".equals(d.decision())) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED, "Action blocked by risk engine (score=" + d.score() + ")");
+        }
+        if ("CHALLENGE".equals(d.decision())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Captcha or step-up challenge required (score=" + d.score() + ")");
+        }
+        return d;
     }
 
     private String resolveDecision(int score) {

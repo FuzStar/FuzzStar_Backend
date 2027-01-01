@@ -10,6 +10,8 @@ import com.fuzstar.backend.chat.model.ChatRoomMember;
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.risk.service.RiskEngineService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,8 @@ public class GroupChatService {
     private final ChatRealtimeHub realtimeHub;
     private final DynamicConfigService configService;
     private final StringRedisTemplate redisTemplate;
+    @Autowired(required = false)
+    private RiskEngineService riskEngineService;
 
     public GroupChatService(ChatRoomMapper roomMapper,
                             ChatRoomMemberMapper memberMapper,
@@ -165,6 +169,12 @@ public class GroupChatService {
                 throw new BusinessException(ErrorCode.RATE_LIMITED, "Slow mode active, please wait " + slowSec + "s");
             }
         }
+        int riskScore = 0;
+        if (riskEngineService != null) {
+            RiskEngineService.RiskDecision decision = riskEngineService.enforceOrThrow(
+                    new RiskEngineService.RiskContext(senderId, false, "CHAT_MSG", "", "", "CHAT_ROOM", String.valueOf(roomId)));
+            riskScore = decision.score();
+        }
         ChatMessage msg = new ChatMessage();
         msg.setRoomId(roomId);
         msg.setSenderId(senderId);
@@ -172,7 +182,7 @@ public class GroupChatService {
         msg.setMsgType((msgType == null || msgType.isBlank()) ? "TEXT" : msgType.trim().toUpperCase(Locale.ROOT));
         msg.setContent(content.trim());
         msg.setAttachmentsJson("[]");
-        msg.setRiskScore(0);
+        msg.setRiskScore(riskScore);
         msg.setStatus("VISIBLE");
         msg.setCreatedAt(OffsetDateTime.now());
         messageMapper.insert(msg);
