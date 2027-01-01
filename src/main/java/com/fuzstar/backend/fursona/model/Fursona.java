@@ -30,6 +30,9 @@ public class Fursona {
     @TableField(typeHandler = JsonbStringTypeHandler.class)
     private String designerCredit;
     private Integer currentVersion;
+    private Boolean allowRetransfer;
+    private Boolean nonCommercialOnly;
+    private String derivativePolicy;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
     private OffsetDateTime deletedAt;
@@ -62,6 +65,12 @@ public class Fursona {
     public void setDesignerCredit(String designerCredit) { this.designerCredit = designerCredit; }
     public Integer getCurrentVersion() { return currentVersion; }
     public void setCurrentVersion(Integer currentVersion) { this.currentVersion = currentVersion; }
+    public Boolean getAllowRetransfer() { return allowRetransfer; }
+    public void setAllowRetransfer(Boolean allowRetransfer) { this.allowRetransfer = allowRetransfer; }
+    public Boolean getNonCommercialOnly() { return nonCommercialOnly; }
+    public void setNonCommercialOnly(Boolean nonCommercialOnly) { this.nonCommercialOnly = nonCommercialOnly; }
+    public String getDerivativePolicy() { return derivativePolicy; }
+    public void setDerivativePolicy(String derivativePolicy) { this.derivativePolicy = derivativePolicy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }

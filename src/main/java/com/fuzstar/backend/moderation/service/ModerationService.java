@@ -17,6 +17,7 @@ import com.fuzstar.backend.moderation.model.AuditLog;
 import com.fuzstar.backend.moderation.model.ModerationTask;
 import com.fuzstar.backend.moderation.model.Report;
 import com.fuzstar.backend.moderation.model.SensitiveWord;
+import com.fuzstar.backend.risk.reputation.ReputationAndCredibilityService;
 import com.fuzstar.backend.social.mapper.CommentMapper;
 import com.fuzstar.backend.social.model.Comment;
 import com.fuzstar.backend.social.service.NotificationService;
@@ -41,6 +42,8 @@ public class ModerationService {
     private final CommentMapper commentMapper;
     private final MediaAssetMapper mediaMapper;
     private final NotificationService notificationService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ReputationAndCredibilityService reputationService;
     @Autowired(required = false)
     private ClusterSyncBus clusterSyncBus;
     @Autowired(required = false)
@@ -67,6 +70,9 @@ public class ModerationService {
     }
 
     public Report createReport(Long reporterId, String targetType, Long targetId, String reason, String description) {
+        if (reputationService != null) {
+            reputationService.assertCanReport(reporterId);
+        }
         if (!Set.of("ARTWORK", "COMMENT", "FURSONA", "FURSUIT", "USER", "MEDIA").contains(targetType)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid report target type");
         }

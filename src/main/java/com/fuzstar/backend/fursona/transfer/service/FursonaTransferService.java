@@ -52,9 +52,13 @@ public class FursonaTransferService {
         if (!actorId.equals(sona.getOwnerUserId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Only the current owner can initiate ownership transfer");
         }
+        if (Boolean.FALSE.equals(sona.getAllowRetransfer())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "This fursona is locked against retransfer");
+        }
         if (userMapper.selectById(toUserId) == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Recipient user not found");
         }
+        int cooldownHours = Math.max(0, configService.getInt("fursona.transfer.cooldown_hours", 72));
         OffsetDateTime now = OffsetDateTime.now();
         FursonaOwnershipTransfer row = new FursonaOwnershipTransfer();
         row.setFursonaId(fursonaId);
@@ -62,6 +66,9 @@ public class FursonaTransferService {
         row.setToUserId(toUserId);
         row.setTransferReason(reason == null ? "" : reason.trim());
         row.setStatus("PENDING");
+        row.setCooldownUntil(cooldownHours > 0 ? now.plusHours(cooldownHours) : now);
+        row.setFrozen(false);
+        row.setFrozenReason("");
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         transferMapper.insert(row);
@@ -88,7 +95,13 @@ public class FursonaTransferService {
         if (!"PENDING".equals(row.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "Transfer request is no longer pending");
         }
+        if (Boolean.TRUE.equals(row.getFrozen())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Transfer is frozen pending dispute review");
+        }
         OffsetDateTime now = OffsetDateTime.now();
+        if (accept && row.getCooldownUntil() != null && row.getCooldownUntil().isAfter(now)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Transfer cooldown period has not elapsed yet");
+        }
         row.setRespondedAt(now);
         row.setUpdatedAt(now);
         if (accept) {

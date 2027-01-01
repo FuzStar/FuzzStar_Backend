@@ -15,6 +15,9 @@ public class FursonaOwnershipTransfer {
     private Long toUserId;
     private String transferReason;
     private String status;
+    private OffsetDateTime cooldownUntil;
+    private Boolean frozen;
+    private String frozenReason;
     private OffsetDateTime respondedAt;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
@@ -31,6 +34,12 @@ public class FursonaOwnershipTransfer {
     public void setTransferReason(String transferReason) { this.transferReason = transferReason; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public OffsetDateTime getCooldownUntil() { return cooldownUntil; }
+    public void setCooldownUntil(OffsetDateTime cooldownUntil) { this.cooldownUntil = cooldownUntil; }
+    public Boolean getFrozen() { return frozen; }
+    public void setFrozen(Boolean frozen) { this.frozen = frozen; }
+    public String getFrozenReason() { return frozenReason; }
+    public void setFrozenReason(String frozenReason) { this.frozenReason = frozenReason; }
     public OffsetDateTime getRespondedAt() { return respondedAt; }
     public void setRespondedAt(OffsetDateTime respondedAt) { this.respondedAt = respondedAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }

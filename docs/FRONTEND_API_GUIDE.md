@@ -131,3 +131,33 @@ export async function createDpopProof(method: string, fullUrl: string, accessTok
   - `GET /api/v1/admin/roles` / `POST /api/v1/admin/roles` / `PUT /api/v1/admin/roles/{id}` / `PUT /api/v1/admin/roles/{id}/permissions` / `DELETE /api/v1/admin/roles/{id}`.
   - `POST /api/v1/admin/roles/users/{userId}/{roleId}` / `DELETE /api/v1/admin/roles/users/{userId}/{roleId}` / `GET /api/v1/admin/roles/users/{userId}`.
   - All `/api/v1/admin/**` controllers now enforce `@rbac.hasPerm('...')` (with built-in `ADMIN` role bypass).
+
+---
+
+## V32–V39: Realtime Chat, Risk/Captcha/eKYC, Recommendation & Deep Business Logic
+
+### 1. Open Group Chat (SSE + WebSocket, V35 & V38)
+- `POST /api/v1/chat/rooms/{roomId}/ws-ticket` — obtain a short-lived single-use ticket (recommended over passing JWT in query string).
+- WebSocket endpoint: `/ws/chat/rooms/{roomId}?ticket=<wsTicket>` (Origin validated; enforces max concurrent sessions per user).
+- SSE fallback: `GET /api/v1/chat/rooms/{roomId}/stream`.
+- Send message with optional `clientMsgId` for idempotency; recover missed messages via `GET /api/v1/chat/rooms/{roomId}/messages/sync?afterId=<lastId>`.
+
+### 2. eKYC & Captcha Headers (V37)
+- **eKYC (Tencent Cloud)**: start session via `POST /api/v1/kyc/sessions`, then finalize after user returns via `POST /api/v1/kyc/sessions/{bizToken}/complete`.
+- **High-Risk Entry Guard**: when risk/captcha policies are enabled, high-risk `POST` routes accept:
+  - Generic / Tencent Tianyu / Cloudflare Turnstile / reCAPTCHA / hCaptcha: `X-Captcha-Token` (and optional `X-Captcha-Randstr` for Tencent)
+  - GeeTest v4: `X-GeeTest-Lot-Number`, `X-GeeTest-Captcha-Output`, `X-GeeTest-Pass-Token`, `X-GeeTest-Gen-Time`
+
+### 3. Feed, Search & DM Enhancements (V32–V36)
+- **Artwork Feed**: uses V36 recommendation engine when enabled; append `?chronological=true` to force pure chronological ordering.
+- **DM Internal Cards**: send `cardType` and `cardRefId` alongside message `body` (validated against ABAC visibility).
+
+### 4. OC Provenance, Co-authors & V39 Deep Business Logic (V38–V39)
+- **Artwork Collab Credits**: `/api/v1/artworks/{artworkId}/collab-credits` (do not confuse with legacy `/coauthors`).
+- **Fursona Transfer Rules & Provenance**: `fursonas` exposes `allowRetransfer`, `nonCommercialOnly`, and `derivativePolicy`; transfers enforce `cooldownUntil` (`fursona.transfer.cooldown_hours`) and `frozen` status.
+- **Content Warnings (CW) & Series**: collapsible CW masks and ordered content series/collections.
+- **Relationship Tiers**: manage special-care / close-friend tiers per followed user.
+- **Fursona Relations & Photo Tag Disputes**: graph links between OCs and formal dispute workflow for tagged convention photos.
+- **Reputation & Reporter Credibility**: `ModerationService.createReport(...)` enforces `reporter_credibility.muted_until` to curb false-report abuse.
+- **Notification Channel Preferences & DND**: `NotificationService.notifyUser(...)` honors user quiet hours (`dndEnabled`, `dndStartHour`, `dndEndHour`) before delivering notifications.
+- **Moderation Ticket Collaboration**: internal ticket notes and standardized action templates (`SFW_ONLY_REMINDER`, `HUMAN_CREATED_PROOF`, `PRIVACY_BLUR_APPROVED`).

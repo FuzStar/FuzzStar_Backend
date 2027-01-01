@@ -10,7 +10,8 @@
 | :--- | :--- |
 | **仓库定位** | 兽圈（Furry Fandom）文化社区纯后端服务（聚焦「设子/兽装档案 + 返图关联闭环」） |
 | **根包** | `com.fuzstar.backend` |
-| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V31`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **技术栈** | Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · Spring Authorization Server (OAuth 2.1 + OIDC) · MyBatis-Plus 3.5.19 · Flyway (`V1`–`V39`) · PostgreSQL 17 · Redis 7 · Bucket4j · ShedLock · Micrometer · S3 / RustFS |
+| **接口规模** | 89 Controllers · 510 Endpoints · 88 Tags · 33 Error Codes（详见 [API_REFERENCE.md](./API_REFERENCE.md)） |
 | **JSON 库** | **Jackson 3**（`tools.jackson.databind.json.JsonMapper`）— 禁止注入 Jackson 2 `ObjectMapper` |
 | **工作目录边界** | 仅修改 `FuzzStar_Backend`，**禁止修改兄弟仓库**（如 `h:\Community\Backend`） |
 | **在线文档** | Swagger UI / OpenAPI 3 在 `prod` 默认关闭，仅 `dev` profile 开启 |
@@ -43,7 +44,7 @@ flowchart LR
     Filters --> Interceptors["Interceptor<br/>DynamicRateLimit · GlobalMuteAndMinor"]
     Interceptors --> Controllers["RestControllers<br/>@PreAuthorize · @RequireFeature · @RateLimit"]
     Controllers --> Services["领域 Services<br/>AbacPolicyEngine · DynamicConfigService · AuditLogService"]
-    Services --> PG[("PostgreSQL 17<br/>Flyway V1-V24")]
+    Services --> PG[("PostgreSQL 17<br/>Flyway V1-V39")]
     Services --> Redis[("Redis 7<br/>配置缓存 · Session · RateLimit · PubSub · CounterBuffer")]
     Services --> S3[("S3 / RustFS<br/>私有桶 + 预签名 URL")]
     Services --> Outbox["Transactional Outbox<br/>domain_event_outbox"]
@@ -136,9 +137,9 @@ flowchart LR
 
 ---
 
-## 4. 数据库演进账本（Flyway V1–V24）
+## 4. 数据库演进账本（Flyway V1–V39）
 
-> **铁律**：严禁修改已落地的 `V1`–`V24` 迁移文件！任何新表/字段/默认配置必须新建 `V25__<desc>.sql`（默认配置用 `ON CONFLICT (config_key) DO NOTHING`）。
+> **铁律**：严禁修改已落地的 `V1`–`V39` 迁移文件！任何新表/字段/默认配置必须新建 `V40__<desc>.sql`（默认配置用 `ON CONFLICT (config_key) DO NOTHING`）。
 
 | 版本 | 核心内容 |
 | :--- | :--- |
@@ -173,6 +174,14 @@ flowchart LR
 | `V29` | 纪念账号一期 MVP（默认关闭 `feature.memorial_account.enabled=false`、双人复核、全链路 `MEMORIALIZED` 拦截） |
 | `V30` | 可控管理操作强制 TOTP Step-Up（`AdminTotpStepUpInterceptor`）与动态自定义角色/权限 RBAC（`rbac_*` 表、`@rbac.hasPerm(...)`） |
 | `V31` | 全量管理端 Controller 细粒度 `@rbac.hasPerm(...)` 权限点补齐与接线（11 个新增权限键），扩展跨用户 IDOR CI 矩阵 |
+| `V32` | 论坛 v2（草稿、编辑锁、编辑修订历史 `forum_post_edit_revisions`、订阅）、纪念账号二期扩展与搜索同义词 |
+| `V33` | 私信内部卡片引用、已读回执、SSE 推送（Redis Pub/Sub `fs:dm:broadcast`）、设备标签与 MQ 适配配置 |
+| `V34` | 创作者公开排单看板（`creator_schedule_slots`）与约稿队列双向同步 |
+| `V35` | 开放群聊（SSE + Jakarta WebSocket、短周期 `ws-ticket`、未成年人隔离、私密邀请码、敏感词/链接拦截、Redis Pub/Sub） |
+| `V36` | 可配置个性化推荐引擎 SPI（支持 `?chronological=true` 回到纯时间线，过滤多跳屏蔽词） |
+| `V37` | 腾讯云 eKYC（`GetDetectInfoEnhanced` + `/complete`）、风控规则引擎与 5 供应商人机验证 SPI（天御/CF/GeeTest v4/reCAPTCHA/hCaptcha） |
+| `V38` | P2 大厂深度套件：腾讯云 TMS/IMS 机审 SPI、群聊 `clientMsgId` 幂等与 `/messages/sync`、兽设转移溯源链、作品合创署名单 `artwork_collab_credits`、创作者数据洞察与后台批量清理 |
+| `V39` | 深度业务逻辑套件：CW 折叠警示与系列/合集、关注关系分层、兽设转移规则/冷却期/冻结与关系图谱、返图标签争议、动态信誉阶梯与举报人可信度（防滥用静默）、通知渠道偏好与免打扰时段（DND）、审核工单内部备注与标准话术模板 |
 
 ---
 

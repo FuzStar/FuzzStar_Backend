@@ -25,6 +25,8 @@ public class NotificationService {
     @Autowired(required = false)
     private NotificationSseHub sseHub;
     @Autowired(required = false)
+    private com.fuzstar.backend.social.preference.NotificationPreferenceService v39PreferenceService;
+    @Autowired(required = false)
     private DynamicConfigService configService;
 
     public NotificationService(NotificationMapper notificationMapper, JsonMapper jsonMapper) {
@@ -37,6 +39,9 @@ public class NotificationService {
             return;
         }
         if (preferenceService != null && !preferenceService.shouldDeliverInApp(userId, type)) {
+            return;
+        }
+        if (v39PreferenceService != null && !v39PreferenceService.shouldDeliverNow(userId)) {
             return;
         }
         String payloadJson;

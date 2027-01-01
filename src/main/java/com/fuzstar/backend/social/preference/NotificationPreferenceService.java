@@ -15,7 +15,7 @@ import java.util.Set;
 /**
  * Pillar 5: Per-channel notification preferences, quiet hours (DND), and digest mode.
  */
-@Service
+@Service("v39NotificationPreferenceService")
 public class NotificationPreferenceService {
 
     private static final Set<String> VALID_DIGEST = Set.of("INSTANT", "DAILY", "OFF");

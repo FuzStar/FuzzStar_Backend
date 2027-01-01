@@ -1,5 +1,7 @@
 package com.fuzstar.backend.risk.reputation;
 
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,24 @@ public class ReputationAndCredibilityService {
         if (score < probation) return "PROBATION";
         if (score >= trusted) return "TRUSTED";
         return "STANDARD";
+    }
+
+    public void assertCanReport(Long reporterUserId) {
+        if (reporterUserId == null) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT muted_until FROM reporter_credibility WHERE user_id = ?", reporterUserId);
+        if (rows.isEmpty()) {
+            return;
+        }
+        Object raw = rows.get(0).get("muted_until");
+        if (raw instanceof java.sql.Timestamp ts && ts.toInstant().isAfter(java.time.Instant.now())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Reporting privilege temporarily suspended due to abuse");
+        }
+        if (raw instanceof OffsetDateTime odt && odt.isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Reporting privilege temporarily suspended due to abuse");
+        }
     }
 
     @Transactional
