@@ -1498,15 +1498,23 @@ class FuzzStarCiIntegrationTest {
         conv.setUpdatedAt(now);
         dmConvMapper.insert(conv);
 
-        mockMvc.perform(get("/api/v1/dm/conversations/" + conv.getId() + "/messages")
-                        .header("Authorization", "Bearer " + tokenC))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/dm/conversations/" + conv.getId() + "/messages")
-                        .header("Authorization", "Bearer " + tokenC)
-                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{\"content\":\"intrude\"}"))
-                .andExpect(status().isForbidden());
+        var cfgSvc = context.getBean(com.fuzstar.backend.configcenter.DynamicConfigService.class);
+        User adminTmp = insertCiUser("ci_idor_adm_" + s, now);
+        String prevDm = cfgSvc.getString("feature.dm.enabled");
+        cfgSvc.updateConfig("feature.dm.enabled", "true", adminTmp.getId());
+        try {
+            mockMvc.perform(get("/api/v1/dm/conversations/" + conv.getId() + "/messages")
+                            .header("Authorization", "Bearer " + tokenC))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .post("/api/v1/dm/conversations/" + conv.getId() + "/messages")
+                            .header("Authorization", "Bearer " + tokenC)
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                            .content("{\"content\":\"intrude\"}"))
+                    .andExpect(status().isForbidden());
+        } finally {
+            cfgSvc.updateConfig("feature.dm.enabled", prevDm, adminTmp.getId());
+        }
     }
 
     @Test
