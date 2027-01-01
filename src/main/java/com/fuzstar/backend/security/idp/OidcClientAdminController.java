@@ -38,12 +38,14 @@ public class OidcClientAdminController {
 
     private final RegisteredClientRepository clientRepository;
     private final PasswordEncoder passwordEncoder;
-    @Autowired(required = false)
-    private StepUpAuthService stepUpAuthService;
+    private final StepUpAuthService stepUpAuthService;
 
-    public OidcClientAdminController(RegisteredClientRepository clientRepository, PasswordEncoder passwordEncoder) {
+    public OidcClientAdminController(RegisteredClientRepository clientRepository,
+                                     PasswordEncoder passwordEncoder,
+                                     StepUpAuthService stepUpAuthService) {
         this.clientRepository = clientRepository;
         this.passwordEncoder = passwordEncoder;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     public ApiResponse<Map<String, Object>> register(RegisterClientRequest req) {

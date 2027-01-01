@@ -26,13 +26,15 @@ import java.util.Map;
 public class NotificationController {
 
     private final NotificationService notificationService;
-    @Autowired(required = false)
-    private NotificationSseHub sseHub;
-    @Autowired(required = false)
-    private DynamicConfigService configService;
+    private final NotificationSseHub sseHub;
+    private final DynamicConfigService configService;
 
-    public NotificationController(NotificationService notificationService) {
+    public NotificationController(NotificationService notificationService,
+                                  NotificationSseHub sseHub,
+                                  DynamicConfigService configService) {
         this.notificationService = notificationService;
+        this.sseHub = sseHub;
+        this.configService = configService;
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

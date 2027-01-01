@@ -21,11 +21,11 @@ import java.util.Map;
 public class DynamicConfigController {
 
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private StepUpAuthService stepUpAuthService;
+    private final StepUpAuthService stepUpAuthService;
 
-    public DynamicConfigController(DynamicConfigService configService) {
+    public DynamicConfigController(DynamicConfigService configService, StepUpAuthService stepUpAuthService) {
         this.configService = configService;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     @GetMapping("/api/v1/configs/public")

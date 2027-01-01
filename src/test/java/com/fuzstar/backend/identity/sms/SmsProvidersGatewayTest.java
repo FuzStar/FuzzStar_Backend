@@ -5,6 +5,7 @@ import com.fuzstar.backend.common.exception.BusinessException;
 import com.fuzstar.backend.common.security.PiiProtectionService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.security.auth.AuthPrincipal;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -80,7 +81,7 @@ class SmsProvidersGatewayTest {
                 new AliyunDypnsGateway(cfg, pii),
                 new SmsBaoGateway(cfg, pii),
                 new TencentSmsGateway(cfg, pii, JsonMapper.builder().build())
-        ));
+        ), mock(StepUpAuthService.class));
         AuthPrincipal admin = new AuthPrincipal(1L, "admin", "ADMIN", 1, "ACTIVE");
         ctrl.updateProvider(admin, "SMSBAO", Map.of("sms.smsbao.username", "fox", "sms.smsbao.api_key", "raw-api-key"));
         verify(cfg).updateConfig("sms.smsbao.username", "fox", 1L);

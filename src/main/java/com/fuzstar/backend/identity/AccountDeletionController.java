@@ -27,13 +27,14 @@ public class AccountDeletionController {
 
     private final AccountDeletionService deletionService;
     private final ClientIpResolver clientIpResolver;
-    @Autowired(required = false)
-    private StepUpAuthService stepUpAuthService;
+    private final StepUpAuthService stepUpAuthService;
 
     public AccountDeletionController(AccountDeletionService deletionService,
-                                     ClientIpResolver clientIpResolver) {
+                                     ClientIpResolver clientIpResolver,
+                                     StepUpAuthService stepUpAuthService) {
         this.deletionService = deletionService;
         this.clientIpResolver = clientIpResolver;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     @GetMapping("/disclaimer")

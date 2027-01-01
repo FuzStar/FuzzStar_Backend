@@ -34,19 +34,20 @@ public class AuthController {
     private final DynamicConfigService configService;
     private final RefreshTokenService refreshTokenService;
     private final RefreshCookieCipher cookieCipher;
-    @Autowired(required = false)
-    private DpopProofService dpopProofService;
+    private final DpopProofService dpopProofService;
 
     public AuthController(AuthService authService,
                           EmailOtpService emailOtpService,
                           DynamicConfigService configService,
                           RefreshTokenService refreshTokenService,
-                          RefreshCookieCipher cookieCipher) {
+                          RefreshCookieCipher cookieCipher,
+                          DpopProofService dpopProofService) {
         this.authService = authService;
         this.emailOtpService = emailOtpService;
         this.configService = configService;
         this.refreshTokenService = refreshTokenService;
         this.cookieCipher = cookieCipher;
+        this.dpopProofService = dpopProofService;
     }
 
     @PostMapping("/otp/send")

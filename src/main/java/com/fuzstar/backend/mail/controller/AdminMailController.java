@@ -28,11 +28,11 @@ import java.util.Map;
 public class AdminMailController {
 
     private final DynamicMailService mailService;
-    @Autowired(required = false)
-    private StepUpAuthService stepUpAuthService;
+    private final StepUpAuthService stepUpAuthService;
 
-    public AdminMailController(DynamicMailService mailService) {
+    public AdminMailController(DynamicMailService mailService, StepUpAuthService stepUpAuthService) {
         this.mailService = mailService;
+        this.stepUpAuthService = stepUpAuthService;
     }
 
     @GetMapping("/config")

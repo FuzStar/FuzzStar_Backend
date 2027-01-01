@@ -48,14 +48,15 @@ public class AdminSmsConfigController {
     private final DynamicConfigService configService;
     private final PiiProtectionService pii;
     private final Map<String, SmsVerificationGateway> gateways;
-    @Autowired(required = false)
-    private StepUpAuthService stepUpAuthService;
+    private final StepUpAuthService stepUpAuthService;
 
     public AdminSmsConfigController(DynamicConfigService configService,
                                     PiiProtectionService pii,
-                                    List<SmsVerificationGateway> gatewayList) {
+                                    List<SmsVerificationGateway> gatewayList,
+                                    StepUpAuthService stepUpAuthService) {
         this.configService = configService;
         this.pii = pii;
+        this.stepUpAuthService = stepUpAuthService;
         Map<String, SmsVerificationGateway> map = new LinkedHashMap<>();
         for (SmsVerificationGateway g : gatewayList) {
             map.put(g.providerName().toUpperCase(Locale.ROOT), g);

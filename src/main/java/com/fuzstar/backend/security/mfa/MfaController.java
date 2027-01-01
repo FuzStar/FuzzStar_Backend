@@ -25,12 +25,14 @@ public class MfaController {
 
     private final MfaService mfaService;
     private final RecoveryCodeService recoveryCodeService;
-    @Autowired(required = false)
-    private DynamicConfigService configService;
+    private final DynamicConfigService configService;
 
-    public MfaController(MfaService mfaService, RecoveryCodeService recoveryCodeService) {
+    public MfaController(MfaService mfaService,
+                         RecoveryCodeService recoveryCodeService,
+                         DynamicConfigService configService) {
         this.mfaService = mfaService;
         this.recoveryCodeService = recoveryCodeService;
+        this.configService = configService;
     }
 
     @GetMapping("/mfa/status")

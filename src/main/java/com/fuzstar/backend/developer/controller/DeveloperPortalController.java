@@ -29,12 +29,14 @@ public class DeveloperPortalController {
 
     private final DeveloperPortalService service;
     private final DynamicConfigService configService;
-    @Autowired(required = false)
-    private DeveloperWebhookService webhookService;
+    private final DeveloperWebhookService webhookService;
 
-    public DeveloperPortalController(DeveloperPortalService service, DynamicConfigService configService) {
+    public DeveloperPortalController(DeveloperPortalService service,
+                                     DynamicConfigService configService,
+                                     DeveloperWebhookService webhookService) {
         this.service = service;
         this.configService = configService;
+        this.webhookService = webhookService;
     }
 
     @GetMapping("/oauth2/guide")

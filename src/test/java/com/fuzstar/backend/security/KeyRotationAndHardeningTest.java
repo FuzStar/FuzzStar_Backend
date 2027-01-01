@@ -10,6 +10,7 @@ import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.security.auth.RefreshCookieCipher;
 import com.fuzstar.backend.security.idp.OidcClientAdminController;
 import com.fuzstar.backend.security.mfa.TotpSecretCipher;
+import com.fuzstar.backend.security.stepup.StepUpAuthService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -80,7 +81,8 @@ class KeyRotationAndHardeningTest {
     @Test
     void oidcClientAdminShouldRejectNonLocalhostHttpRedirectUri() {
         RegisteredClientRepository repo = mock(RegisteredClientRepository.class);
-        OidcClientAdminController ctrl = new OidcClientAdminController(repo, mock(PasswordEncoder.class));
+        OidcClientAdminController ctrl = new OidcClientAdminController(
+                repo, mock(PasswordEncoder.class), mock(StepUpAuthService.class));
         assertThatThrownBy(() -> ctrl.register(new OidcClientAdminController.RegisterClientRequest(
                 "cli-1", "Bad App", null, List.of("http://evil.example.com/cb"), List.of("openid"))))
                 .isInstanceOf(BusinessException.class)

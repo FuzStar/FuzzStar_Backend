@@ -3,6 +3,7 @@ package com.fuzstar.backend.security.auth;
 import com.fuzstar.backend.config.BootstrapProperties;
 import com.fuzstar.backend.config.SecurityProperties;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
+import com.fuzstar.backend.security.dpop.DpopProofService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class AuthControllerTest {
         sec.setCookieEncryptionKey("unit-test-cookie-key-material-0123456789");
         cipher = new RefreshCookieCipher(sec, new BootstrapProperties());
         controller = new AuthController(authService, mock(EmailOtpService.class), configService,
-                mock(RefreshTokenService.class), cipher);
+                mock(RefreshTokenService.class), cipher, mock(DpopProofService.class));
         when(configService.getString("auth.refresh.transport_mode")).thenReturn("COOKIE_AND_BODY");
         when(configService.getString("auth.refresh.cookie_name")).thenReturn("fs_refresh_token");
         when(configService.getString("auth.refresh.cookie_same_site")).thenReturn("None");
