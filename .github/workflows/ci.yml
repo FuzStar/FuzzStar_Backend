@@ -93,7 +93,7 @@ jobs:
           cache: maven
 
       - name: Run PostgreSQL + Redis integration tests
-        run: mvn -B test -Dtest=FuzzStarCiIntegrationTest
+        run: mvn -B test -Dtest=*CiIntegrationTest
 
       - name: Build executable JAR
         run: mvn -B package -DskipTests
