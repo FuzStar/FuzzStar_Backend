@@ -44,6 +44,7 @@ class AllEndpointsAuthorizationUnitTest {
             "/api/v1/auth/otp/send",
             "/api/v1/auth/refresh",
             "/api/v1/auth/password/reset",
+            "/api/v1/auth/captcha/**",
             "/api/open/v1/**"
     );
 

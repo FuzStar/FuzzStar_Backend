@@ -9,9 +9,9 @@
 > - 开放平台与 OAuth 2.1 指南：[OPEN_PLATFORM_GUIDE.md](./OPEN_PLATFORM_GUIDE.md)
 > - 在线 OpenAPI / Swagger UI（仅 `dev` profile 默认开启）：`/swagger-ui.html`、`/v3/api-docs`
 
-- **控制器总数**：`69`
-- **业务端点总数**：`422`
-- **模块分组数（`@Tag`）**：`68`
+- **控制器总数**：`80`
+- **业务端点总数**：`477`
+- **模块分组数（`@Tag`）**：`79`
 - **技术栈**：Java 21 · Spring Boot 4.2.0 · Spring Security 7.0 · OAuth 2.1 / OIDC · PostgreSQL 17 · Redis 7 · Flyway V1–V24
 
 ## 1. 通用约定
@@ -110,6 +110,7 @@
 | [Admin - Forum Boards, Moderators & Trust Levels](#admin---forum-boards-moderators-trust-levels) | 1 | 6 | `/api/v1/admin/forum` |
 | [Admin - Four-Eyes Dual Approval](#admin---four-eyes-dual-approval) | 1 | 4 | `/api/v1/admin/approvals` |
 | [Admin - Multi-Provider SMS Configuration](#admin---multi-provider-sms-configuration) | 1 | 3 | `/api/v1/admin/sms` |
+| [Admin - Risk Engine Rules, Entity Lists & Events](#admin---risk-engine-rules-entity-lists-events) | 1 | 4 | `/api/v1/admin/risk` |
 | [Admin - Transactional Outbox & Pluggable MQ](#admin---transactional-outbox-pluggable-mq) | 1 | 3 | `/api/v1/admin/outbox` |
 | [Admin Governance Analytics](#admin-governance-analytics) | 1 | 1 | `/api/v1/admin/analytics` |
 | [Albums (Photographer Collections)](#albums-photographer-collections) | 1 | 6 | `/api/v1/albums`, `/api/v1/albums/{id}` |
@@ -128,19 +129,24 @@
 | [Convention Schedules (Pure Wiki) & Yearly Recap](#convention-schedules-pure-wiki-yearly-recap) | 1 | 6 | `/api/v1/conventions/{conventionId}`, `/api/v1/admin/conventions` |
 | [Conventions - Community Submissions & Organizer Claims](#conventions---community-submissions-organizer-claims) | 1 | 6 | `/api/v1/conventions/community` |
 | [Conventions (Pure-Info Wiki - No Ticketing)](#conventions-pure-info-wiki---no-ticketing) | 1 | 7 | `/api/v1/conventions`, `/api/v1/conventions/{slug}` |
+| [Creator / Maker Schedule & Queue Board (Display-Only)](#creator-maker-schedule-queue-board-display-only) | 1 | 7 | `/api/v1/creators/schedules` |
 | [Creator Tools (Commission Boards, Photo Claims, Social Bindings)](#creator-tools-commission-boards-photo-claims-social-bindings) | 1 | 13 | `/api/v1/creators/boards`, `/api/v1/creators/photo-claims` |
 | [Creator Verification Center](#creator-verification-center) | 1 | 6 | `/api/v1/verification/creators` |
 | [Culture Features (Fursuit Tagging, Ref Hotspots, Creator Directory)](#culture-features-fursuit-tagging-ref-hotspots-creator-directory) | 1 | 8 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/fursuit-tags` |
 | [Developer Center & OAuth 2.1 Self-Service](#developer-center-oauth-21-self-service) | 1 | 9 | `/api/v1/developer/oauth2`, `/api/v1/developer/apps` |
+| [Device & Session Security](#device-session-security) | 1 | 2 | `/api/v1/auth/devices` |
 | [Direct Messages (Restricted Icebreaker 1v1)](#direct-messages-restricted-icebreaker-1v1) | 1 | 8 | `/api/v1/dm/leads`, `/api/v1/dm/conversations` |
+| [Direct Messages Enhancements (SSE & Internal Cards)](#direct-messages-enhancements-sse-internal-cards) | 1 | 2 | `/api/v1/dm/stream`, `/api/v1/dm/capabilities` |
 | [Dynamic Config](#dynamic-config) | 1 | 3 | `/api/v1/configs/public`, `/api/v1/admin/configs` |
 | [Ecosystem - Clubs & Free Art Exchange](#ecosystem---clubs-free-art-exchange) | 1 | 8 | `/api/v1/ecosystem/clubs` |
 | [Ecosystem - Palettes, Fursuit Care & Convention Checklists](#ecosystem---palettes-fursuit-care-convention-checklists) | 1 | 9 | `/api/v1/ecosystem/culture` |
 | [Ecosystem - Provenance & i18n Translations](#ecosystem---provenance-i18n-translations) | 1 | 4 | `/api/v1/ecosystem/provenance`, `/api/v1/ecosystem/i18n` |
+| [eKYC Strong Identity Verification (Tencent Cloud)](#ekyc-strong-identity-verification-tencent-cloud) | 1 | 3 | `/api/v1/kyc/capabilities`, `/api/v1/kyc/me` |
 | [Engagement - Fursona & Fursuit Culture](#engagement---fursona-fursuit-culture) | 1 | 12 | `/api/v1/engagement/culture` |
 | [Engagement - Guestbook, Collections, Social Cards & CW](#engagement---guestbook-collections-social-cards-cw) | 1 | 13 | `/api/v1/engagement/curation` |
 | [Engagement - Polls, Photo Spots, Meetups & Reactions](#engagement---polls-photo-spots-meetups-reactions) | 1 | 9 | `/api/v1/engagement/interactions` |
 | [Forum (Boards, Topics, Posts, Trust & Wiki)](#forum-boards-topics-posts-trust-wiki) | 1 | 40 | `/api/v1/forum/boards`, `/api/v1/forum/topics` |
+| [Forum Enhancements (Drafts, Edit Locks, Revisions, Subscriptions)](#forum-enhancements-drafts-edit-locks-revisions-subscriptions) | 1 | 9 | `/api/v1/forum/v2` |
 | [Fursonas & Fursuits](#fursonas-fursuits) | 1 | 15 | `/api/v1/fursonas`, `/api/v1/fursonas/{id}` |
 | [Fursuit Care & Outing Logs](#fursuit-care-outing-logs) | 1 | 2 | `/api/v1/fursuits/{fursuitId}` |
 | [Gallery & @Fursona Claims](#gallery-fursona-claims) | 1 | 9 | `/api/v1/artworks`, `/api/v1/artworks/{id}` |
@@ -148,27 +154,32 @@
 | [Media (RustFS S3)](#media-rustfs-s3) | 1 | 5 | `/api/v1/media/upload`, `/api/v1/media/upload-clip` |
 | [Media Perceptual Hash Anti-Theft & Blocklist](#media-perceptual-hash-anti-theft-blocklist) | 1 | 4 | `/api/v1/admin/media-hashes`, `/api/v1/admin/media` |
 | [Memorial Accounts](#memorial-accounts) | 1 | 5 | `/api/v1/memorials/{username}`, `/api/v1/memorials/requests` |
+| [Memorial Accounts Phase 2 (Legacy Contacts, Tributes, Featured)](#memorial-accounts-phase-2-legacy-contacts-tributes-featured) | 1 | 8 | `/api/v1/memorials/legacy-contacts`, `/api/v1/memorials/{memorialUserId}` |
 | [MFA (TOTP 2FA) & 25-Char Emergency Recovery Codes](#mfa-totp-2fa-25-char-emergency-recovery-codes) | 1 | 7 | `/api/v1/auth/mfa`, `/api/v1/auth/recovery-codes` |
 | [Moderation, Tasks, Sensitive Words & Audit](#moderation-tasks-sensitive-words-audit) | 1 | 10 | `/api/v1/reports`, `/api/v1/admin/reports` |
 | [Muted Tags & Keywords](#muted-tags-keywords) | 1 | 3 | `/api/v1/users/me` |
 | [Notifications](#notifications) | 1 | 5 | `/api/v1/notifications/stream`, `/api/v1/notifications` |
 | [OAuth 2.1 / OIDC Client Admin](#oauth-21-oidc-client-admin) | 1 | 2 | `/api/v1/admin/oidc` |
+| [Open Group Chat (SSE + WebSocket Dual Transport)](#open-group-chat-sse-websocket-dual-transport) | 1 | 10 | `/api/v1/chat/capabilities`, `/api/v1/chat/rooms` |
 | [Open Platform Public API (X-API-Key)](#open-platform-public-api-x-api-key) | 1 | 4 | `/api/open/v1/health`, `/api/open/v1/artworks` |
 | [Ops & Security Alert Webhooks](#ops-security-alert-webhooks) | 1 | 3 | `/api/v1/admin/webhooks` |
 | [Passkey / WebAuthn (FIDO2)](#passkey-webauthn-fido2) | 1 | 6 | `/api/v1/auth/passkeys` |
 | [Penalties & Unban](#penalties-unban) | 1 | 9 | `/api/v1/penalties/me`, `/api/v1/penalties/pledge-template` |
 | [Personal Data Export (PIPL Compliance)](#personal-data-export-pipl-compliance) | 1 | 3 | `/api/v1/account/data-export` |
 | [Phone Binding SPI (Stores Hash Only)](#phone-binding-spi-stores-hash-only) | 1 | 2 | `/api/v1/users/me` |
+| [Pluggable Recommendation Engine SPI](#pluggable-recommendation-engine-spi) | 1 | 4 | `/api/v1/feed/recommendations` |
 | [Profile Showcase & Fursona Alternate Forms](#profile-showcase-fursona-alternate-forms) | 1 | 4 | `/api/v1/profile-showcase/fursonas`, `/api/v1/profile-showcase/me` |
 | [Public Bootstrap Capabilities](#public-bootstrap-capabilities) | 1 | 1 | `/api/v1/bootstrap` |
 | [Read-Only RSS Feeds](#read-only-rss-feeds) | 1 | 2 | `/api/v1/rss/artworks`, `/api/v1/rss/users` |
 | [RobotsTxtController](#robotstxtcontroller) | 1 | 1 | `/robots.txt` |
 | [Search - Faceted & Trending Tags](#search---faceted-trending-tags) | 1 | 2 | `/api/v1/search/trending-tags`, `/api/v1/search/faceted` |
 | [Search (Postgres + Reserved Elasticsearch SPI)](#search-postgres-reserved-elasticsearch-spi) | 1 | 1 | `/api/v1/search` |
+| [Search Synonyms & Query Expansion](#search-synonyms-query-expansion) | 1 | 4 | `/api/v1/search/synonyms`, `/api/v1/admin/search` |
 | [Share Cards - oEmbed & OpenGraph](#share-cards---oembed-opengraph) | 1 | 2 | `/api/v1/oembed`, `/api/v1/share/og` |
 | [Share Cards (Aggregated Payload for React Rendering)](#share-cards-aggregated-payload-for-react-rendering) | 1 | 2 | `/api/v1/users/{username}`, `/api/v1/fursonas/{id}` |
 | [Social (Light Public Interactions - Restricted Icebreaker DM)](#social-light-public-interactions---restricted-icebreaker-dm) | 1 | 12 | `/api/v1/social/follows`, `/api/v1/social/artworks` |
 | [Species Taxonomy & Tag Aliases](#species-taxonomy-tag-aliases) | 1 | 5 | `/api/v1/taxonomy/species`, `/api/v1/admin/taxonomy` |
+| [Unified 5-Provider CAPTCHA SPI](#unified-5-provider-captcha-spi) | 1 | 2 | `/api/v1/auth/captcha` |
 | [User Growth, Levels & Points](#user-growth-levels-points) | 1 | 7 | `/api/v1/growth/me`, `/api/v1/growth/checkin` |
 | [Worlds (Lore Universes)](#worlds-lore-universes) | 1 | 5 | `/api/v1/worlds`, `/api/v1/worlds/{slug}` |
 
@@ -194,9 +205,9 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/ops/users/{userId}/360` | ROLE_ADMIN | Masked 360 diagnostic view for user support & appeal reviews |
-| `POST` | `/api/v1/admin/ops/sensitive-words/dry-run` | ROLE_ADMIN | Test sample text against active sensitive words before publishing changes |
-| `POST` | `/api/v1/admin/ops/sensitive-words/batch-import` | ROLE_ADMIN | - |
+| `GET` | `/api/v1/admin/ops/users/{userId}/360` | JWT 登录 | Masked 360 diagnostic view for user support & appeal reviews |
+| `POST` | `/api/v1/admin/ops/sensitive-words/dry-run` | JWT 登录 | Test sample text against active sensitive words before publishing changes |
+| `POST` | `/api/v1/admin/ops/sensitive-words/batch-import` | JWT 登录 | - |
 
 ### Admin - Custom Roles & Permissions (RBAC)
 
@@ -206,15 +217,15 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/roles/permissions` | ROLE_ADMIN | List all registered RBAC permission keys |
-| `GET` | `/api/v1/admin/roles` | ROLE_ADMIN | List built-in and custom RBAC roles with assigned permissions |
-| `POST` | `/api/v1/admin/roles` | ROLE_ADMIN | Create a custom role with optional initial permission keys |
-| `PUT` | `/api/v1/admin/roles/{roleId}` | ROLE_ADMIN | Update a custom role display metadata or enabled flag |
-| `PUT` | `/api/v1/admin/roles/{roleId}/permissions` | ROLE_ADMIN | Replace the full permission set of a role |
-| `DELETE` | `/api/v1/admin/roles/{roleId}` | ROLE_ADMIN | Delete a custom role (built-in system roles cannot be deleted) |
-| `POST` | `/api/v1/admin/roles/{roleId}/users/{userId}` | ROLE_ADMIN | Assign a role to a user |
-| `DELETE` | `/api/v1/admin/roles/{roleId}/users/{userId}` | ROLE_ADMIN | Revoke a role from a user |
-| `GET` | `/api/v1/admin/roles/users/{userId}` | ROLE_ADMIN | Inspect a user's custom roles and effective permissions |
+| `GET` | `/api/v1/admin/roles/permissions` | JWT 登录 | List all registered RBAC permission keys |
+| `GET` | `/api/v1/admin/roles` | JWT 登录 | List built-in and custom RBAC roles with assigned permissions |
+| `POST` | `/api/v1/admin/roles` | JWT 登录 | Create a custom role with optional initial permission keys |
+| `PUT` | `/api/v1/admin/roles/{roleId}` | JWT 登录 | Update a custom role display metadata or enabled flag |
+| `PUT` | `/api/v1/admin/roles/{roleId}/permissions` | JWT 登录 | Replace the full permission set of a role |
+| `DELETE` | `/api/v1/admin/roles/{roleId}` | JWT 登录 | Delete a custom role (built-in system roles cannot be deleted) |
+| `POST` | `/api/v1/admin/roles/{roleId}/users/{userId}` | JWT 登录 | Assign a role to a user |
+| `DELETE` | `/api/v1/admin/roles/{roleId}/users/{userId}` | JWT 登录 | Revoke a role from a user |
+| `GET` | `/api/v1/admin/roles/users/{userId}` | JWT 登录 | Inspect a user's custom roles and effective permissions |
 
 ### Admin - Dynamic Mail Config & Custom Templates
 
@@ -224,14 +235,14 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/mail/config` | ROLE_ADMIN | Get dynamic SMTP mail configuration (password masked) |
-| `PUT` | `/api/v1/admin/mail/config` | ROLE_ADMIN | Update dynamic SMTP mail configuration (password encrypted at rest) · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/admin/mail/templates` | ROLE_ADMIN | - |
-| `GET` | `/api/v1/admin/mail/templates/{code}` | ROLE_ADMIN | - |
-| `PUT` | `/api/v1/admin/mail/templates/{code}` | ROLE_ADMIN | Create or update a custom database-backed email template · 限流: `ratelimit.write_per_minute` |
-| `DELETE` | `/api/v1/admin/mail/templates/{code}` | ROLE_ADMIN | - |
-| `POST` | `/api/v1/admin/mail/templates/{code}/preview` | ROLE_ADMIN | - |
-| `POST` | `/api/v1/admin/mail/test-send` | ROLE_ADMIN | 限流: `ratelimit.auth_per_minute` |
+| `GET` | `/api/v1/admin/mail/config` | JWT 登录 | Get dynamic SMTP mail configuration (password masked) |
+| `PUT` | `/api/v1/admin/mail/config` | JWT 登录 | Update dynamic SMTP mail configuration (password encrypted at rest) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/admin/mail/templates` | JWT 登录 | - |
+| `GET` | `/api/v1/admin/mail/templates/{code}` | JWT 登录 | - |
+| `PUT` | `/api/v1/admin/mail/templates/{code}` | JWT 登录 | Create or update a custom database-backed email template · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/admin/mail/templates/{code}` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/mail/templates/{code}/preview` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/mail/test-send` | JWT 登录 | 限流: `ratelimit.auth_per_minute` |
 
 ### Admin - Forum Boards, Moderators & Trust Levels
 
@@ -241,12 +252,12 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/admin/forum/boards` | ROLE_ADMIN | Create a forum board |
-| `PUT` | `/api/v1/admin/forum/boards/{boardId}` | ROLE_ADMIN | Update forum board rules and settings |
-| `POST` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | ROLE_ADMIN | Grant board moderator permission to a user |
-| `DELETE` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | ROLE_ADMIN | Revoke board moderator permission from a user |
-| `PUT` | `/api/v1/admin/forum/users/{userId}/trust-level` | ROLE_ADMIN | Manually override and optionally lock a user's forum trust level (TL0-TL4) |
-| `GET` | `/api/v1/admin/forum/anonymous/reveal` | ROLE_ADMIN / ROLE_MODERATOR | Reveal real author of an anonymous forum topic or post (audited) |
+| `POST` | `/api/v1/admin/forum/boards` | JWT 登录 | Create a forum board |
+| `PUT` | `/api/v1/admin/forum/boards/{boardId}` | JWT 登录 | Update forum board rules and settings |
+| `POST` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | JWT 登录 | Grant board moderator permission to a user |
+| `DELETE` | `/api/v1/admin/forum/boards/{boardId}/moderators/{userId}` | JWT 登录 | Revoke board moderator permission from a user |
+| `PUT` | `/api/v1/admin/forum/users/{userId}/trust-level` | JWT 登录 | Manually override and optionally lock a user's forum trust level (TL0-TL4) |
+| `GET` | `/api/v1/admin/forum/anonymous/reveal` | JWT 登录 | Reveal real author of an anonymous forum topic or post (audited) |
 
 ### Admin - Four-Eyes Dual Approval
 
@@ -256,10 +267,10 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/admin/approvals` | ROLE_ADMIN | Submit a high-risk administrative action for four-eyes approval · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/admin/approvals/pending` | ROLE_ADMIN | List pending four-eyes approval requests |
-| `POST` | `/api/v1/admin/approvals/{id}/approve` | ROLE_ADMIN | Approve a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/admin/approvals/{id}/reject` | ROLE_ADMIN | Reject a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/admin/approvals` | JWT 登录 | Submit a high-risk administrative action for four-eyes approval · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/admin/approvals/pending` | JWT 登录 | List pending four-eyes approval requests |
+| `POST` | `/api/v1/admin/approvals/{id}/approve` | JWT 登录 | Approve a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/admin/approvals/{id}/reject` | JWT 登录 | Reject a pending request (must be a different administrator) · 限流: `ratelimit.write_per_minute` |
 
 ### Admin - Multi-Provider SMS Configuration
 
@@ -269,9 +280,22 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/sms/providers` | ROLE_ADMIN | List SMS providers, active selection, and masked configuration status |
-| `PUT` | `/api/v1/admin/sms/active` | ROLE_ADMIN | Switch active SMS provider and dry-run mode · 限流: `ratelimit.write_per_minute` |
-| `PUT` | `/api/v1/admin/sms/providers/{provider}` | ROLE_ADMIN | Update SMS provider settings (secrets encrypted at rest) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/admin/sms/providers` | JWT 登录 | List SMS providers, active selection, and masked configuration status |
+| `PUT` | `/api/v1/admin/sms/active` | JWT 登录 | Switch active SMS provider and dry-run mode · 限流: `ratelimit.write_per_minute` |
+| `PUT` | `/api/v1/admin/sms/providers/{provider}` | JWT 登录 | Update SMS provider settings (secrets encrypted at rest) · 限流: `ratelimit.write_per_minute` |
+
+### Admin - Risk Engine Rules, Entity Lists & Events
+
+#### RiskAdminController（4 个端点）
+
+> 源码：[RiskAdminController.java](../src/main/java/com/fuzstar/backend/risk/controller/RiskAdminController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/admin/risk/rules` | JWT 登录 | List all risk engine rules |
+| `POST` | `/api/v1/admin/risk/rules` | JWT 登录 | Create or update a risk rule |
+| `GET` | `/api/v1/admin/risk/events` | JWT 登录 | List recent triggered risk events |
+| `POST` | `/api/v1/admin/risk/entities` | JWT 登录 | Add an entry to risk white/black/gray entity list |
 
 ### Admin - Transactional Outbox & Pluggable MQ
 
@@ -281,9 +305,9 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/outbox/dead` | ROLE_ADMIN | List dead-letter outbox events |
-| `POST` | `/api/v1/admin/outbox/{id}/retry` | ROLE_ADMIN | Replay a dead-letter outbox event |
-| `GET` | `/api/v1/admin/outbox/mq-providers` | ROLE_ADMIN | List active MQ provider and reserved MQ adapters status |
+| `GET` | `/api/v1/admin/outbox/dead` | JWT 登录 | List dead-letter outbox events |
+| `POST` | `/api/v1/admin/outbox/{id}/retry` | JWT 登录 | Replay a dead-letter outbox event |
+| `GET` | `/api/v1/admin/outbox/mq-providers` | JWT 登录 | List active MQ provider and reserved MQ adapters status |
 
 ### Admin Governance Analytics
 
@@ -293,7 +317,7 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/analytics/overview` | ROLE_ADMIN / ROLE_MODERATOR | Cached governance overview metrics (30s TTL) |
+| `GET` | `/api/v1/admin/analytics/overview` | JWT 登录 | Cached governance overview metrics (30s TTL) |
 
 ### Albums (Photographer Collections)
 
@@ -318,9 +342,9 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/audit/verify` | ROLE_ADMIN | - |
-| `GET` | `/api/v1/admin/audit` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `GET` | `/api/v1/admin/audit/export` | ROLE_ADMIN | - |
+| `GET` | `/api/v1/admin/audit/verify` | JWT 登录 | - |
+| `GET` | `/api/v1/admin/audit` | ROLE_MODERATOR | - |
+| `GET` | `/api/v1/admin/audit/export` | JWT 登录 | - |
 
 ### Auth - QR Code Login
 
@@ -395,8 +419,8 @@
 | `GET` | `/api/v1/users/{userId}/badges` | JWT 登录 | 开关: `feature.badges.enabled` |
 | `GET` | `/api/v1/users/{userId}/all-badges` | JWT 登录 | Unified public badges view combining community badges and approved creator verification badges |
 | `PUT` | `/api/v1/users/me/badges/{badgeId}/pin` | JWT 登录 | - |
-| `POST` | `/api/v1/admin/badges` | ROLE_ADMIN | - |
-| `POST` | `/api/v1/admin/badges/grant` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `POST` | `/api/v1/admin/badges` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/badges/grant` | ROLE_MODERATOR | - |
 | `GET` | `/api/v1/announcements` | JWT 登录 | 开关: `feature.announcements.enabled` |
 | `POST` | `/api/v1/announcements/{id}/ack` | JWT 登录 | - |
 | `POST` | `/api/v1/admin/announcements` | ROLE_ADMIN | - |
@@ -411,7 +435,7 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/guidelines/current` | 公开 | - |
 | `POST` | `/api/v1/guidelines/{version}/ack` | JWT 登录 | - |
-| `POST` | `/api/v1/admin/guidelines` | ROLE_ADMIN | - |
+| `POST` | `/api/v1/admin/guidelines` | JWT 登录 | - |
 
 ### Community Prompts (Non-Commercial Theme Events)
 
@@ -423,7 +447,7 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/prompts` | JWT 登录 | 开关: `feature.prompts.enabled` |
 | `GET` | `/api/v1/prompts/{slug}` | 公开 | Get prompt detail and artworks matching its tag · 开关: `feature.prompts.enabled` |
-| `POST` | `/api/v1/admin/prompts` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `POST` | `/api/v1/admin/prompts` | JWT 登录 | - |
 
 ### Compliance - Copyright Takedown
 
@@ -434,10 +458,10 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/compliance/copyright/claims` | JWT 登录 | Submit a copyright takedown claim · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/compliance/copyright/claims` | ROLE_ADMIN / ROLE_MODERATOR | List copyright takedown claims |
-| `POST` | `/api/v1/compliance/copyright/claims/{id}/review` | ROLE_ADMIN / ROLE_MODERATOR | Approve (apply takedown) or reject a copyright claim · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/compliance/copyright/claims` | JWT 登录 | List copyright takedown claims |
+| `POST` | `/api/v1/compliance/copyright/claims/{id}/review` | JWT 登录 | Approve (apply takedown) or reject a copyright claim · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/compliance/copyright/claims/{id}/counter-notice` | JWT 登录 | File a counter-notice against an applied takedown · 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/compliance/copyright/claims/{id}/restore` | ROLE_ADMIN / ROLE_MODERATOR | Restore content after reviewing a counter-notice · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/compliance/copyright/claims/{id}/restore` | JWT 登录 | Restore content after reviewing a counter-notice · 限流: `ratelimit.write_per_minute` |
 
 ### Compliance - Legal Consent
 
@@ -452,7 +476,7 @@
 | `GET` | `/api/v1/compliance/legal/history` | JWT 登录 | List current user's legal consent ledger |
 | `POST` | `/api/v1/compliance/legal/accept` | JWT 登录 | Record user consent for a specific legal document version · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/compliance/legal/withdraw` | JWT 登录 | Withdraw consent for a specific legal document version · 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/compliance/legal/admin/publish` | ROLE_ADMIN | Publish a new legal document version · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/compliance/legal/admin/publish` | JWT 登录 | Publish a new legal document version · 限流: `ratelimit.write_per_minute` |
 
 ### Compliance - Minor Protection
 
@@ -466,7 +490,7 @@
 | `POST` | `/api/v1/compliance/minor/declare-birth` | JWT 登录 | Declare birth year and month (locked after submission) · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/compliance/minor/teen-mode/enable` | JWT 登录 | Enable teen mode protected by an independent guardian PIN · 限流: `ratelimit.auth_per_minute` |
 | `POST` | `/api/v1/compliance/minor/teen-mode/disable` | JWT 登录 | Disable teen mode using the guardian PIN · 限流: `ratelimit.auth_per_minute` |
-| `POST` | `/api/v1/compliance/minor/admin/{userId}/mark-minor` | ROLE_ADMIN / ROLE_MODERATOR | Moderator override to mark an account as MINOR_VERIFIED · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/compliance/minor/admin/{userId}/mark-minor` | JWT 登录 | Moderator override to mark an account as MINOR_VERIFIED · 限流: `ratelimit.write_per_minute` |
 
 ### Compliance - Transparency Report
 
@@ -488,8 +512,8 @@
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/appeals/content` | JWT 登录 | Submit a content moderation appeal with optional original-work proof mediaIds · 开关: `feature.content_appeal.enabled` · 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/appeals/content/mine` | JWT 登录 | - |
-| `GET` | `/api/v1/admin/appeals/content` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `POST` | `/api/v1/admin/appeals/content/{id}/review` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `GET` | `/api/v1/admin/appeals/content` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/appeals/content/{id}/review` | JWT 登录 | - |
 
 ### Convention Schedules (Pure Wiki) & Yearly Recap
 
@@ -500,7 +524,7 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/conventions/{conventionId}/schedules` | 公开 | - |
-| `POST` | `/api/v1/admin/conventions/{conventionId}/schedules` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `POST` | `/api/v1/admin/conventions/{conventionId}/schedules` | JWT 登录 | - |
 | `POST` | `/api/v1/conventions/schedules/{scheduleId}/bookmark` | JWT 登录 | - |
 | `DELETE` | `/api/v1/conventions/schedules/{scheduleId}/bookmark` | JWT 登录 | - |
 | `GET` | `/api/v1/conventions/schedules/my-bookmarks` | JWT 登录 | - |
@@ -515,11 +539,11 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/conventions/community/submissions` | JWT 登录 | Submit a new convention wiki entry or correction with official source proof · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/conventions/community/submissions/pending` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `POST` | `/api/v1/conventions/community/submissions/{id}/review` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `GET` | `/api/v1/conventions/community/submissions/pending` | 公开 | - |
+| `POST` | `/api/v1/conventions/community/submissions/{id}/review` | JWT 登录 | - |
 | `POST` | `/api/v1/conventions/community/{conventionId}/claims` | JWT 登录 | Issue a one-time challenge code for official convention organizer claim · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/conventions/community/claims/{claimId}/submit` | JWT 登录 | 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/conventions/community/claims/{claimId}/review` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `POST` | `/api/v1/conventions/community/claims/{claimId}/review` | JWT 登录 | - |
 
 ### Conventions (Pure-Info Wiki - No Ticketing)
 
@@ -531,11 +555,27 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/conventions` | JWT 登录 | List pure-info convention wiki entries · 开关: `feature.convention.enabled` |
 | `GET` | `/api/v1/conventions/{slug}` | 公开 | Standalone pure-info convention wiki detail page (zero ticketing) · 开关: `feature.convention.enabled` |
-| `POST` | `/api/v1/conventions` | ROLE_ADMIN / ROLE_MODERATOR | Create a pure-info convention wiki page (no ticketing fields) |
+| `POST` | `/api/v1/conventions` | JWT 登录 | Create a pure-info convention wiki page (no ticketing fields) |
 | `POST` | `/api/v1/conventions/{slug}/checkin` | JWT 登录 | Check in to a convention (INTERESTED / ATTENDED / FURSUITING) · 开关: `feature.convention.enabled` |
 | `DELETE` | `/api/v1/conventions/{slug}/checkin` | JWT 登录 | - |
 | `GET` | `/api/v1/conventions/{slug}/checkins` | 公开 | - |
 | `GET` | `/api/v1/conventions/{slug}/artworks` | 公开 | List approved public photos/artworks linked to this convention |
+
+### Creator / Maker Schedule & Queue Board (Display-Only)
+
+#### CreatorScheduleController（7 个端点）
+
+> 源码：[CreatorScheduleController.java](../src/main/java/com/fuzstar/backend/creator/schedule/controller/CreatorScheduleController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `PUT` | `/api/v1/creators/schedules/me` | JWT 登录 | Update my commission status light and showcase profile (no payments) · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/creators/schedules/{creatorId}` | 公开 | Get a creator's schedule board and public queue slots |
+| `POST` | `/api/v1/creators/schedules/me/slots` | JWT 登录 | Add a queue slot to my schedule board · 限流: `ratelimit.write_per_minute` |
+| `PATCH` | `/api/v1/creators/schedules/me/slots/{slotId}` | JWT 登录 | Update a queue slot stage or progress · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/creators/schedules/me/slots/{slotId}` | JWT 登录 | Delete a queue slot from my schedule board |
+| `POST` | `/api/v1/creators/schedules/{creatorId}/subscribe` | JWT 登录 | Subscribe to open-slot notifications for a creator · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/creators/schedules/{creatorId}/subscribe` | JWT 登录 | Unsubscribe from open-slot notifications for a creator |
 
 ### Creator Tools (Commission Boards, Photo Claims, Social Bindings)
 
@@ -570,8 +610,8 @@
 | `POST` | `/api/v1/verification/creators/challenge` | JWT 登录 | Issue a one-time external bio verification code for artist/maker/UP/photographer verification · 限流: `ratelimit.write_per_minute` |
 | `POST` | `/api/v1/verification/creators/{id}/submit` | JWT 登录 | 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/verification/creators/users/{userId}/badges` | 公开 | - |
-| `GET` | `/api/v1/verification/creators/admin/pending` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `POST` | `/api/v1/verification/creators/admin/{id}/review` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `GET` | `/api/v1/verification/creators/admin/pending` | JWT 登录 | - |
+| `POST` | `/api/v1/verification/creators/admin/{id}/review` | JWT 登录 | - |
 | `POST` | `/api/v1/verification/creators/admin/{id}/revoke` | ROLE_ADMIN | - |
 
 ### Culture Features (Fursuit Tagging, Ref Hotspots, Creator Directory)
@@ -609,6 +649,17 @@
 | `GET` | `/api/v1/developer/apps/{appId}/webhooks/deliveries` | JWT 登录 | List recent webhook delivery attempts for a developer app |
 | `POST` | `/api/v1/developer/apps/{appId}/webhooks/test` | JWT 登录 | Send a signed test webhook event to the developer app · 限流: `ratelimit.write_per_minute` |
 
+### Device & Session Security
+
+#### DeviceSecurityController（2 个端点）
+
+> 源码：[DeviceSecurityController.java](../src/main/java/com/fuzstar/backend/security/device/DeviceSecurityController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `PUT` | `/api/v1/auth/devices/{familyId}/label` | JWT 登录 | Assign a custom friendly name to a logged-in device session · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/auth/devices/{familyId}/trust` | JWT 登录 | Mark or unmark a device session as trusted · 限流: `ratelimit.write_per_minute` |
+
 ### Direct Messages (Restricted Icebreaker 1v1)
 
 #### DmController（8 个端点）
@@ -626,6 +677,17 @@
 | `POST` | `/api/v1/dm/conversations/{conversationId}/hide` | JWT 登录 | Hide a conversation from own list without removing the permanent dedup record · 开关: `feature.dm.enabled` · 限流: `ratelimit.dm_per_minute` |
 | `POST` | `/api/v1/dm/messages/{messageId}/reports` | JWT 登录 | Report a DM message into the moderation queue · 开关: `feature.dm.enabled` · 限流: `ratelimit.write_per_minute` |
 
+### Direct Messages Enhancements (SSE & Internal Cards)
+
+#### DmEnhancedController（2 个端点）
+
+> 源码：[DmEnhancedController.java](../src/main/java/com/fuzstar/backend/dm/enhanced/DmEnhancedController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/dm/stream` | JWT 登录 | Subscribe to real-time DM SSE events for the current user |
+| `GET` | `/api/v1/dm/capabilities` | JWT 登录 | Get configured DM capabilities and allowed icebreaker card types |
+
 ### Dynamic Config
 
 #### DynamicConfigController（3 个端点）
@@ -635,8 +697,8 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/configs/public` | 公开 | Get public runtime configs for React SPA |
-| `GET` | `/api/v1/admin/configs` | ROLE_ADMIN | List all dynamic configs |
-| `PUT` | `/api/v1/admin/configs/{key}` | ROLE_ADMIN | Update a dynamic config value and evict Redis cache immediately |
+| `GET` | `/api/v1/admin/configs` | JWT 登录 | List all dynamic configs |
+| `PUT` | `/api/v1/admin/configs/{key}` | JWT 登录 | Update a dynamic config value and evict Redis cache immediately |
 
 ### Ecosystem - Clubs & Free Art Exchange
 
@@ -685,6 +747,18 @@
 | `GET` | `/api/v1/ecosystem/provenance/{artworkId}/bundle` | 公开 | - |
 | `PUT` | `/api/v1/ecosystem/i18n/translations` | JWT 登录 | 限流: `ratelimit.write_per_minute` |
 | `GET` | `/api/v1/ecosystem/i18n/translations` | 公开 | - |
+
+### eKYC Strong Identity Verification (Tencent Cloud)
+
+#### KycController（3 个端点）
+
+> 源码：[KycController.java](../src/main/java/com/fuzstar/backend/compliance/kyc/controller/KycController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/kyc/capabilities` | 公开 | Get active eKYC provider and whether credentials are configured |
+| `GET` | `/api/v1/kyc/me` | JWT 登录 | Get my anonymized eKYC verification status |
+| `POST` | `/api/v1/kyc/sessions` | JWT 登录 | Create a Tencent Cloud eKYC verification session · 限流: `ratelimit.write_per_minute` |
 
 ### Engagement - Fursona & Fursuit Culture
 
@@ -796,6 +870,24 @@
 | `GET` | `/api/v1/forum/rss` | 公开 | Global forum RSS 2.0 feed |
 | `GET` | `/api/v1/forum/boards/{slug}/rss` | 公开 | Per-board forum RSS 2.0 feed |
 
+### Forum Enhancements (Drafts, Edit Locks, Revisions, Subscriptions)
+
+#### ForumEnhancedController（9 个端点）
+
+> 源码：[ForumEnhancedController.java](../src/main/java/com/fuzstar/backend/forum/enhanced/controller/ForumEnhancedController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/forum/v2/drafts` | JWT 登录 | Create or autosave a forum post draft · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/forum/v2/drafts` | JWT 登录 | List my autosaved forum drafts |
+| `DELETE` | `/api/v1/forum/v2/drafts/{draftId}` | JWT 登录 | Delete one of my forum drafts · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/forum/v2/posts/{postId}/edit-lock` | JWT 登录 | Acquire or renew an edit conflict lock on a forum post · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/forum/v2/posts/{postId}/edit-lock` | JWT 登录 | Release an edit conflict lock on a forum post |
+| `GET` | `/api/v1/forum/v2/posts/{postId}/revisions` | JWT 登录 | List revision history for a forum post |
+| `POST` | `/api/v1/forum/v2/threads/{threadId}/subscription` | JWT 登录 | Subscribe to a forum thread · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/forum/v2/threads/{threadId}/subscription` | JWT 登录 | Unsubscribe from a forum thread |
+| `GET` | `/api/v1/forum/v2/subscriptions` | JWT 登录 | List my forum thread subscriptions |
+
 ### Fursonas & Fursuits
 
 #### FursonaController（15 个端点）
@@ -867,7 +959,7 @@
 | `POST` | `/api/v1/blocks/{targetUserId}` | JWT 登录 | Block a user (bilateral hard isolation) |
 | `DELETE` | `/api/v1/blocks/{targetUserId}` | JWT 登录 | - |
 | `GET` | `/api/v1/blocks` | JWT 登录 | - |
-| `POST` | `/api/v1/admin/invite-codes` | ROLE_ADMIN | Generate an invite code |
+| `POST` | `/api/v1/admin/invite-codes` | JWT 登录 | Generate an invite code |
 
 ### Media (RustFS S3)
 
@@ -891,10 +983,10 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/media-hashes/blocked` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `POST` | `/api/v1/admin/media-hashes/blocked` | ROLE_ADMIN / ROLE_MODERATOR | Add a 16-hex perceptual dHash to the image blocklist |
-| `DELETE` | `/api/v1/admin/media-hashes/blocked/{id}` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `GET` | `/api/v1/admin/media/similar` | ROLE_ADMIN / ROLE_MODERATOR | Find uploaded images within Hamming distance threshold of a given dHash |
+| `GET` | `/api/v1/admin/media-hashes/blocked` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/media-hashes/blocked` | JWT 登录 | Add a 16-hex perceptual dHash to the image blocklist |
+| `DELETE` | `/api/v1/admin/media-hashes/blocked/{id}` | JWT 登录 | - |
+| `GET` | `/api/v1/admin/media/similar` | JWT 登录 | Find uploaded images within Hamming distance threshold of a given dHash |
 
 ### Memorial Accounts
 
@@ -906,9 +998,26 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/memorials/{username}` | 公开 | View public memorial profile information for a memorialized account |
 | `POST` | `/api/v1/memorials/requests` | JWT 登录 | Submit a memorialization or reversal request (requires four-eyes admin approval) · 开关: `feature.memorial_account.enabled` · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/admin/memorials/requests` | ROLE_ADMIN | Admin: list memorial account requests |
-| `POST` | `/api/v1/admin/memorials/requests/{id}/approve` | ROLE_ADMIN | Admin: approve a memorial account request (strictly forbids self-approval) |
-| `POST` | `/api/v1/admin/memorials/requests/{id}/reject` | ROLE_ADMIN | Admin: reject a memorial account request |
+| `GET` | `/api/v1/admin/memorials/requests` | JWT 登录 | Admin: list memorial account requests |
+| `POST` | `/api/v1/admin/memorials/requests/{id}/approve` | JWT 登录 | Admin: approve a memorial account request (strictly forbids self-approval) |
+| `POST` | `/api/v1/admin/memorials/requests/{id}/reject` | JWT 登录 | Admin: reject a memorial account request |
+
+### Memorial Accounts Phase 2 (Legacy Contacts, Tributes, Featured)
+
+#### MemorialPhase2Controller（8 个端点）
+
+> 源码：[MemorialPhase2Controller.java](../src/main/java/com/fuzstar/backend/identity/memorial/phase2/controller/MemorialPhase2Controller.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/memorials/legacy-contacts` | JWT 登录 | Designate a legacy contact for my account · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/memorials/legacy-contacts/{id}/respond` | JWT 登录 | Accept or decline a legacy contact invitation · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/memorials/legacy-contacts/me` | JWT 登录 | List my designated legacy contacts |
+| `POST` | `/api/v1/memorials/{memorialUserId}/tributes` | JWT 登录 | Submit a flower or message tribute to a memorialized profile · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/memorials/{memorialUserId}/tributes` | 公开 | List visible tributes on a memorialized profile |
+| `GET` | `/api/v1/memorials/{memorialUserId}/featured` | 公开 | List featured read-only items on a memorialized profile |
+| `POST` | `/api/v1/admin/memorials/tributes/{tributeId}/review` | JWT 登录 | Admin: approve or reject a memorial tribute |
+| `POST` | `/api/v1/admin/memorials/{memorialUserId}/featured` | JWT 登录 | Admin: add a featured read-only item to a memorialized profile |
 
 ### MFA (TOTP 2FA) & 25-Char Emergency Recovery Codes
 
@@ -935,15 +1044,15 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/reports` | JWT 登录 | Submit a report (supports NSFW_VIOLATION, SUSPECTED_AI, ART_THEFT, DOXXING, COMMERCIAL_OR_TICKET_SPAM) · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/admin/reports` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `POST` | `/api/v1/admin/reports/{id}/handle` | ROLE_ADMIN / ROLE_MODERATOR | - |
-| `GET` | `/api/v1/admin/moderation/tasks` | ROLE_ADMIN / ROLE_MODERATOR | List moderation tasks queue (PENDING / APPROVED / REJECTED) |
-| `POST` | `/api/v1/admin/moderation/tasks/{id}/claim` | ROLE_ADMIN / ROLE_MODERATOR | Atomically claim a pending moderation task to prevent double review |
-| `POST` | `/api/v1/admin/moderation/tasks/{id}/review` | ROLE_ADMIN / ROLE_MODERATOR | Approve or reject a moderation task and update target entity status |
-| `GET` | `/api/v1/admin/sensitive-words` | ROLE_ADMIN / ROLE_MODERATOR | - |
+| `GET` | `/api/v1/admin/reports` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/reports/{id}/handle` | JWT 登录 | - |
+| `GET` | `/api/v1/admin/moderation/tasks` | JWT 登录 | List moderation tasks queue (PENDING / APPROVED / REJECTED) |
+| `POST` | `/api/v1/admin/moderation/tasks/{id}/claim` | JWT 登录 | Atomically claim a pending moderation task to prevent double review |
+| `POST` | `/api/v1/admin/moderation/tasks/{id}/review` | JWT 登录 | Approve or reject a moderation task and update target entity status |
+| `GET` | `/api/v1/admin/sensitive-words` | JWT 登录 | - |
 | `POST` | `/api/v1/admin/sensitive-words` | ROLE_ADMIN | Add a dynamic sensitive word and reload in-memory cache immediately |
 | `DELETE` | `/api/v1/admin/sensitive-words/{id}` | ROLE_ADMIN | - |
-| `GET` | `/api/v1/admin/audit-logs` | ROLE_ADMIN | List recent security and governance audit logs |
+| `GET` | `/api/v1/admin/audit-logs` | JWT 登录 | List recent security and governance audit logs |
 
 ### Muted Tags & Keywords
 
@@ -979,8 +1088,27 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/admin/oidc/clients` | ROLE_ADMIN | Register an OAuth 2.1 + OIDC client (strictly enforces PKCE and exact redirect URIs) |
-| `GET` | `/api/v1/admin/oidc/clients/{clientId}` | ROLE_ADMIN | - |
+| `POST` | `/api/v1/admin/oidc/clients` | JWT 登录 | Register an OAuth 2.1 + OIDC client (strictly enforces PKCE and exact redirect URIs) |
+| `GET` | `/api/v1/admin/oidc/clients/{clientId}` | JWT 登录 | - |
+
+### Open Group Chat (SSE + WebSocket Dual Transport)
+
+#### GroupChatController（10 个端点）
+
+> 源码：[GroupChatController.java](../src/main/java/com/fuzstar/backend/chat/controller/GroupChatController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/chat/capabilities` | 公开 | Get configured group chat transport mode and policy |
+| `GET` | `/api/v1/chat/rooms` | JWT 登录 | List active group chat rooms |
+| `POST` | `/api/v1/chat/rooms` | JWT 登录 | Create a group chat room · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/chat/rooms/{roomId}/join` | JWT 登录 | Join a group chat room · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/chat/rooms/{roomId}/leave` | JWT 登录 | Leave a group chat room |
+| `GET` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | List recent messages in a group chat room |
+| `POST` | `/api/v1/chat/rooms/{roomId}/messages` | JWT 登录 | Send a message to a group chat room · 限流: `ratelimit.write_per_minute` |
+| `DELETE` | `/api/v1/chat/rooms/{roomId}/messages/{messageId}` | JWT 登录 | Recall a message in a group chat room |
+| `POST` | `/api/v1/chat/rooms/{roomId}/members/{userId}/mute` | JWT 登录 | Mute or unmute a member in a group chat room · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/chat/rooms/{roomId}/stream` | JWT 登录 | Subscribe to SSE real-time stream for a group chat room |
 
 ### Open Platform Public API (X-API-Key)
 
@@ -1003,9 +1131,9 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/admin/webhooks` | ROLE_ADMIN | - |
-| `POST` | `/api/v1/admin/webhooks` | ROLE_ADMIN | - |
-| `DELETE` | `/api/v1/admin/webhooks/{id}` | ROLE_ADMIN | - |
+| `GET` | `/api/v1/admin/webhooks` | JWT 登录 | - |
+| `POST` | `/api/v1/admin/webhooks` | JWT 登录 | - |
+| `DELETE` | `/api/v1/admin/webhooks/{id}` | JWT 登录 | - |
 
 ### Passkey / WebAuthn (FIDO2)
 
@@ -1036,9 +1164,9 @@
 | `POST` | `/api/v1/penalties/{id}/unban/password-reset` | JWT 登录 | Unban via Email OTP + password reset · 限流: `ratelimit.auth_per_minute` |
 | `POST` | `/api/v1/penalties/{id}/unban/pledge` | JWT 登录 | Unban by signing compliance pledge · 限流: `ratelimit.auth_per_minute` |
 | `POST` | `/api/v1/penalties/{id}/appeals` | JWT 登录 | Submit appeal against a penalty · 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/admin/penalties` | ROLE_ADMIN / ROLE_MODERATOR | Issue a penalty (BAN, MUTE, FORCE_OFFLINE, FEATURE_RESTRICTION) |
+| `POST` | `/api/v1/admin/penalties` | JWT 登录 | Issue a penalty (BAN, MUTE, FORCE_OFFLINE, FEATURE_RESTRICTION) |
 | `POST` | `/api/v1/admin/penalties/{id}/lift` | ROLE_ADMIN | Manually lift a penalty |
-| `POST` | `/api/v1/admin/penalties/appeals/{appealId}/review` | ROLE_ADMIN / ROLE_MODERATOR | Approve or reject a penalty appeal |
+| `POST` | `/api/v1/admin/penalties/appeals/{appealId}/review` | JWT 登录 | Approve or reject a penalty appeal |
 
 ### Personal Data Export (PIPL Compliance)
 
@@ -1062,6 +1190,19 @@
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/users/me/phone/send-otp` | JWT 登录 | Send SMS binding OTP via configured identity.sms.provider · 限流: `ratelimit.auth_per_minute` |
 | `POST` | `/api/v1/users/me/phone/bind` | JWT 登录 | Verify SMS OTP and bind phone_hash only (no plaintext phone stored) · 限流: `ratelimit.auth_per_minute` |
+
+### Pluggable Recommendation Engine SPI
+
+#### RecommendationController（4 个端点）
+
+> 源码：[RecommendationController.java](../src/main/java/com/fuzstar/backend/recommendation/controller/RecommendationController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/feed/recommendations/capabilities` | 公开 | Get current recommendation strategy and opt-out settings |
+| `GET` | `/api/v1/feed/recommendations/signals` | JWT 登录 | List my recorded interest signals |
+| `POST` | `/api/v1/feed/recommendations/signals` | JWT 登录 | Record or update an interest signal for ranking · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/feed/recommendations/rank` | JWT 登录 | Rank a batch of candidates with the configured strategy and transparent score reasons |
 
 ### Profile Showcase & Fursona Alternate Forms
 
@@ -1128,6 +1269,19 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/search` | JWT 登录 | Search fursonas, artworks, and pure-info conventions (provider controlled by search.provider) · 开关: `feature.search.enabled` · 限流: `ratelimit.default_per_minute` |
 
+### Search Synonyms & Query Expansion
+
+#### SearchSynonymController（4 个端点）
+
+> 源码：[SearchSynonymController.java](../src/main/java/com/fuzstar/backend/search/synonym/controller/SearchSynonymController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/search/synonyms/expand` | 公开 | Expand a fandom search term using configured synonyms |
+| `GET` | `/api/v1/admin/search/synonyms` | JWT 登录 | Admin: list all search synonyms |
+| `PUT` | `/api/v1/admin/search/synonyms` | JWT 登录 | Admin: create or update a search synonym group |
+| `DELETE` | `/api/v1/admin/search/synonyms/{id}` | JWT 登录 | Admin: delete a search synonym group |
+
 ### Share Cards - oEmbed & OpenGraph
 
 #### OEmbedShareController（2 个端点）
@@ -1180,10 +1334,21 @@
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/taxonomy/species` | 公开 | List enabled species taxonomy tree nodes |
-| `POST` | `/api/v1/admin/taxonomy/species` | ROLE_ADMIN | Create a species taxonomy node |
+| `POST` | `/api/v1/admin/taxonomy/species` | JWT 登录 | Create a species taxonomy node |
 | `GET` | `/api/v1/taxonomy/tag-aliases` | 公开 | List configured tag synonym/alias mappings |
-| `POST` | `/api/v1/admin/taxonomy/tag-aliases` | ROLE_ADMIN / ROLE_MODERATOR | Create or update a tag alias mapping |
+| `POST` | `/api/v1/admin/taxonomy/tag-aliases` | ROLE_MODERATOR | Create or update a tag alias mapping |
 | `POST` | `/api/v1/taxonomy/normalize` | JWT 登录 | Normalize tag list via configured aliases · 限流: `ratelimit.default_per_minute` |
+
+### Unified 5-Provider CAPTCHA SPI
+
+#### CaptchaController（2 个端点）
+
+> 源码：[CaptchaController.java](../src/main/java/com/fuzstar/backend/security/captcha/CaptchaController.java)
+
+| 方法 | 路径 | 鉴权 | 说明 / 配置 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/auth/captcha/capabilities` | 公开 | Get active captcha provider, public key, and scene trigger modes |
+| `POST` | `/api/v1/auth/captcha/verify` | 公开 | Verify a captcha token/ticket against the active provider |
 
 ### User Growth, Levels & Points
 
@@ -1198,8 +1363,8 @@
 | `GET` | `/api/v1/growth/me/ledger` | JWT 登录 | - |
 | `GET` | `/api/v1/growth/levels` | 公开 | - |
 | `GET` | `/api/v1/growth/leaderboard` | 公开 | - |
-| `PUT` | `/api/v1/growth/admin/levels/{levelNo}` | ROLE_ADMIN | Dynamically configure a growth level threshold, title, badge, and perks |
-| `DELETE` | `/api/v1/growth/admin/levels/{levelNo}` | ROLE_ADMIN | Delete a custom growth level configuration (level 1 cannot be deleted) |
+| `PUT` | `/api/v1/growth/admin/levels/{levelNo}` | JWT 登录 | Dynamically configure a growth level threshold, title, badge, and perks |
+| `DELETE` | `/api/v1/growth/admin/levels/{levelNo}` | JWT 登录 | Delete a custom growth level configuration (level 1 cannot be deleted) |
 
 ### Worlds (Lore Universes)
 

@@ -65,8 +65,25 @@ public class DynamicConfigService {
         return getRequired(key);
     }
 
+    public String getString(String key, String defaultValue) {
+        try {
+            String v = getRequired(key);
+            return v != null ? v : defaultValue;
+        } catch (BusinessException e) {
+            return defaultValue;
+        }
+    }
+
     public int getInt(String key) {
         return Integer.parseInt(getRequired(key).trim());
+    }
+
+    public int getInt(String key, int defaultValue) {
+        try {
+            return Integer.parseInt(getRequired(key).trim());
+        } catch (BusinessException | NumberFormatException e) {
+            return defaultValue;
+        }
     }
 
     public long getLong(String key) {
@@ -75,6 +92,15 @@ public class DynamicConfigService {
 
     public boolean getBoolean(String key) {
         return Boolean.parseBoolean(getRequired(key).trim());
+    }
+
+    public boolean getBoolean(String key, boolean defaultValue) {
+        try {
+            String v = getRequired(key);
+            return v != null ? Boolean.parseBoolean(v.trim()) : defaultValue;
+        } catch (BusinessException e) {
+            return defaultValue;
+        }
     }
 
     /**

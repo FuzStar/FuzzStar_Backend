@@ -1,0 +1,258 @@
+package com.fuzstar.backend.chat.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fuzstar.backend.chat.mapper.ChatMessageMapper;
+import com.fuzstar.backend.chat.mapper.ChatRoomMapper;
+import com.fuzstar.backend.chat.mapper.ChatRoomMemberMapper;
+import com.fuzstar.backend.chat.model.ChatMessage;
+import com.fuzstar.backend.chat.model.ChatRoom;
+import com.fuzstar.backend.chat.model.ChatRoomMember;
+import com.fuzstar.backend.common.api.ErrorCode;
+import com.fuzstar.backend.common.exception.BusinessException;
+import com.fuzstar.backend.configcenter.DynamicConfigService;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+public class GroupChatService {
+
+    private static final String SLOW_MODE_PREFIX = "chat:slow:";
+    private static final Set<String> VALID_ROOM_TYPES = Set.of("PUBLIC_TOPIC", "CLUB", "CONVENTION_TEMP", "PRIVATE_INVITE");
+    private static final Set<String> VALID_AGE_POLICIES = Set.of("ADULT_ONLY", "MINOR_ONLY", "ALL_AGES", "STRICT_SEPARATED");
+
+    private final ChatRoomMapper roomMapper;
+    private final ChatRoomMemberMapper memberMapper;
+    private final ChatMessageMapper messageMapper;
+    private final ChatRealtimeHub realtimeHub;
+    private final DynamicConfigService configService;
+    private final StringRedisTemplate redisTemplate;
+
+    public GroupChatService(ChatRoomMapper roomMapper,
+                            ChatRoomMemberMapper memberMapper,
+                            ChatMessageMapper messageMapper,
+                            ChatRealtimeHub realtimeHub,
+                            DynamicConfigService configService,
+                            StringRedisTemplate redisTemplate) {
+        this.roomMapper = roomMapper;
+        this.memberMapper = memberMapper;
+        this.messageMapper = messageMapper;
+        this.realtimeHub = realtimeHub;
+        this.configService = configService;
+        this.redisTemplate = redisTemplate;
+    }
+
+    private void requireEnabled() {
+        if (!configService.getBoolean("feature.group_chat.enabled", true)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Group chat feature is disabled");
+        }
+    }
+
+    @Transactional
+    public ChatRoom createRoom(Long ownerId, String roomKey, String roomType, String title,
+                               String description, String minAgePolicy, Integer slowModeSeconds, Integer maxMembers) {
+        requireEnabled();
+        String key = roomKey.trim().toLowerCase(Locale.ROOT);
+        if (roomMapper.selectOne(new LambdaQueryWrapper<ChatRoom>().eq(ChatRoom::getRoomKey, key)) != null) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Room key already exists: " + key);
+        }
+        String type = roomType == null ? "PUBLIC_TOPIC" : roomType.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_ROOM_TYPES.contains(type)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid roomType: " + type);
+        }
+        String agePolicy = minAgePolicy == null ? "STRICT_SEPARATED" : minAgePolicy.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_AGE_POLICIES.contains(agePolicy)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Invalid minAgePolicy: " + agePolicy);
+        }
+        int defaultMax = Math.max(2, configService.getInt("chat.room.default_max_members", 200));
+        int defaultSlow = Math.max(0, configService.getInt("chat.room.default_slow_mode_seconds", 3));
+        OffsetDateTime now = OffsetDateTime.now();
+
+        ChatRoom room = new ChatRoom();
+        room.setRoomKey(key);
+        room.setRoomType(type);
+        room.setTitle(title.trim());
+        room.setDescription(description == null ? "" : description.trim());
+        room.setOwnerId(ownerId);
+        room.setMinAgePolicy(agePolicy);
+        room.setSlowModeSeconds(slowModeSeconds == null ? defaultSlow : Math.max(0, slowModeSeconds));
+        room.setMaxMembers(maxMembers == null ? defaultMax : Math.max(2, maxMembers));
+        room.setAllowImages(true);
+        room.setAllowLinks(true);
+        room.setStatus("ACTIVE");
+        room.setCreatedAt(now);
+        room.setUpdatedAt(now);
+        roomMapper.insert(room);
+
+        ChatRoomMember ownerMember = new ChatRoomMember();
+        ownerMember.setRoomId(room.getId());
+        ownerMember.setUserId(ownerId);
+        ownerMember.setRole("OWNER");
+        ownerMember.setJoinedAt(now);
+        memberMapper.insert(ownerMember);
+        return room;
+    }
+
+    public List<ChatRoom> listActiveRooms() {
+        requireEnabled();
+        return roomMapper.selectList(new LambdaQueryWrapper<ChatRoom>()
+                .eq(ChatRoom::getStatus, "ACTIVE")
+                .orderByDesc(ChatRoom::getCreatedAt));
+    }
+
+    @Transactional
+    public ChatRoomMember joinRoom(Long userId, Long roomId) {
+        requireEnabled();
+        ChatRoom room = requireRoom(roomId);
+        if (!"ACTIVE".equals(room.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Room is not active");
+        }
+        ChatRoomMember existing = findMember(roomId, userId);
+        if (existing != null) {
+            return existing;
+        }
+        Long count = memberMapper.selectCount(new LambdaQueryWrapper<ChatRoomMember>()
+                .eq(ChatRoomMember::getRoomId, roomId));
+        if (count != null && count >= room.getMaxMembers()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Room is full");
+        }
+        ChatRoomMember m = new ChatRoomMember();
+        m.setRoomId(roomId);
+        m.setUserId(userId);
+        m.setRole("MEMBER");
+        m.setJoinedAt(OffsetDateTime.now());
+        memberMapper.insert(m);
+        return m;
+    }
+
+    @Transactional
+    public void leaveRoom(Long userId, Long roomId) {
+        memberMapper.delete(new LambdaQueryWrapper<ChatRoomMember>()
+                .eq(ChatRoomMember::getRoomId, roomId)
+                .eq(ChatRoomMember::getUserId, userId));
+    }
+
+    @Transactional
+    public ChatMessage sendMessage(Long senderId, Long roomId, String content, Long replyToMsgId, String msgType) {
+        requireEnabled();
+        ChatRoom room = requireRoom(roomId);
+        if (!"ACTIVE".equals(room.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Room is read-only or archived");
+        }
+        ChatRoomMember member = findMember(roomId, senderId);
+        if (member == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Join the room before sending messages");
+        }
+        if (member.getMutedUntil() != null && member.getMutedUntil().isAfter(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "You are muted in this room");
+        }
+        int maxLen = Math.max(1, configService.getInt("chat.message.max_length", 1000));
+        if (content == null || content.isBlank() || content.length() > maxLen) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Message length must be 1.." + maxLen);
+        }
+        int slowSec = room.getSlowModeSeconds() == null ? 0 : room.getSlowModeSeconds();
+        if (slowSec > 0 && "MEMBER".equals(member.getRole())) {
+            String slowKey = SLOW_MODE_PREFIX + roomId + ":" + senderId;
+            Boolean allowed = redisTemplate.opsForValue().setIfAbsent(slowKey, "1", Duration.ofSeconds(slowSec));
+            if (Boolean.FALSE.equals(allowed)) {
+                throw new BusinessException(ErrorCode.RATE_LIMITED, "Slow mode active, please wait " + slowSec + "s");
+            }
+        }
+        ChatMessage msg = new ChatMessage();
+        msg.setRoomId(roomId);
+        msg.setSenderId(senderId);
+        msg.setReplyToMsgId(replyToMsgId);
+        msg.setMsgType((msgType == null || msgType.isBlank()) ? "TEXT" : msgType.trim().toUpperCase(Locale.ROOT));
+        msg.setContent(content.trim());
+        msg.setAttachmentsJson("[]");
+        msg.setRiskScore(0);
+        msg.setStatus("VISIBLE");
+        msg.setCreatedAt(OffsetDateTime.now());
+        messageMapper.insert(msg);
+
+        realtimeHub.broadcast(roomId, "message", msg);
+        return msg;
+    }
+
+    public List<ChatMessage> listMessages(Long userId, Long roomId, int limit) {
+        requireEnabled();
+        if (findMember(roomId, userId) == null) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Join the room to read messages");
+        }
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        return messageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getRoomId, roomId)
+                .eq(ChatMessage::getStatus, "VISIBLE")
+                .orderByDesc(ChatMessage::getId)
+                .last("LIMIT " + safeLimit));
+    }
+
+    @Transactional
+    public ChatMessage recallMessage(Long userId, Long roomId, Long messageId, boolean isAdmin) {
+        requireEnabled();
+        ChatMessage msg = messageMapper.selectById(messageId);
+        if (msg == null || !msg.getRoomId().equals(roomId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Message not found");
+        }
+        if (!isAdmin && !msg.getSenderId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Cannot recall another user's message");
+        }
+        int windowSec = Math.max(10, configService.getInt("chat.message.recall_window_seconds", 180));
+        if (!isAdmin && msg.getCreatedAt().plusSeconds(windowSec).isBefore(OffsetDateTime.now())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Recall window expired");
+        }
+        msg.setStatus("DELETED");
+        msg.setRecalledAt(OffsetDateTime.now());
+        messageMapper.updateById(msg);
+        realtimeHub.broadcast(roomId, "recall", Map.of("messageId", messageId));
+        return msg;
+    }
+
+    @Transactional
+    public ChatRoomMember muteMember(Long actorId, Long roomId, Long targetUserId, int minutes, boolean isAdmin) {
+        requireEnabled();
+        ChatRoomMember actor = findMember(roomId, actorId);
+        boolean canMute = isAdmin || (actor != null && Set.of("OWNER", "ADMIN", "MOD").contains(actor.getRole()));
+        if (!canMute) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Insufficient room role to mute members");
+        }
+        ChatRoomMember target = findMember(roomId, targetUserId);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Member not found");
+        }
+        target.setMutedUntil(minutes <= 0 ? null : OffsetDateTime.now().plusMinutes(minutes));
+        memberMapper.updateById(target);
+        return target;
+    }
+
+    public Map<String, Object> capabilities() {
+        return Map.of(
+                "enabled", configService.getBoolean("feature.group_chat.enabled", true),
+                "transportMode", realtimeHub.transportMode(),
+                "sseEndpoint", "/api/v1/chat/rooms/{roomId}/stream",
+                "wsEndpoint", "/ws/chat/rooms/{roomId}",
+                "minorIsolationMode", configService.getString("chat.minor_isolation_mode", "STRICT_BLOCK")
+        );
+    }
+
+    private ChatRoom requireRoom(Long roomId) {
+        ChatRoom r = roomMapper.selectById(roomId);
+        if (r == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "Chat room not found");
+        }
+        return r;
+    }
+
+    private ChatRoomMember findMember(Long roomId, Long userId) {
+        return memberMapper.selectOne(new LambdaQueryWrapper<ChatRoomMember>()
+                .eq(ChatRoomMember::getRoomId, roomId)
+                .eq(ChatRoomMember::getUserId, userId));
+    }
+}
