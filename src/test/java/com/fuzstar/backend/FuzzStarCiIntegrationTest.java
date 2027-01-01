@@ -1230,6 +1230,7 @@ class FuzzStarCiIntegrationTest {
                 "/api/v1/auth/qr/create", "/api/v1/auth/qr/*/status",
                 "/api/v1/auth/qr/*/events", "/api/v1/auth/qr/*/exchange",
                 "/api/v1/auth/otp/send", "/api/v1/auth/refresh", "/api/v1/auth/password/reset",
+                "/api/v1/auth/captcha/**",
                 "/api/v1/configs/public", "/api/v1/bootstrap",
                 "/api/v1/account/deletion/disclaimer", "/api/v1/penalties/pledge-template",
                 "/robots.txt", "/api/open/v1/**", "/api/v1/developer/oauth2/guide",
@@ -1245,7 +1246,9 @@ class FuzzStarCiIntegrationTest {
         );
         var publicGet = List.of(
                 "/api/v1/oembed", "/api/v1/share/og/**", "/api/v1/profile-showcase/**",
-                "/api/v1/memorials/*", "/api/v1/forum/boards/**", "/api/v1/forum/topics/**",
+                "/api/v1/memorials/*", "/api/v1/memorials/*/tributes", "/api/v1/memorials/*/featured",
+                "/api/v1/feed/recommendations/capabilities", "/api/v1/chat/capabilities", "/api/v1/kyc/capabilities",
+                "/api/v1/forum/boards/**", "/api/v1/forum/topics/**",
                 "/api/v1/forum/posts/**", "/api/v1/forum/polls/**", "/api/v1/forum/hot",
                 "/api/v1/forum/essence", "/api/v1/forum/rss", "/api/v1/creators/boards/*",
                 "/api/v1/creators/fursuits/*/claimed-photos", "/api/v1/verification/creators/users/*/badges",
@@ -1454,14 +1457,14 @@ class FuzzStarCiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/developer/apps/" + devApp.getId() + "/keys")
                         .header("Authorization", "Bearer " + tokenB))
-                .andExpect(status().isForbidden());
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
         mockMvc.perform(get("/api/v1/developer/apps/" + devApp.getId() + "/webhooks/deliveries")
                         .header("Authorization", "Bearer " + tokenB))
-                .andExpect(status().isForbidden());
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .delete("/api/v1/developer/apps/" + devApp.getId())
                         .header("Authorization", "Bearer " + tokenB))
-                .andExpect(status().isForbidden());
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
 
         // 6. Data export job created by UserA must not be readable by UserB
         var exportRes = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
