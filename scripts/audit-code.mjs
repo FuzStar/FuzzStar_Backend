@@ -45,10 +45,7 @@ const legacyQueryForListAllowlist = new Set([
   'src/main/java/com/fuzstar/backend/community/logic/CommunityDeepLogicService.java',
   'src/main/java/com/fuzstar/backend/fursona/deep/FandomDeepLogicService.java',
   'src/main/java/com/fuzstar/backend/map/service/CityMapService.java',
-  'src/main/java/com/fuzstar/backend/map/service/FriendPlazaService.java',
-  'src/main/java/com/fuzstar/backend/moderation/collab/ModerationCollaborationService.java',
-  'src/main/java/com/fuzstar/backend/risk/reputation/ReputationAndCredibilityService.java',
-  'src/main/java/com/fuzstar/backend/social/preference/NotificationPreferenceService.java'
+  'src/main/java/com/fuzstar/backend/map/service/FriendPlazaService.java'
 ])
 
 const legacyOptionalAutowiredAllowlist = new Set([

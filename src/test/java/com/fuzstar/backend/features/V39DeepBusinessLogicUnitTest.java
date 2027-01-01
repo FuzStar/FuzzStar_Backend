@@ -6,8 +6,13 @@ import com.fuzstar.backend.community.logic.CommunityDeepLogicService;
 import com.fuzstar.backend.configcenter.DynamicConfigService;
 import com.fuzstar.backend.fursona.deep.FandomDeepLogicService;
 import com.fuzstar.backend.moderation.collab.ModerationCollaborationService;
+import com.fuzstar.backend.moderation.collab.mapper.ModerationActionTemplateMapper;
+import com.fuzstar.backend.moderation.collab.mapper.ModerationTicketNoteMapper;
 import com.fuzstar.backend.moderation.service.AuditLogService;
 import com.fuzstar.backend.risk.reputation.ReputationAndCredibilityService;
+import com.fuzstar.backend.risk.reputation.mapper.ReporterCredibilityMapper;
+import com.fuzstar.backend.risk.reputation.mapper.UserReputationScoreMapper;
+import com.fuzstar.backend.risk.reputation.model.ReporterCredibility;
 import com.fuzstar.backend.social.preference.NotificationPreferenceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -61,20 +66,24 @@ class V39DeepBusinessLogicUnitTest {
 
     @Test
     void reputationLadderAndReporterCredibilityShouldTierAndMuteAbuse() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        UserReputationScoreMapper repMapper = mock(UserReputationScoreMapper.class);
+        ReporterCredibilityMapper credMapper = mock(ReporterCredibilityMapper.class);
         DynamicConfigService cfg = mock(DynamicConfigService.class);
         when(cfg.getInt("reputation.probation_threshold", 40)).thenReturn(40);
         when(cfg.getInt("reputation.trusted_threshold", 80)).thenReturn(80);
         when(cfg.getInt("moderation.reporter.max_false_reports_before_mute", 5)).thenReturn(3);
         when(cfg.getInt("moderation.reporter.mute_days", 7)).thenReturn(7);
 
-        ReputationAndCredibilityService svc = new ReputationAndCredibilityService(jdbc, cfg);
+        ReputationAndCredibilityService svc = new ReputationAndCredibilityService(repMapper, credMapper, cfg);
         assertThat(svc.resolveTier(20)).isEqualTo("PROBATION");
         assertThat(svc.resolveTier(50)).isEqualTo("STANDARD");
         assertThat(svc.resolveTier(85)).isEqualTo("TRUSTED");
 
-        when(jdbc.queryForList(contains("reporter_credibility"), eq(7L)))
-                .thenReturn(List.of(Map.of("valid_reports", 0, "false_reports", 2)));
+        ReporterCredibility existing = new ReporterCredibility();
+        existing.setUserId(7L);
+        existing.setValidReports(0);
+        existing.setFalseReports(2);
+        when(credMapper.selectById(7L)).thenReturn(existing);
         Map<String, Object> outcome = svc.recordReportOutcome(7L, false);
         assertThat(outcome.get("falseReports")).isEqualTo(3);
         assertThat((String) outcome.get("mutedUntil")).isNotBlank();
@@ -87,7 +96,8 @@ class V39DeepBusinessLogicUnitTest {
         assertThat(NotificationPreferenceService.isWithinQuietHours(12, 23, 7)).isFalse();
         assertThat(NotificationPreferenceService.isWithinQuietHours(14, 13, 15)).isTrue();
 
-        ModerationCollaborationService modSvc = new ModerationCollaborationService(mock(JdbcTemplate.class));
+        ModerationCollaborationService modSvc = new ModerationCollaborationService(
+                mock(ModerationTicketNoteMapper.class), mock(ModerationActionTemplateMapper.class));
         assertThatThrownBy(() -> modSvc.addInternalNote(1L, 100L, "   "))
                 .isInstanceOf(BusinessException.class);
     }

@@ -2,12 +2,16 @@ package com.fuzstar.backend.social.preference;
 
 import com.fuzstar.backend.common.api.ErrorCode;
 import com.fuzstar.backend.common.exception.BusinessException;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.fuzstar.backend.common.time.AppTimeService;
+import com.fuzstar.backend.social.preference.mapper.NotificationPreferenceMapper;
+import com.fuzstar.backend.social.preference.model.NotificationPreference;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalTime;
-import java.util.List;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -19,16 +23,19 @@ import java.util.Set;
 public class NotificationPreferenceService {
 
     private static final Set<String> VALID_DIGEST = Set.of("INSTANT", "DAILY", "OFF");
-    private final JdbcTemplate jdbcTemplate;
 
-    public NotificationPreferenceService(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    private final NotificationPreferenceMapper preferenceMapper;
+    private final AppTimeService appTimeService;
+
+    public NotificationPreferenceService(NotificationPreferenceMapper preferenceMapper,
+                                         AppTimeService appTimeService) {
+        this.preferenceMapper = preferenceMapper;
+        this.appTimeService = appTimeService;
     }
 
     public Map<String, Object> getMyPreferences(Long userId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT * FROM notification_preferences WHERE user_id = ?", userId);
-        if (rows.isEmpty()) {
+        NotificationPreference pref = preferenceMapper.selectById(userId);
+        if (pref == null) {
             return Map.of(
                     "user_id", userId,
                     "interaction_enabled", true,
@@ -42,7 +49,7 @@ public class NotificationPreferenceService {
                     "digest_mode", "INSTANT"
             );
         }
-        return rows.get(0);
+        return toMap(pref);
     }
 
     @Transactional
@@ -57,32 +64,27 @@ public class NotificationPreferenceService {
         }
         int start = dndStartHour == null ? 23 : Math.max(0, Math.min(23, dndStartHour));
         int end = dndEndHour == null ? 7 : Math.max(0, Math.min(23, dndEndHour));
-        jdbcTemplate.update("""
-                INSERT INTO notification_preferences (
-                    user_id, interaction_enabled, moderation_enabled, dm_enabled, system_enabled, campaign_enabled,
-                    dnd_enabled, dnd_start_hour, dnd_end_hour, digest_mode, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                ON CONFLICT (user_id) DO UPDATE SET
-                    interaction_enabled = EXCLUDED.interaction_enabled,
-                    moderation_enabled = EXCLUDED.moderation_enabled,
-                    dm_enabled = EXCLUDED.dm_enabled,
-                    system_enabled = EXCLUDED.system_enabled,
-                    campaign_enabled = EXCLUDED.campaign_enabled,
-                    dnd_enabled = EXCLUDED.dnd_enabled,
-                    dnd_start_hour = EXCLUDED.dnd_start_hour,
-                    dnd_end_hour = EXCLUDED.dnd_end_hour,
-                    digest_mode = EXCLUDED.digest_mode,
-                    updated_at = NOW()
-                """,
-                userId,
-                interaction == null || interaction,
-                moderation == null || moderation,
-                dm == null || dm,
-                system == null || system,
-                campaign == null || campaign,
-                Boolean.TRUE.equals(dndEnabled),
-                start, end, digest);
-        return getMyPreferences(userId);
+
+        NotificationPreference existing = preferenceMapper.selectById(userId);
+        NotificationPreference entity = existing == null ? new NotificationPreference() : existing;
+        entity.setUserId(userId);
+        entity.setInteractionEnabled(interaction == null || interaction);
+        entity.setModerationEnabled(moderation == null || moderation);
+        entity.setDmEnabled(dm == null || dm);
+        entity.setSystemEnabled(system == null || system);
+        entity.setCampaignEnabled(campaign == null || campaign);
+        entity.setDndEnabled(Boolean.TRUE.equals(dndEnabled));
+        entity.setDndStartHour(start);
+        entity.setDndEndHour(end);
+        entity.setDigestMode(digest);
+        entity.setUpdatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+
+        if (existing == null) {
+            preferenceMapper.insert(entity);
+        } else {
+            preferenceMapper.updateById(entity);
+        }
+        return toMap(entity);
     }
 
     public static boolean isWithinQuietHours(int currentHour, int startHour, int endHour) {
@@ -100,6 +102,23 @@ public class NotificationPreferenceService {
         }
         int start = ((Number) prefs.get("dnd_start_hour")).intValue();
         int end = ((Number) prefs.get("dnd_end_hour")).intValue();
-        return !isWithinQuietHours(LocalTime.now().getHour(), start, end);
+        int currentHour = LocalTime.ofInstant(appTimeService.nowInstant(), appTimeService.businessZone()).getHour();
+        return !isWithinQuietHours(currentHour, start, end);
+    }
+
+    private static Map<String, Object> toMap(NotificationPreference p) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("user_id", p.getUserId());
+        row.put("interaction_enabled", p.getInteractionEnabled());
+        row.put("moderation_enabled", p.getModerationEnabled());
+        row.put("dm_enabled", p.getDmEnabled());
+        row.put("system_enabled", p.getSystemEnabled());
+        row.put("campaign_enabled", p.getCampaignEnabled());
+        row.put("dnd_enabled", p.getDndEnabled());
+        row.put("dnd_start_hour", p.getDndStartHour());
+        row.put("dnd_end_hour", p.getDndEndHour());
+        row.put("digest_mode", p.getDigestMode());
+        row.put("updated_at", p.getUpdatedAt());
+        return row;
     }
 }
