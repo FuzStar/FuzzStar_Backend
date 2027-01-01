@@ -26,7 +26,7 @@ public class ArtworkCoauthorController {
         this.service = service;
     }
 
-    @PostMapping("/{artworkId}/coauthors")
+    @PostMapping("/{artworkId}/collab-credits")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Invite a co-author to credit on a collaborative artwork")
     public ApiResponse<ArtworkCoauthor> invite(@AuthenticationPrincipal AuthPrincipal principal,
@@ -35,7 +35,7 @@ public class ArtworkCoauthorController {
         return ApiResponse.ok(service.invite(principal.userId(), artworkId, req.coauthorUserId(), req.roleLabel()));
     }
 
-    @PostMapping("/coauthors/{inviteId}/respond")
+    @PostMapping("/collab-credits/{inviteId}/respond")
     @RateLimit(configKey = "ratelimit.write_per_minute")
     @Operation(summary = "Accept or decline a co-author credit invitation")
     public ApiResponse<ArtworkCoauthor> respond(@AuthenticationPrincipal AuthPrincipal principal,
@@ -44,7 +44,7 @@ public class ArtworkCoauthorController {
         return ApiResponse.ok(service.respond(principal.userId(), inviteId, Boolean.TRUE.equals(req.accept())));
     }
 
-    @GetMapping("/{artworkId}/coauthors")
+    @GetMapping("/{artworkId}/collab-credits")
     @Operation(summary = "List confirmed co-authors on an artwork")
     public ApiResponse<List<ArtworkCoauthor>> listConfirmed(@PathVariable Long artworkId) {
         return ApiResponse.ok(service.listConfirmed(artworkId));

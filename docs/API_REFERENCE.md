@@ -115,7 +115,7 @@
 | [Admin - Transactional Outbox & Pluggable MQ](#admin---transactional-outbox-pluggable-mq) | 1 | 3 | `/api/v1/admin/outbox` |
 | [Admin Governance Analytics](#admin-governance-analytics) | 1 | 1 | `/api/v1/admin/analytics` |
 | [Albums (Photographer Collections)](#albums-photographer-collections) | 1 | 6 | `/api/v1/albums`, `/api/v1/albums/{id}` |
-| [Artwork Co-Authors (Multi-Creator Collaboration)](#artwork-co-authors-multi-creator-collaboration) | 1 | 3 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/coauthors` |
+| [Artwork Co-Authors (Multi-Creator Collaboration)](#artwork-co-authors-multi-creator-collaboration) | 1 | 3 | `/api/v1/artworks/{artworkId}`, `/api/v1/artworks/collab-credits` |
 | [AuditController](#auditcontroller) | 1 | 3 | `/api/v1/admin/audit` |
 | [Auth - QR Code Login](#auth---qr-code-login) | 1 | 7 | `/api/v1/auth/qr` |
 | [Auth & Sessions](#auth-sessions) | 2 | 15 | `/api/v1/auth/otp`, `/api/v1/auth/register` |
@@ -356,9 +356,9 @@
 
 | 方法 | 路径 | 鉴权 | 说明 / 配置 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/artworks/{artworkId}/coauthors` | JWT 登录 | Invite a co-author to credit on a collaborative artwork · 限流: `ratelimit.write_per_minute` |
-| `POST` | `/api/v1/artworks/coauthors/{inviteId}/respond` | JWT 登录 | Accept or decline a co-author credit invitation · 限流: `ratelimit.write_per_minute` |
-| `GET` | `/api/v1/artworks/{artworkId}/coauthors` | 公开 | List confirmed co-authors on an artwork |
+| `POST` | `/api/v1/artworks/{artworkId}/collab-credits` | JWT 登录 | Invite a co-author to credit on a collaborative artwork · 限流: `ratelimit.write_per_minute` |
+| `POST` | `/api/v1/artworks/collab-credits/{inviteId}/respond` | JWT 登录 | Accept or decline a co-author credit invitation · 限流: `ratelimit.write_per_minute` |
+| `GET` | `/api/v1/artworks/{artworkId}/collab-credits` | 公开 | List confirmed co-authors on an artwork |
 
 ### AuditController
 
