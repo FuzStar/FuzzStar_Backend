@@ -86,7 +86,7 @@ public class FandomDeepLogicService {
         }
         long id = IdWorker.getId();
         jdbcTemplate.update("""
-                INSERT INTO fursona_relations (id, fursona_id, related_fursona_id, relation_type, note, created_by, created_at)
+                INSERT INTO fursona_graph_relations (id, fursona_id, related_fursona_id, relation_type, note, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
                 ON CONFLICT (fursona_id, related_fursona_id, relation_type) DO UPDATE SET note = EXCLUDED.note
                 """, id, fursonaId, relatedFursonaId, relType, note == null ? "" : note.trim(), actorId);
@@ -96,7 +96,7 @@ public class FandomDeepLogicService {
     public List<Map<String, Object>> listRelations(Long fursonaId) {
         return jdbcTemplate.queryForList("""
                 SELECT id, fursona_id, related_fursona_id, relation_type, note, created_at
-                FROM fursona_relations WHERE fursona_id = ? ORDER BY created_at DESC LIMIT 100
+                FROM fursona_graph_relations WHERE fursona_id = ? ORDER BY created_at DESC LIMIT 100
                 """, fursonaId);
     }
 

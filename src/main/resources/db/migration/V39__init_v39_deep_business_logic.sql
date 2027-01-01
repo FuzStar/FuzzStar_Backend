@@ -77,7 +77,7 @@ ALTER TABLE fursona_ownership_transfers
   ADD COLUMN IF NOT EXISTS frozen BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS frozen_reason VARCHAR(500) NOT NULL DEFAULT '';
 
-CREATE TABLE IF NOT EXISTS fursona_relations (
+CREATE TABLE IF NOT EXISTS fursona_graph_relations (
     id BIGINT PRIMARY KEY,
     fursona_id BIGINT NOT NULL REFERENCES fursonas(id) ON DELETE CASCADE,
     related_fursona_id BIGINT NOT NULL REFERENCES fursonas(id) ON DELETE CASCADE,
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS fursona_relations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (fursona_id, related_fursona_id, relation_type)
 );
-CREATE INDEX IF NOT EXISTS idx_fursona_relations_src ON fursona_relations (fursona_id);
+CREATE INDEX IF NOT EXISTS idx_fursona_graph_relations_src ON fursona_graph_relations (fursona_id);
 
 CREATE TABLE IF NOT EXISTS photo_tag_disputes (
     id BIGINT PRIMARY KEY,
