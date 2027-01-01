@@ -1073,7 +1073,7 @@ class FuzzStarCiIntegrationTest {
 
         var board = boardSvc.getBoardBySlug("general");
         assertThatThrownBy(() -> topicSvc.createTopic(
-                board.getId(), op.getId(), "Bad Embed " + s, "讨论", "OP body",
+                board.getId(), op.getId(), "Bad Embed Reference", "讨论", "OP body",
                 List.of(), List.of(Map.of("type", "FURSONA", "id", "999999999999")),
                 false, false, null, null, false, null))
                 .isInstanceOf(com.fuzstar.backend.common.exception.BusinessException.class)
