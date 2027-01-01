@@ -53,7 +53,8 @@ class PenaltyServiceTest {
                 mock(PasswordEncoder.class),
                 configService,
                 mock(AuditLogService.class),
-                mock(NotificationService.class)
+                mock(NotificationService.class),
+                mock(com.fuzstar.backend.common.cache.AuthStateCache.class)
         );
     }
 

@@ -43,7 +43,9 @@ class CityMapServiceTest {
         jdbcTemplate = mock(JdbcTemplate.class);
         repository = mock(MapQueryRepository.class);
         configService = mock(DynamicConfigService.class);
-        service = new CityMapService(jdbcTemplate, repository, configService, new AppTimeService(configService));
+        service = new CityMapService(
+                jdbcTemplate, repository, configService, new AppTimeService(configService),
+                mock(com.fuzstar.backend.moderation.service.ContentSafetyGateway.class));
         when(configService.getBoolean("feature.convention_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("feature.user_map.enabled", true)).thenReturn(true);
         when(configService.getBoolean("map.user.minor_allow_self_opt_in", true)).thenReturn(true);

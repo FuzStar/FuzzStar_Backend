@@ -43,8 +43,7 @@ public class IdentityService {
     private final JsonMapper jsonMapper;
     private final FursonaMapper fursonaMapper;
     private final SensitiveWordSafetyAdapter safety;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
+    private final AuthStateCache authStateCache;
     @Autowired(required = false)
     private NotificationPreferenceService notificationPreferenceService;
     @Autowired
@@ -57,7 +56,7 @@ public class IdentityService {
                            DynamicConfigService configService,
                            AbacPolicyEngine abac,
                            JsonMapper jsonMapper) {
-        this(userMapper, privacyMapper, blockMapper, inviteCodeMapper, configService, abac, jsonMapper, null, null);
+        this(userMapper, privacyMapper, blockMapper, inviteCodeMapper, configService, abac, jsonMapper, null, null, null);
     }
 
     @Autowired
@@ -69,7 +68,8 @@ public class IdentityService {
                            AbacPolicyEngine abac,
                            JsonMapper jsonMapper,
                            FursonaMapper fursonaMapper,
-                           SensitiveWordSafetyAdapter safety) {
+                           SensitiveWordSafetyAdapter safety,
+                           AuthStateCache authStateCache) {
         this.userMapper = userMapper;
         this.privacyMapper = privacyMapper;
         this.blockMapper = blockMapper;
@@ -79,6 +79,7 @@ public class IdentityService {
         this.jsonMapper = jsonMapper;
         this.fursonaMapper = fursonaMapper;
         this.safety = safety;
+        this.authStateCache = authStateCache;
     }
 
     public Map<String, Object> me(Long userId) {

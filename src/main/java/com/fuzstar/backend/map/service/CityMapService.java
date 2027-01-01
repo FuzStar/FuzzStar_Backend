@@ -62,17 +62,18 @@ public class CityMapService {
     private final AppTimeService appTimeService;
     @Autowired(required = false)
     private StringRedisTemplate redisTemplate;
-    @Autowired(required = false)
-    private ContentSafetyGateway contentSafetyGateway;
+    private final ContentSafetyGateway contentSafetyGateway;
 
     public CityMapService(JdbcTemplate jdbcTemplate,
                           MapQueryRepository mapQueryRepository,
                           DynamicConfigService configService,
-                          AppTimeService appTimeService) {
+                          AppTimeService appTimeService,
+                          ContentSafetyGateway contentSafetyGateway) {
         this.jdbcTemplate = jdbcTemplate;
         this.mapQueryRepository = mapQueryRepository;
         this.configService = configService;
         this.appTimeService = appTimeService;
+        this.contentSafetyGateway = contentSafetyGateway;
     }
 
     public List<ConventionCityCluster> getConventionMap(String countryCode, String provinceCode,

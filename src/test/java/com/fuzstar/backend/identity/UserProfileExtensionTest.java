@@ -58,7 +58,8 @@ class UserProfileExtensionTest {
                         mock(AbacPolicyEngine.class),
                         JsonMapper.builder().build(),
                         fursonaMapper,
-                        safety
+                        safety,
+                        mock(com.fuzstar.backend.common.cache.AuthStateCache.class)
                 );
         controller = new IdentityController(service);
     }

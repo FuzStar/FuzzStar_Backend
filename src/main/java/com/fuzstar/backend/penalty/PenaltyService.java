@@ -52,8 +52,7 @@ public class PenaltyService {
     private final DynamicConfigService configService;
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
-    @Autowired(required = false)
-    private AuthStateCache authStateCache;
+    private final AuthStateCache authStateCache;
     @Autowired(required = false)
     private ArtworkMapper artworkMapper;
     private static final Set<String> PENALTY_TYPES = Set.of("BAN", "MUTE", "FORCE_OFFLINE", "FEATURE_RESTRICTION");
@@ -71,7 +70,7 @@ public class PenaltyService {
                           PasswordEncoder passwordEncoder,
                           DynamicConfigService configService) {
         this(penaltyMapper, appealMapper, pledgeMapper, userMapper, refreshTokenService,
-                emailOtpService, passwordEncoder, configService, null, null);
+                emailOtpService, passwordEncoder, configService, null, null, null);
     }
 
     @Autowired
@@ -84,7 +83,8 @@ public class PenaltyService {
                           PasswordEncoder passwordEncoder,
                           DynamicConfigService configService,
                           AuditLogService auditLogService,
-                          NotificationService notificationService) {
+                          NotificationService notificationService,
+                          AuthStateCache authStateCache) {
         this.penaltyMapper = penaltyMapper;
         this.appealMapper = appealMapper;
         this.pledgeMapper = pledgeMapper;
@@ -95,6 +95,7 @@ public class PenaltyService {
         this.configService = configService;
         this.auditLogService = auditLogService;
         this.notificationService = notificationService;
+        this.authStateCache = authStateCache;
     }
 
     @Transactional
